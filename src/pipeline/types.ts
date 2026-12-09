@@ -256,7 +256,7 @@ export interface RunOptions {
   maxSteps?: number;
   /** Stop (without running it) when the work order enters this state. */
   stopAt?: string;
-  /** Lease TTL ms (default 10 min; renewed between stages). */
+  /** Lease TTL ms (default config.lease.ttlMs = 2 min; heartbeat-renewed while a stage runs, so a crashed runner is retaken within about one TTL). */
   leaseTtlMs?: number;
 }
 

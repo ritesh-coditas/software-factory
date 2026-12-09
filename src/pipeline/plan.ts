@@ -1,0 +1,172 @@
+import { git } from "../eval/gitutil.ts";
+import { matchesAny } from "../worker/scope.ts";
+import { PlanSchema, planOrder, validatePlan, SpecSchema, type Plan, type Spec } from "../schemas/index.ts";
+import { buildContextPack } from "./context.ts";
+import { resolveRoles } from "./config.ts";
+import { clip, lastEvent, pinBase, recordUsage } from "./common.ts";
+import { ARTIFACT, type AcceptanceTestsArtifact, type Stage, type StageResult } from "./types.ts";
+
+export const PLAN_REJECTED = "plan_rejected";
+
+const SCHEMA_DESCRIPTION = `{
+  "tasks": [
+    {"id": "T1", "goal": "<what to change and why, 1-4 sentences>", "filesWhitelist": ["<repo-relative file or glob the coder may edit>"], "deps": [], "checks": [], "covers": ["AC-1"]}
+  ]
+}`;
+
+const SYSTEM = `ROLE: planner
+You split an approved specification into coding tasks. Answer with JSON only.
+Rules:
+- Prefer ONE task for small work. Only add tasks when the work is truly separable; at most 6.
+- Task ids are T1, T2, ... in order. deps lists ids of tasks that must finish first (no cycles).
+- goal: concrete, says which behaviour to change in which files. No code.
+- filesWhitelist: the ONLY files the coder may touch. Use exact paths from the repository context (or a new file inside an existing directory). Keep it small. Never use "**" or "*" for the whole repo. Do NOT whitelist test files: acceptance tests already exist and are locked.
+- covers: acceptance criterion ids (AC-n) this task makes true. EVERY criterion must be covered by at least one task.
+- checks: leave empty unless a specific check name (build, typecheck, lint, test) is clearly needed.`;
+
+/** Escape-free split of a glob into its literal directory prefix (segments before the first wildcard segment). */
+function literalDirPrefix(glob: string): string {
+  const segs = glob.split("/");
+  const out: string[] = [];
+  for (const s of segs.slice(0, -1)) {
+    if (/[*?]/.test(s)) break;
+    out.push(s);
+  }
+  return out.join("/");
+}
+
+const hasWildcard = (g: string) => /[*?]/.test(g);
+const normGlob = (g: string) => g.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+
+export interface BaseTree {
+  files: Set<string>;
+  dirs: Set<string>;
+}
+
+export function readBaseTree(cache: string, baseSha: string): BaseTree {
+  const out = git(cache, ["ls-tree", "-r", "--name-only", baseSha]);
+  const files = new Set(out.split("\n").map((l) => l.trim()).filter(Boolean));
+  const dirs = new Set<string>([""]);
+  for (const f of files) {
+    const parts = f.split("/");
+    for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join("/"));
+  }
+  return { files, dirs };
+}
+
+/** Extra deterministic checks on top of validatePlan. Returns issues as strings prefixed with the task id. */
+export function planExtraIssues(plan: Plan, tree: BaseTree, lockedTests: string[]): string[] {
+  const issues: string[] = [];
+  for (const t of plan.tasks) {
+    const goal = t.goal.trim();
+    if (!goal) issues.push(`${t.id}: goal is empty`);
+    else if (goal.length > 1500) issues.push(`${t.id}: goal is too long (${goal.length} chars, max 1500); shorten it`);
+    for (const raw of t.filesWhitelist) {
+      const g = normGlob(raw);
+      const hit = lockedTests.find((f) => matchesAny(f, [g]));
+      if (hit) issues.push(`${t.id}: whitelist "${g}" matches locked acceptance test ${hit}; remove it (tests are not to be edited)`);
+      if (!hasWildcard(g)) {
+        if (tree.files.has(g)) continue;
+        if (tree.dirs.has(g)) {
+          issues.push(`${t.id}: whitelist "${g}" is a directory; write "${g}/**" or list files`);
+          continue;
+        }
+        const parent = g.includes("/") ? g.slice(0, g.lastIndexOf("/")) : "";
+        if (!tree.dirs.has(parent)) issues.push(`${t.id}: whitelist "${g}": directory "${parent}" does not exist in the repository`);
+      } else {
+        const prefix = literalDirPrefix(g);
+        const matchesFile = [...tree.files].some((f) => matchesAny(f, [g]));
+        if (!matchesFile && !tree.dirs.has(prefix)) issues.push(`${t.id}: whitelist "${g}" matches no existing file and directory "${prefix}" does not exist`);
+      }
+    }
+  }
+  return issues;
+}
+
+/** Normalise a valid plan: trimmed/deduped globs, sorted unique deps/covers, tasks in dependency order. */
+export function normalisePlan(plan: Plan): Plan {
+  const uniq = (xs: string[]) => [...new Set(xs)];
+  const tasks = plan.tasks.map((t) => ({
+    ...t,
+    goal: t.goal.trim(),
+    filesWhitelist: uniq(t.filesWhitelist.map(normGlob).filter(Boolean)),
+    deps: uniq(t.deps).sort(),
+    checks: uniq(t.checks.map((c) => c.trim()).filter(Boolean)),
+    covers: uniq(t.covers).sort(),
+  }));
+  return { tasks: planOrder({ tasks }) };
+}
+
+export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult> => {
+  const [model, ...fallbackModels] = resolveRoles(deps.models, deps.config).planner;
+  if (!model) return { type: "escalate", payload: { reason: "planner model failed: no planner model configured" } };
+
+  const specArt = deps.store.getArtifact<Spec>(wo.id, ARTIFACT.spec, undefined, { schema: SpecSchema });
+  if (!specArt) return { type: "escalate", payload: { reason: "planning: no spec artifact" } };
+  const spec = specArt.body;
+  const tests = deps.store.getArtifact<AcceptanceTestsArtifact>(wo.id, ARTIFACT.acceptanceTests)?.body;
+  const lockedTests = tests?.files ?? [];
+  const base = pinBase(deps, wo, repo);
+
+  const pack = buildContextPack({
+    repo,
+    source: { kind: "ref", repoDir: base.cache, ref: base.baseSha },
+    query: [spec.problem, ...spec.acceptance.map((a) => `${a.given} ${a.when} ${a.then}`), ...spec.affectedAreas].join("\n"),
+    extraTerms: spec.affectedAreas,
+    maxChars: deps.config.context.maxChars,
+    maxFiles: deps.config.context.maxFiles,
+  });
+
+  const acText = spec.acceptance.map((a) => `${a.id}: Given ${a.given}; When ${a.when}; Then ${a.then}`).join("\n");
+  const parts = [
+    `Title: ${wo.title}`,
+    `Problem: ${spec.problem}`,
+    `Acceptance criteria:\n${acText}`,
+    spec.outOfScope.length ? `Out of scope: ${spec.outOfScope.join("; ")}` : "",
+    spec.affectedAreas.length ? `Likely affected: ${spec.affectedAreas.join(", ")}` : "",
+    lockedTests.length ? `Locked acceptance test files (never whitelist these):\n${lockedTests.join("\n")}` : "No acceptance test files exist yet.",
+    `Repository context:\n${pack.text}`,
+  ].filter(Boolean);
+
+  // Only feedback from the plan_invalid that happened after the last successful validation is relevant.
+  const invalid = lastEvent(deps, wo.id, "plan_invalid");
+  const valid = lastEvent(deps, wo.id, "plan_validated");
+  const prevInvalid = invalid && (!valid || valid.seq < invalid.seq) ? invalid : undefined;
+  const prevPlan = deps.store.getArtifact(wo.id, PLAN_REJECTED);
+  if (prevInvalid) {
+    const reason = String((prevInvalid.payload as { reason?: unknown }).reason ?? "");
+    if (prevPlan) parts.push(`Your previous plan was REJECTED. Previous plan:\n${clip(JSON.stringify(prevPlan.body, null, 2), 4000)}`);
+    parts.push(`Why it was rejected (fix every point):\n${clip(reason, 3000)}`);
+  }
+  parts.push(`Return JSON: ${SCHEMA_DESCRIPTION}`);
+
+  const llm = deps.config.llm;
+  const res = await deps.llm.completeJson({
+    stage: "plan",
+    model,
+    fallbackModels,
+    system: SYSTEM,
+    user: parts.join("\n\n"),
+    schema: PlanSchema,
+    schemaDescription: SCHEMA_DESCRIPTION,
+    maxRepairs: llm.maxRepairs,
+    timeoutMs: llm.timeoutMs,
+    temperature: llm.temperature,
+    maxTokens: llm.maxTokens,
+  });
+  recordUsage(deps, wo.id, "plan", res.model, res.usage, res.ok ? "passed" : "failed");
+  if (!res.ok) return { type: "escalate", payload: { reason: `planner model failed: ${res.error.kind}: ${clip(res.error.message, 300)}` }, usage: res.usage };
+
+  const plan = res.value;
+  const issues = validatePlan(plan, { acIds: spec.acceptance.map((a) => a.id) }).map((i) => (i.taskId ? `${i.taskId}: ${i.message}` : i.message));
+  // Extra checks need a sane graph only for naming; they never throw.
+  issues.push(...planExtraIssues(plan, readBaseTree(base.cache, base.baseSha), lockedTests));
+
+  if (issues.length > 0) {
+    deps.store.putArtifact(wo.id, PLAN_REJECTED, plan);
+    return { type: "plan_invalid", payload: { reason: issues.join("; ") }, actor: "model", usage: res.usage };
+  }
+  const normalised = normalisePlan(plan);
+  deps.store.putArtifact(wo.id, ARTIFACT.plan, normalised, { schema: PlanSchema });
+  return { type: "plan_validated", payload: { taskCount: normalised.tasks.length }, actor: "model", usage: res.usage };
+};

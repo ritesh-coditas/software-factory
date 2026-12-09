@@ -16,6 +16,7 @@ Read `docs/PLAN.md` (design, decisions, milestones) and `README.md` (what is bui
 | Live model probe | **NOT RUN** — no `NVIDIA_API_KEY` / `OPENROUTER_API_KEY` in the env; ids in `config/models.json` are unverified guesses |
 | M1 eval harness (`src/eval/`) | built, offline only |
 | M2 core | **built + tested** (735 tests / 11 files green, `tsc` clean). Modules below |
+| M3 pipeline (`src/pipeline/`, `src/intent.ts`) | **built + tested OFFLINE only** (scripted model + fake worker; see M3 notes) |
 
 ### M2 modules (all verified with tests on Windows/git 2.50/Node 22.17 only)
 - `src/core/machine.ts` — pure `decide()`. 461 table tests (every state x event), budgets -> escalate, resume resets counters. Fixed bug: `allowedEvents("escalated")` advertised `escalate` which `decide()` rejects. Note `plan_invalid` shares the `integrationRetries` budget.
@@ -25,8 +26,17 @@ Read `docs/PLAN.md` (design, decisions, milestones) and `README.md` (what is bui
 - `src/onboard/` — `onboardRepo()` is **async**; writes `<dataDir>/repos/<repoId>/repo.json`; pins default-branch tip (not the working tree) and warns on dirty/other-branch checkouts. `runBaseline` and `linkDeps` default to **false** (nothing of the client runs unless asked). python/go/rust/make/pnpm/yarn/bun are detection-only (no real toolchain run in tests).
 - `src/gates/` — `runGates` (async, never throws; `baselineBroken` results never blame the candidate; a gate green on base that now fails is a hard fail), scope gate (protected globs, deletions + renames), diff-size gate (`gitDiffStat`), `classifyRed`/`checkRedOnBase` (only `assertion` is ok; precedence infra > syntax > import > assertion), `rankCandidates`/`pickBest` (a required gate that is `skipped`, or no gate results, disqualifies). **Only node:test output was captured from a real run; vitest/jest/pytest/go/cargo fixtures were written from memory — re-capture real output when those stacks are first used.**
 
-## Next after M2
-M3 pipeline (spec -> tests -> plan -> best-of-N implement -> integrate -> review -> receipt via `intent` CLI), M4 intake (Jira/GitHub) + dashboard, M5 decomposition, M6 hardening. See `docs/PLAN.md`.
+### M3 pipeline (offline-verified only: nothing here has touched a real model, a real pi session, or a non-trivial client repo)
+Run: `npm run intent -- <cmd>` (`onboard | new | run | status | approve | reject | merged | reject-merge | resume | cancel | show | repos | roles`). `--data-dir` (default `./.factory-data`).
+- **Contract**: `src/pipeline/types.ts` (Stage = `(ctx) => StageResult{event,payload}`; PipelineDeps injects store/llm/worker/shell/clock), `config.ts` (N, K, roles, budgets), `common.ts` (pinBase, integration worktree, usage->attempts), `gatedefs.ts`, `stages.ts` (state -> stage table), `orchestrator.ts` (`runWorkOrder`: lease + heartbeat, dispatch by stored state, stage throw -> `escalate`, the ONLY state change is `store.applyTransition`).
+- **Stages**: `triage.ts`, `spec.ts`, `testauthor.ts`, `plan.ts`, `implement.ts` (best-of-N, ledger, fix-ups), `integrate.ts`, `review.ts`, `deliver.ts` + `receipt.ts`. `llm.ts` = JSON-only OpenAI-compatible client (zod validate, repair rounds, fallback models, usage/cost; `httpTransport` is the only code that reads an API key, by env var NAME). `context.ts` = deterministic context pack (git-based, secret-redacting, hard size cap). `deps.ts` = real wiring (pi runtime, HTTP transport) for the CLI.
+- **Defaults chosen without asking (change in config/pipeline.json, never measured against a real model)**: bestOfN 3, maxFixRounds K 2, LLM repairs 2, reviewer checks = criteria/convention/security/scope_creep, lease TTL 2 min (heartbeat). Roles default to all models.json candidates; reviewers = candidates whose family differs from every coder family (none -> review escalates, never self-review).
+- **Design facts worth knowing**: acceptance tests are committed on the per-WO integration branch `factory/<wo>/integration/main` and locked (scope gate + `acceptance_locked` integration gate). Task-phase `acceptance` gate is *optional* (ranking only); it is *required* at integration. Fix-ups (integration_failed / review_rework / merge_rejected) run on top of the integration HEAD with the failure text as feedback. Review: a `pass` carrying a blocker/major finding is downgraded to rework; `fail`/`human` -> review_escalated. Deliver refreshes the cache clone, rebases, re-runs gates, makes `factory-delivery/<wo>`, writes `<data>/receipts/<wo>/receipt.md` + a `receipt` artifact. Nothing is ever pushed/merged to the client; `intent merged` only RECORDS the human's merge.
+- **Not built (later milestones)**: decomposition of module intents (state `awaiting_decomposition_approval` is a human gate with no child creation yet), tracker intake/workpad (M4), dashboard.
+- **Unverified / known gaps**: real-model prompt quality (all prompts are guesses), real `runWorker` inside `implement.ts` (a fake worker is injected in tests), gate sets with build/typecheck/lint (fixture repo only has `npm test`), non-node stacks, `apiKeyLiteral` models cannot reach `httpTransport`, a crashed runner's lease blocks `run` until its TTL (~2 min) expires.
+
+## Next after M3
+M4 intake (Jira/GitHub) + dashboard, M5 decomposition, M6 hardening. See `docs/PLAN.md`.
 
 ## Environment notes
 - Windows + Git Bash; Node >=22.19 (22.17 also works for `node:sqlite`); pi needs Git Bash on PATH. Set `core.autocrlf=false` in any fixture/snapshot repo.

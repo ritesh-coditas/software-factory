@@ -67,7 +67,7 @@ export function fingerprintRepo(dir: string): string {
 
 export interface FakeWorkerScript {
   /** Files to write for this call (repo-relative path -> content). Return `null` to simulate a worker that changes nothing. */
-  (task: WorkerTask, model: ModelRef, call: number): Record<string, string> | null | Promise<Record<string, string> | null>;
+  (task: WorkerTask, model: ModelRef, call: number): Record<string, string | undefined> | null | Promise<Record<string, string | undefined> | null>;
 }
 /** A fake pi worker: writes the scripted files into task.cwd and reports `submitted`. Records calls. */
 export function fakeWorker(script: FakeWorkerScript): WorkerRunner & { calls: Array<{ task: WorkerTask; model: ModelRef }> } {
@@ -77,6 +77,7 @@ export function fakeWorker(script: FakeWorkerScript): WorkerRunner & { calls: Ar
     const files = await script(task, model, calls.length);
     const written: string[] = [];
     for (const [rel, content] of Object.entries(files ?? {})) {
+      if (content === undefined) continue;
       const abs = path.join(task.cwd, rel);
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       fs.writeFileSync(abs, content);

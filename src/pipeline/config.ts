@@ -51,7 +51,7 @@ export const PipelineConfigSchema = z.object({
   context: z.object({ maxChars: z.number().int().positive().default(24_000), maxFiles: z.number().int().positive().default(8) }).default({}),
   /** Cap on the size of any one file written by the test author (chars). */
   testAuthor: z.object({ maxFileChars: z.number().int().positive().default(20_000), maxFiles: z.number().int().positive().default(4) }).default({}),
-  lease: z.object({ ttlMs: z.number().int().positive().default(10 * 60_000) }).default({}),
+  lease: z.object({ ttlMs: z.number().int().positive().default(120_000) }).default({}),
 });
 export type PipelineConfig = z.output<typeof PipelineConfigSchema>;
 export type PipelineConfigInput = z.input<typeof PipelineConfigSchema>;
