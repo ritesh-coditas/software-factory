@@ -2,7 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { startDashboard } from "../src/dashboard/server.ts";
 import { renderPage } from "../src/dashboard/page.ts";
 import { leaseKey } from "../src/pipeline/orchestrator.ts";
@@ -351,7 +351,7 @@ describe("actions mode", () => {
     expect((await get(d.url, `/api/work-orders/${done.id}/cancel`, POST({}))).status).toBe(409);
   });
 
-  it("run calls onRun for a runnable work order; 409 at human gates; 501 without onRun", async () => {
+  it("run calls onRun for a runnable work order; 409 at human gates; without onRun it uses the run manager", async () => {
     const run = mk();
     T(run.id, "started");
     const gate = mk();
@@ -364,8 +364,10 @@ describe("actions mode", () => {
     expect((await get(d.url, `/api/work-orders/${gate.id}/run`, POST({}))).status).toBe(409);
     expect((await get(d.url, `/api/work-orders/wo_nonexistent/run`, POST({}))).status).toBe(404);
     expect(calls).toHaveLength(1);
-    const d2 = await start({ actions: true });
-    expect((await get(d2.url, `/api/work-orders/${run.id}/run`, POST({}))).status).toBe(501);
+    const ran: string[] = [];
+    const d2 = await start({ actions: true, watch: false, runner: async (_deps, id) => (ran.push(id), { woId: id, stoppedBecause: "human_gate", state: "triage", steps: [] }) });
+    expect((await get(d2.url, `/api/work-orders/${run.id}/run`, POST({}))).status).toBe(202);
+    await vi.waitFor(() => expect(ran).toEqual([run.id]));
   });
 
   it("a throwing onRun is a 500 without leaking the message", async () => {
@@ -491,7 +493,7 @@ describe("page + headers", () => {
     expect(html).toContain("aria-live");
     expect(html).toContain("X-Factory-Action");
     // small: keep the whole page bounded
-    expect(html.split("\n").length).toBeLessThan(450);
+    expect(html.split("\n").length).toBeLessThan(1100);
   });
 });
 

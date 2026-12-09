@@ -37,7 +37,7 @@ const LINES: Record<string, string> = {
   roles: "intent roles",
   children: "intent children <wo>",
   "run-ready": "intent run-ready [--parent <wo>] [--max N] [--max-steps N]",
-  dashboard: "intent dashboard [--port N] [--actions]",
+  dashboard: "intent dashboard [--port N] [--actions] [--concurrency 1-8]",
   sync: "intent sync --repo <id> (--github owner/name | --jira-url <url> --jira-project <KEY>) --token-env <VAR> [--email-env <VAR>] [--allowed-users a,b] [--watch <seconds>] [--run]",
 };
 export const COMMANDS = Object.keys(LINES);
@@ -525,7 +525,9 @@ async function cmdRunReady(ctx: Ctx): Promise<number> {
 }
 
 async function cmdDashboard(ctx: Ctx): Promise<number> {
-  const { values } = parse(ctx, { port: { type: "string" }, actions: { type: "boolean" } }, { min: 0, max: 0, names: "" });
+  const { values } = parse(ctx, { port: { type: "string" }, actions: { type: "boolean" }, concurrency: { type: "string" } }, { min: 0, max: 0, names: "" });
+  const rawConc = str(values.concurrency);
+  if (rawConc !== undefined && (!Number.isInteger(Number(rawConc)) || Number(rawConc) < 1 || Number(rawConc) > 8)) throw new UsageError(`--concurrency must be 1-8, got "${rawConc}"`, ctx.cmd);
   const rawPort = str(values.port);
   if (rawPort !== undefined && (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535)) throw new UsageError(`--port must be 0-65535, got "${rawPort}"`, ctx.cmd);
   const deps = await ctx.deps();
@@ -534,7 +536,8 @@ async function cmdDashboard(ctx: Ctx): Promise<number> {
     ...(rawPort !== undefined ? { port: Number(rawPort) } : {}),
     actions: values.actions === true,
     actor: "dashboard",
-    onRun: (id) => void ctx.run(deps, id, { owner: `dash-${process.pid}` }).catch((e) => ctx.err(`run ${id} failed: ${oneLine(e instanceof Error ? e.message : String(e))}`)),
+    ...(rawConc !== undefined ? { concurrency: Number(rawConc) } : {}),
+    runner: ctx.run,
   });
   ctx.out(`dashboard: ${handle.url}  (${values.actions === true ? "actions ENABLED" : "read-only"}; Ctrl+C to stop)`);
   await new Promise<void>((resolve) => {

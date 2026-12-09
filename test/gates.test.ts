@@ -514,6 +514,12 @@ error: could not compile \`mathx\` (test "clamp") due to 1 previous error`,
     });
   }
   it("exit 0 is not_red even if the output mentions failures; null exit (timeout/signal) is infra; plain failure with no signal is unknown", () => {
+    // a NEW function called through a namespace import: tests ran and the symbol is not there yet -> right reason
+    const tap = "not ok 1 - AC-1 x\n  ---\n  failureType: 'testCodeFailure'\n  error: 'util.isBlank is not a function'\n  code: 'ERR_TEST_FAILURE'\n  name: 'TypeError'\n";
+    expect(classifyRed(tap, 1)).toBe("assertion");
+    // ...but not when the module itself failed to load, or the failure is some other TypeError
+    expect(classifyRed(`${tap}SyntaxError: Unexpected token`, 1)).toBe("syntax");
+    expect(classifyRed("not ok 1 - x\n  failureType: 'testCodeFailure'\n  error: 'Cannot read properties of undefined'\n", 1)).toBe("unknown");
     expect(classifyRed("AssertionError in a passing test about errors", 0)).toBe("not_red");
     expect(classifyRed("", null)).toBe("infra");
     expect(classifyRed("something odd happened", 1)).toBe("unknown");

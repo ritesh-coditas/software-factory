@@ -51,6 +51,9 @@ const DETECTORS: Det[] = [
   { kind: "import", label: "rust unresolved", re: /unresolved import|error\[E043[23]\]|can't find crate/ },
   { kind: "import", label: "ts module not found", re: /error TS(?:2307|2792)\b/ },
   // ---- assertion ----
+  // The tests ran and called a symbol that does not exist yet (namespace import of the module under test): for a NEW function this is the
+  // natural red. Only counts when no import/syntax/infra evidence exists (precedence above) and node:test reported a test-code failure.
+  { kind: "assertion", label: "feature symbol missing at call time", re: /failureType: 'testCodeFailure'[\s\S]{0,200}?error: '[\w$.]+ is not a function'/ },
   { kind: "assertion", label: "AssertionError", re: /\bAssertionError\b|ERR_ASSERTION/ },
   { kind: "assertion", label: "pytest assert", re: /^\s*E\s+assert\b/m },
   { kind: "assertion", label: "jest/vitest matcher", re: /\bexpect\(.*\)\.(?:not\.)?to[A-Z]\w*|^\s*Expected:.*\n\s*Received:|- Expected\b.*\+ Received/m },

@@ -263,7 +263,7 @@ export interface RunOptions {
 export interface RunSummary {
   woId: string;
   /** Why the loop returned. */
-  stoppedBecause: "human_gate" | "terminal" | "escalated" | "stop_at" | "max_steps" | "lease_held" | "not_found";
+  stoppedBecause: "human_gate" | "terminal" | "escalated" | "stop_at" | "max_steps" | "lease_held" | "not_found" | "stopped";
   state: string;
   steps: Array<{ state: string; event: string; ok: boolean }>;
   message?: string;

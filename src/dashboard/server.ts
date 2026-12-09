@@ -11,7 +11,11 @@ import { ARTIFACT, HUMAN_GATES, type PipelineDeps, type Usage } from "../pipelin
 import { WO_STATES, type EventType, type Plan, type ReviewVerdict, type Spec, type WorkOrder } from "../schemas/index.ts";
 import { InvalidPayload, NotFoundError, VersionConflict } from "../store/index.ts";
 import type { IntegrationArtifact } from "../pipeline/types.ts";
+import { listRepos } from "../onboard/index.ts";
+import { resolveRoles, roleWarnings } from "../pipeline/config.ts";
+import { ActivityLog, LEVELS, SOURCES, watchStore, type Level, type Source } from "./activity.ts";
 import { renderPage } from "./page.ts";
+import { RunManager, type RunFn } from "./runner.ts";
 
 /**
  * Local read-mostly dashboard (node:http only, no dependencies).
@@ -32,8 +36,17 @@ export interface DashboardOptions {
   actions?: boolean;
   /** Recorded as `by` when a request does not name one (default "dashboard"). */
   actor?: string;
-  /** Called by POST .../run. The lead wires this to runWorkOrder (fire-and-forget). */
+  /** Legacy hook: when set, POST .../run calls this instead of the built-in run manager. */
   onRun?: (woId: string) => void;
+  /** Shared activity log (default: <data>/logs/activity.jsonl, loaded on start so history survives restarts). */
+  activity?: ActivityLog;
+  /** Poll the store and log every change, including ones made by other processes (default true). */
+  watch?: boolean;
+  watchIntervalMs?: number;
+  /** Concurrent runs the built-in run manager allows (default 1). */
+  concurrency?: number;
+  /** Run function used by the run manager (default runWorkOrder); tests inject a stub. */
+  runner?: RunFn;
 }
 
 export interface DashboardHandle {
@@ -43,11 +56,13 @@ export interface DashboardHandle {
 }
 
 const MAX_BODY = 64 * 1024;
+const WO_REF = new RegExp(String.fromCharCode(92)+"bwo_[a-z0-9]+");
 const ID_RE = /^wo_[a-z0-9]+$/;
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const MAX_STR = 4000;
 const MAX_RECEIPT = 512 * 1024;
 const MAX_TRANSCRIPTS = 500;
+const MAX_TRANSCRIPT_TEXT = 200 * 1024;
 
 class HttpError extends Error {
   constructor(
@@ -89,6 +104,20 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
   }
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`invalid port ${port}`);
   const { store } = deps;
+  const activity = opts.activity ?? new ActivityLog({ file: path.join(deps.paths.dataDir, "logs", "activity.jsonl") });
+  const manager = new RunManager(deps, activity, { ...(opts.concurrency !== undefined ? { concurrency: opts.concurrency } : {}), ...(opts.runner ? { runner: opts.runner } : {}), owner: `dash-${process.pid}` });
+  const watcher = opts.watch === false ? undefined : watchStore(deps, activity, opts.watchIntervalMs ?? 1000);
+  // Everything the stages print through deps.log lands in the activity log too (restored on close).
+  const origLog = deps.log;
+  deps.log = (m: string) => {
+    try {
+      origLog(m);
+    } finally {
+      const woRef = WO_REF.exec(m)?.[0];
+      activity.append({ level: /fail|error|crash|threw|escalat/i.test(m) ? "warn" : "info", source: "log", ...(woRef ? { woId: woRef } : {}), msg: m });
+    }
+  };
+  activity.append({ source: "runner", msg: `dashboard started (${actionsOn ? "controls enabled" : "read-only"})` });
 
   let boundPort = 0;
   const allowedHosts = new Set<string>();
@@ -214,6 +243,7 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     return {
       total: all.length,
       actions: actionsOn,
+      runner: manager.status(),
       byState,
       usage,
       models: [...perModel.values()].sort((a, b) => b.usd - a.usd || a.model.localeCompare(b.model)),
@@ -338,10 +368,21 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
         if (!allowedEvents(wo.state).includes("cancel")) throw new HttpError(409, `cannot cancel: state is "${wo.state}"`);
         return human(wo, "cancel", { by, ...(reason ? { reason } : {}) });
       }
+      case "stop": {
+        if (!manager.stop(id)) throw new HttpError(409, "this work order is not queued or running here");
+        return { ok: true, id, stopping: true };
+      }
       case "run": {
-        if (!opts.onRun) throw new HttpError(501, "running work orders from the dashboard is not configured");
         if (needsOf(wo.state) !== "running") throw new HttpError(409, `nothing to run: state is "${wo.state}"`);
-        if (leaseHolder(id)) throw new HttpError(409, "another runner already holds this work order");
+        if (leaseHolder(id) && !manager.isActive(id)) throw new HttpError(409, "another runner already holds this work order");
+        if (!opts.onRun) {
+          const maxSteps = b.maxSteps === undefined ? undefined : Number(b.maxSteps);
+          if (maxSteps !== undefined && (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 500)) throw new HttpError(400, '"maxSteps" must be an integer 1-500');
+          const stopAt = optStr(b, "stopAt", 64);
+          if (stopAt !== undefined && !(WO_STATES as readonly string[]).includes(stopAt)) throw new HttpError(400, '"stopAt" is not a valid state');
+          if (manager.enqueue(id, { ...(maxSteps !== undefined ? { maxSteps } : {}), ...(stopAt ? { stopAt } : {}) }) !== "queued") throw new HttpError(409, "already queued or running (or the queue is full)");
+          return { ok: true, id, started: true, state: wo.state };
+        }
         try {
           opts.onRun(id);
         } catch (e) {
@@ -353,7 +394,8 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     }
     throw new HttpError(404, "unknown action");
   }
-  const ACTIONS = new Set(["approve", "reject", "merged", "reject-merge", "resume", "cancel", "run"]);
+  const ACTIONS = new Set(["approve", "reject", "merged", "reject-merge", "resume", "cancel", "run", "stop"]);
+  const AFTER_RUN = new Set(["approve", "reject", "merged", "reject-merge", "resume"]);
 
   async function readBody(req: http.IncomingMessage): Promise<Body> {
     const declared = Number(req.headers["content-length"]);
@@ -389,6 +431,118 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     return v as Body;
   }
 
+  /* ----------------------- runner control, creation, log ---------------------- */
+
+  function runnerAction(action: string, b: Body): unknown {
+    switch (action) {
+      case "pause":
+        manager.pause();
+        break;
+      case "resume":
+        manager.resume();
+        break;
+      case "concurrency": {
+        const n = Number(b.n);
+        if (!Number.isInteger(n) || n < 1 || n > 8) throw new HttpError(400, '"n" must be an integer 1-8');
+        manager.setConcurrency(n);
+        break;
+      }
+      case "stop-all":
+        manager.stopAll();
+        break;
+      case "run-ready": {
+        const max = b.max === undefined ? undefined : Number(b.max);
+        if (max !== undefined && (!Number.isInteger(max) || max < 1 || max > 200)) throw new HttpError(400, '"max" must be an integer 1-200');
+        return { queued: manager.runReady(max) };
+      }
+      default:
+        throw new HttpError(404, "unknown runner action");
+    }
+    activity.append({ source: "action", msg: `runner ${action} by ${optStr(b, "by", 100) ?? actor}` });
+    return manager.status();
+  }
+
+  function createWorkOrder(b: Body) {
+    const repo = optStr(b, "repo", 100);
+    const title = optStr(b, "title", 200);
+    const intent = optStr(b, "intent", 20_000);
+    const ref = optStr(b, "ref", 200);
+    if (!repo) throw new HttpError(400, '"repo" is required');
+    if (!title) throw new HttpError(400, '"title" is required');
+    if (!intent) throw new HttpError(400, '"intent" is required');
+    try {
+      deps.loadRepo(repo);
+    } catch {
+      throw new HttpError(400, "that repo is not onboarded (intent onboard <path>)");
+    }
+    const w = store.createWorkOrder({ repoId: repo, title, intent, source: { adapter: "intent", ...(ref ? { ref } : {}) } });
+    activity.append({ source: "action", woId: w.id, msg: `work order created from the dashboard by ${optStr(b, "by", 100) ?? actor}: ${title}`, data: { repo } });
+    if (b.run === true) manager.enqueue(w.id);
+    return { ok: true, id: w.id, state: w.state };
+  }
+
+  function logQuery(p: URLSearchParams) {
+    const num = (k: string) => {
+      const v = p.get(k);
+      return v !== null && /^\d+$/.test(v) ? Number(v) : undefined;
+    };
+    const level = p.get("level");
+    const source = p.get("source");
+    const wo = p.get("wo");
+    if (level && !(LEVELS as readonly string[]).includes(level)) throw new HttpError(400, "invalid level");
+    if (source && !(SOURCES as readonly string[]).includes(source)) throw new HttpError(400, "invalid source");
+    if (wo && !ID_RE.test(wo)) throw new HttpError(400, "invalid work order id");
+    const q = p.get("q");
+    return {
+      ...(num("after") !== undefined ? { after: num("after")! } : {}),
+      ...(num("limit") !== undefined ? { limit: num("limit")! } : {}),
+      ...(wo ? { wo } : {}),
+      ...(level ? { level: level as Level } : {}),
+      ...(source ? { source: source as Source } : {}),
+      ...(q ? { q: q.slice(0, 200) } : {}),
+    };
+  }
+
+  function stream(req: http.IncomingMessage, res: http.ServerResponse, p: URLSearchParams): void {
+    const lastId = Number(req.headers["last-event-id"]);
+    const after = Number.isFinite(lastId) && lastId > 0 ? lastId : /^\d+$/.test(p.get("after") ?? "") ? Number(p.get("after")) : activity.last;
+    res.writeHead(200, { ...baseHeaders(API_CSP), "Content-Type": "text/event-stream; charset=utf-8", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+    res.write("retry: 2000\n\n");
+    const send = (e: { seq: number }) => res.write(`id: ${e.seq}\ndata: ${JSON.stringify(e)}\n\n`);
+    for (const e of activity.query({ after, limit: 1000 }).entries) send(e);
+    const unsub = activity.subscribe(send);
+    const beat = setInterval(() => res.write(": keep-alive\n\n"), 15_000);
+    beat.unref?.();
+    const done = () => {
+      clearInterval(beat);
+      unsub();
+    };
+    req.on("close", done);
+    res.on("close", done);
+  }
+
+  function transcriptText(id: string, name: string): { name: string; text: string; truncated: boolean } {
+    mustWo(id);
+    if (!name || name.length > 300 || name.includes("..") || path.isAbsolute(name) || name.includes("\0")) throw new HttpError(400, "invalid transcript name");
+    const root = path.resolve(deps.paths.transcriptsDir, id);
+    const file = path.resolve(root, name);
+    if (!file.startsWith(root + path.sep)) throw new HttpError(400, "invalid transcript name");
+    try {
+      const fd = fs.openSync(file, "r");
+      try {
+        const size = fs.fstatSync(fd).size;
+        const len = Math.min(size, MAX_TRANSCRIPT_TEXT);
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, size - len);
+        return { name, text: buf.toString("utf8"), truncated: size > len };
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch {
+      throw new HttpError(404, "transcript not found");
+    }
+  }
+
   /* --------------------------------- routing -------------------------------- */
 
   function checkPostGuards(req: http.IncomingMessage): void {
@@ -402,25 +556,49 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
   async function route(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     if (!hostOk(req.headers.host)) throw new HttpError(403, "unexpected Host header");
     const method = req.method ?? "GET";
-    const pathname = new URL(req.url ?? "/", "http://dashboard.invalid").pathname;
+    const url = new URL(req.url ?? "/", "http://dashboard.invalid");
+    const pathname = url.pathname;
     const seg = pathname.split("/").filter(Boolean);
 
     if (method !== "GET" && !(method === "POST" && actionsOn)) throw new HttpError(405, "method not allowed", { Allow: actionsOn ? "GET, POST" : "GET" });
 
     if (method === "POST") {
       const [a, b, id, action] = seg;
-      if (a !== "api" || b !== "work-orders" || !id || !action || seg.length !== 4) throw new HttpError(405, "method not allowed", { Allow: "GET" });
+      if (a !== "api") throw new HttpError(405, "method not allowed", { Allow: "GET" });
+      if (b === "runner" && seg.length === 3) {
+        checkPostGuards(req);
+        return sendJson(res, 200, runnerAction(id!, await readBody(req)));
+      }
+      if (b === "work-orders" && seg.length === 2) {
+        checkPostGuards(req);
+        return sendJson(res, 201, createWorkOrder(await readBody(req)));
+      }
+      if (b !== "work-orders" || !id || !action || seg.length !== 4) throw new HttpError(405, "method not allowed", { Allow: "GET" });
       if (!ACTIONS.has(action)) throw new HttpError(404, "unknown action");
       checkPostGuards(req);
       if (!ID_RE.test(id)) throw new HttpError(400, "invalid work order id");
       const body = await readBody(req);
-      return sendJson(res, action === "run" ? 202 : 200, perform(action, id, body));
+      const result = perform(action, id, body);
+      activity.append({ source: "action", woId: id, msg: `${action} by ${optStr(body, "by", 100) ?? actor}${typeof body.feedback === "string" ? `: ${body.feedback}` : typeof body.note === "string" ? `: ${body.note}` : ""}`, data: { action, ...(body.run === true ? { run: true } : {}) } });
+      if (body.run === true && AFTER_RUN.has(action)) {
+        const now = store.getWorkOrder(id);
+        if (now && needsOf(now.state) === "running") manager.enqueue(id);
+      }
+      return sendJson(res, action === "run" ? 202 : 200, result);
     }
 
     if (pathname === "/") return sendPage(res);
     if (pathname === "/healthz") return sendJson(res, 200, { ok: true });
     if (pathname === "/api/summary") return sendJson(res, 200, summary());
     if (pathname === "/api/work-orders") return sendJson(res, 200, store.listWorkOrders().map(listItem));
+    if (pathname === "/api/runner") return sendJson(res, 200, manager.status());
+    if (pathname === "/api/repos") return sendJson(res, 200, listRepos(deps.paths.dataDir).map((r) => ({ repoId: r.repoId, stack: r.stack, defaultBranch: r.defaultBranch, headSha: r.headSha })));
+    if (pathname === "/api/roles") {
+      const roles = resolveRoles(deps.models, deps.config);
+      return sendJson(res, 200, { roles: Object.fromEntries(Object.entries(roles).map(([k, v]) => [k, (v as Array<{ provider: string; id: string }>).map((m) => `${m.provider}/${m.id}`)])), warnings: roleWarnings(deps.models, roles) });
+    }
+    if (pathname === "/api/log") return sendJson(res, 200, activity.query(logQuery(url.searchParams)));
+    if (pathname === "/api/stream") return stream(req, res, url.searchParams);
     if (seg[0] === "api" && seg[1] === "work-orders" && seg.length >= 3 && seg.length <= 4) {
       const id = seg[2]!;
       if (!ID_RE.test(id)) throw new HttpError(400, "invalid work order id");
@@ -430,6 +608,7 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
       if (sub === "attempts") return sendJson(res, 200, (mustWo(id), attemptsView(id)));
       if (sub === "receipt") return sendJson(res, 200, receiptText(id));
       if (sub === "transcripts") return sendJson(res, 200, transcripts(id));
+      if (sub === "transcript") return sendJson(res, 200, transcriptText(id, url.searchParams.get("name") ?? ""));
     }
     throw new HttpError(404, "not found");
   }
@@ -471,6 +650,9 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     port: boundPort,
     close: () =>
       new Promise<void>((resolve) => {
+        watcher?.stop();
+        manager.stopAll();
+        deps.log = origLog;
         server.close(() => resolve());
         server.closeAllConnections();
       }),

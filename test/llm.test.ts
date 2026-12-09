@@ -216,6 +216,14 @@ describe("completeJson: repair loop", () => {
     if (r.ok) expect(r.attempts).toBe(2);
   });
 
+  it("a reply cut off at max_tokens before any content is retried with a doubled token budget", async () => {
+    const cut = new TransportError("bad_response", "response cut off at max_tokens before any content (reasoning used the budget)");
+    const t = seq([cut, cut, GOOD]);
+    const r = await client(t).completeJson(call({ maxTokens: 1000, maxRepairs: 2 }));
+    expect(r.ok).toBe(true);
+    expect(t.calls.map((c) => c.maxTokens)).toEqual([1000, 2000, 4000]);
+  });
+
   it("bad_response forever -> invalid_json failure after repairs", async () => {
     const t = seq([new TransportError("bad_response", "empty content")]);
     const r = await client(t).completeJson(call({ maxRepairs: 1 }));

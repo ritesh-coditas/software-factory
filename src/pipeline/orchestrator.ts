@@ -11,6 +11,10 @@ export interface RunOptionsEx extends RunOptions {
   stages?: Partial<Record<WoState, Stage>>;
   /** Called after every applied transition. */
   onStep?: (step: RunSummary["steps"][number]) => void;
+  /** Called just before a stage is dispatched (monitoring). */
+  onStageStart?: (state: string) => void;
+  /** Cooperative stop: checked between steps (a running stage is never interrupted mid-way). */
+  signal?: AbortSignal;
 }
 
 export const leaseKey = (woId: string) => `wo:${woId}`;
@@ -60,6 +64,7 @@ export async function runWorkOrder(deps: PipelineDeps, woId: string, opts: RunOp
       if (!wo) return done("not_found", "unknown");
       const stop = stopReason(wo, opts.stopAt);
       if (stop) return done(stop, wo.state, wo.escalationReason ?? undefined);
+      if (opts.signal?.aborted) return done("stopped", wo.state, "stop requested; run again to continue");
       if (leaseLost) return done("lease_held", wo.state, "lease lost (expired or taken over); stopping so two runners never drive one work order");
       const stage = stages[wo.state];
       if (!stage) {
@@ -69,6 +74,7 @@ export async function runWorkOrder(deps: PipelineDeps, woId: string, opts: RunOp
       }
 
       let result: StageResult;
+      opts.onStageStart?.(wo.state);
       try {
         const repo = deps.loadRepo(wo.repoId);
         result = await stage({ deps, wo, repo });

@@ -106,12 +106,15 @@ export function httpTransport(env: NodeJS.ProcessEnv = process.env): Transport {
         throw new TransportError("bad_response", `response body is not JSON: ${truncate(scrub(text), 300)}`, res.status);
       }
       const p = parsed as {
-        choices?: Array<{ message?: { content?: unknown } }>;
+        choices?: Array<{ message?: { content?: unknown }; finish_reason?: unknown }>;
         usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
       };
       // reasoning_content (if any) is deliberately ignored: only the final content is the answer.
       const content = contentText(p?.choices?.[0]?.message?.content);
-      if (content.trim() === "") throw new TransportError("bad_response", "response has no message content", res.status);
+      if (content.trim() === "") {
+        const why = p?.choices?.[0]?.finish_reason === "length" ? `${TOKEN_CUTOFF} before any content (reasoning used the budget)` : "response has no message content";
+        throw new TransportError("bad_response", why, res.status);
+      }
       const u = p.usage;
       const tokensIn = typeof u?.prompt_tokens === "number" && Number.isFinite(u.prompt_tokens) ? u.prompt_tokens : Math.ceil(req.messages.reduce((a, m) => a + m.content.length, 0) / 4);
       const tokensOut = typeof u?.completion_tokens === "number" && Number.isFinite(u.completion_tokens) ? u.completion_tokens : Math.ceil(content.length / 4);
@@ -302,6 +305,7 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
         current = m;
         const { provider, candidate } = resolve(m)!;
         let rateRetried = false;
+        let tokenBoost = 1; // doubled (max 4x) when a reply was cut off at max_tokens before any content
 
         // one model: loop until we leave it (success/failure return, or advance to the next model)
         for (;;) {
@@ -311,7 +315,7 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
             model: m.id,
             messages: messages.map((x) => ({ ...x })),
             temperature,
-            ...((o.maxTokens ?? defaults.maxTokens ?? candidate?.maxTokens) !== undefined ? { maxTokens: o.maxTokens ?? defaults.maxTokens ?? candidate?.maxTokens } : {}),
+            ...(tokenBoost > 1 || (o.maxTokens ?? defaults.maxTokens ?? candidate?.maxTokens) !== undefined ? { maxTokens: (o.maxTokens ?? defaults.maxTokens ?? candidate?.maxTokens ?? 4096) * tokenBoost } : {}),
             jsonMode: true,
             timeoutMs,
           };
@@ -326,6 +330,7 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
             const te = asTransportError(e, scrub);
             if (te.kind === "bad_response") {
               lastFailure = { kind: "invalid_json", message: `bad response from ${refKey(m)}: ${te.message}` };
+              if (te.message.includes(TOKEN_CUTOFF)) tokenBoost = Math.min(tokenBoost * 2, 4);
               if (repairsLeft > 0) {
                 repairsLeft--;
                 continue; // retry the same request: there is no reply to feed back
@@ -540,6 +545,8 @@ function renderZod(schema: ZodTypeAny, ind: string, depth: number): string {
 }
 
 /** Compact human-readable JSON shape of a zod schema, for prompts. Never throws. */
+const TOKEN_CUTOFF = "response cut off at max_tokens";
+
 export function describeZod(schema: ZodTypeAny): string {
   try {
     return renderZod(schema, "", 0);
