@@ -27,7 +27,7 @@
       "family": "glm",
       "contextWindow": 131072,
       "maxTokens": 8192,
-      "verified": false
+      "verified": true
     },
     {
       "provider": "nim",
@@ -35,7 +35,7 @@
       "family": "minimax",
       "contextWindow": 131072,
       "maxTokens": 8192,
-      "verified": false
+      "verified": true
     },
     {
       "provider": "nim",
@@ -43,7 +43,7 @@
       "family": "nvidia",
       "contextWindow": 131072,
       "maxTokens": 8192,
-      "verified": false
+      "verified": true
     },
     {
       "provider": "nim",
@@ -67,7 +67,7 @@
       "family": "nvidia",
       "contextWindow": 131072,
       "maxTokens": 8192,
-      "verified": false
+      "verified": true
     },
     {
       "provider": "nim",
