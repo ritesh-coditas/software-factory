@@ -31,6 +31,10 @@ export const PipelineConfigSchema = z.object({
       maxTurns: z.number().int().positive().default(40),
       maxTokens: z.number().int().positive().default(600_000),
       timeoutMs: z.number().int().positive().default(15 * 60_000),
+      /** Retries of one worker run after a transient provider failure (429/5xx/network). */
+      transientRetries: z.number().int().min(0).max(5).default(2),
+      /** Base wait before a transient retry (x attempt number). NIM free tier rate-limits per minute, hence the long default. */
+      transientBackoffMs: z.number().int().min(0).default(20_000),
     })
     .default({}),
   /** Role -> models. When a role is omitted, `resolveRoles` derives it from models.json. */

@@ -309,7 +309,21 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   try {
     const transcriptPath = path.join(deps.paths.transcriptsDir, wo.id, w.id, `${candId}.jsonl`);
     fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
-    result = await withTimeout(deps.worker(task, model, { agentDir: deps.paths.agentDir, transcriptPath }), task.budget.timeoutMs + WORKER_TIMEOUT_GRACE_MS, "worker");
+    // Transient provider failures (rate limit / 5xx / network) are retried with backoff in the same worktree instead of
+    // being scored as a bad candidate: a 429 says nothing about the model's patch. Usage of every attempt is summed.
+    const acc = { tokensIn: 0, tokensOut: 0, costUsd: 0 };
+    for (let attempt = 0; ; attempt++) {
+      result = await withTimeout(deps.worker(task, model, { agentDir: deps.paths.agentDir, transcriptPath }), task.budget.timeoutMs + WORKER_TIMEOUT_GRACE_MS, "worker");
+      acc.tokensIn += result.metrics?.tokensIn ?? 0;
+      acc.tokensOut += result.metrics?.tokensOut ?? 0;
+      acc.costUsd += result.metrics?.costUsd ?? 0;
+      const transient = result.status === "error" && (result.failure === "provider_rate_limit" || result.failure === "provider_server_error" || result.failure === "provider_network");
+      if (!transient || attempt >= deps.config.worker.transientRetries) break;
+      const wait = deps.config.worker.transientBackoffMs * (attempt + 1);
+      deps.log(`implement ${w.id}/${candId}: transient provider failure (${result.failure}); retry ${attempt + 1}/${deps.config.worker.transientRetries} in ${wait}ms`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+    result = { ...result, metrics: { ...result.metrics, tokensIn: acc.tokensIn, tokensOut: acc.tokensOut, costUsd: acc.costUsd } };
   } catch (e) {
     out.errored = true;
     out.workerStatus = "threw";

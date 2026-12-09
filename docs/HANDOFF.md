@@ -17,6 +17,9 @@ Read `docs/PLAN.md` (design, decisions, milestones) and `README.md` (what is bui
 | M1 eval harness (`src/eval/`) | built, offline only |
 | M2 core | **built + tested** (735 tests / 11 files green, `tsc` clean). Modules below |
 | M3 pipeline (`src/pipeline/`, `src/intent.ts`) | **built + tested OFFLINE only** (scripted model + fake worker; see M3 notes) |
+| M4 intake + dashboard (`src/intake/`, `src/dashboard/`) | **built + tested OFFLINE only** (local fake HTTP servers; never hit real GitHub/Jira; dashboard JS never loaded in a browser) |
+| M5 decomposition (`decompose.ts`, `children.ts`) | **built + tested offline** |
+| M6 hardening (`memory.ts`, `policy.ts`, `replay.ts`, `escalation.ts`, `hooks.ts`) | **built + tested offline**; policy table only partly wired (see below) |
 
 ### M2 modules (all verified with tests on Windows/git 2.50/Node 22.17 only)
 - `src/core/machine.ts` — pure `decide()`. 461 table tests (every state x event), budgets -> escalate, resume resets counters. Fixed bug: `allowedEvents("escalated")` advertised `escalate` which `decide()` rejects. Note `plan_invalid` shares the `integrationRetries` budget.
@@ -34,6 +37,14 @@ Run: `npm run intent -- <cmd>` (`onboard | new | run | status | approve | reject
 - **Design facts worth knowing**: acceptance tests are committed on the per-WO integration branch `factory/<wo>/integration/main` and locked (scope gate + `acceptance_locked` integration gate). Task-phase `acceptance` gate is *optional* (ranking only); it is *required* at integration. Fix-ups (integration_failed / review_rework / merge_rejected) run on top of the integration HEAD with the failure text as feedback. Review: a `pass` carrying a blocker/major finding is downgraded to rework; `fail`/`human` -> review_escalated. Deliver refreshes the cache clone, rebases, re-runs gates, makes `factory-delivery/<wo>`, writes `<data>/receipts/<wo>/receipt.md` + a `receipt` artifact. Nothing is ever pushed/merged to the client; `intent merged` only RECORDS the human's merge.
 - **Not built (later milestones)**: decomposition of module intents (state `awaiting_decomposition_approval` is a human gate with no child creation yet), tracker intake/workpad (M4), dashboard.
 - **Unverified / known gaps**: real-model prompt quality (all prompts are guesses), real `runWorker` inside `implement.ts` (a fake worker is injected in tests), gate sets with build/typecheck/lint (fixture repo only has `npm test`), non-node stacks, `apiKeyLiteral` models cannot reach `httpTransport`, a crashed runner's lease blocks `run` until its TTL (~2 min) expires.
+
+### M4-M6 notes (all offline-verified; wiring done by the lead)
+- **CLI additions**: `intent children <wo>`, `intent run-ready [--parent <wo>]` (runs every unblocked work order, sequentially), `intent dashboard [--port N] [--actions]` (127.0.0.1 only; read-only unless `--actions`), `intent sync --repo <id> (--github owner/name | --jira-url U --jira-project K) --token-env VAR [--allowed-users a,b] [--watch S] [--run]`. `intent approve` on a decomposition gate now creates the children (`approveDecomposition`, idempotent after a crash). `.env` in the cwd is auto-loaded (`src/env.ts`; existing env wins; gitignored).
+- **Decomposition**: triage runs `decomposeIntent` for module/xl intents and stores a `decomposition` artifact; children are created only on human approval; a child with `dependsOn` stays BLOCKED until its dependency is `done` (human-merged), because its base is pinned from the client's default branch at its first stage.
+- **Intake**: sync only creates work orders (state `created`) and applies human slash-commands (`/approve`, `/reject <fb>`, `/merged`, `/reject-merge <fb>`, `/resume`, `/cancel`); anyone who can comment can approve unless `--allowed-users` is set. A command that arrives before its gate is ignored (and lost). One workpad comment per ticket is updated in place.
+- **Hooks (orchestrator `afterTransition`)**: on escalated/awaiting_merge/done, harvest learnings into `<data>/repos/<repo>/learnings.jsonl`; on escalation store an `escalation` artifact (report + suggested `intent resume` commands + labels), printed by `intent show`. Learnings are injected into every context pack. `FACTORY_RECORD_DIR` turns on prompt recording (`replay.ts`: record / replay / canary compare; no CLI for canary yet).
+- **Policy**: `policy.ts` is wired only as "every candidate failed with a provider/config error => stop retrying" in `implement.ts`. The retry/backoff/model-switch table is built and tested but not yet driving per-candidate retries.
+- **Not done**: Docker sandbox, remote PR hosts, deploy, CI-fix loops (v2); tracker-side `needs-human` label posting from the escalation report happens via sync only.
 
 ## Next after M3
 M4 intake (Jira/GitHub) + dashboard, M5 decomposition, M6 hardening. See `docs/PLAN.md`.

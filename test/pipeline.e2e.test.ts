@@ -205,6 +205,30 @@ describe("pipeline e2e (offline, scripted model + fake worker)", () => {
     expect(f.store.getWorkOrder(wo.id)!.counters.rework).toBe(1);
   });
 
+  it("a rate-limited worker run (429) is retried with backoff, not scored as a bad candidate", async () => {
+    const inner = goodWorker();
+    let calls = 0;
+    const worker = (async (task: WorkerTask, model: { provider: string; id: string }, o: { agentDir: string }) => {
+      calls++;
+      if (calls === 1) {
+        return {
+          taskId: task.id, model: `${model.provider}/${model.id}`, status: "error", failure: "provider_rate_limit", changedFiles: [], scopeViolations: [],
+          metrics: { turns: 1, toolCalls: 0, toolErrors: 0, guardBlocks: 0, tokensIn: 10, tokensOut: 0, cacheRead: 0, costUsd: 0, wallMs: 1 }, events: [], error: "429 Too Many Requests",
+        };
+      }
+      return inner(task, model, o);
+    }) as unknown as typeof inner;
+    const f = await fx({ transport: scriptedTransport(rules()), worker, config: { worker: { transientBackoffMs: 1 } } });
+    const wo = f.newWorkOrder();
+    await toSpecGate(f, wo.id);
+    approve(f, wo.id);
+    await runWorkOrder(f.deps, wo.id, { owner: "t" });
+    expect(f.store.getWorkOrder(wo.id)!.state).toBe("awaiting_merge");
+    expect(calls).toBe(3); // candidate 1 retried once after the 429, candidate 2 ran once
+    const att = f.store.listAttempts(wo.id, { taskId: "T1" });
+    expect(att.every((a) => a.status !== "error")).toBe(true);
+  });
+
   it("a stage that throws becomes an escalation, then `resume` continues", async () => {
     let boom = true;
     const f = await fx({ transport: scriptedTransport(rules()), worker: goodWorker() });

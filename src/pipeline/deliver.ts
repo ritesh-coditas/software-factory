@@ -40,7 +40,7 @@ export function deliveryInstructions(deps: PipelineDeps, wo: WorkOrder, repo: Re
 }
 
 /** Replace the factory's own working paths and the client checkout path so they never reach a receipt. */
-function scrubPaths(text: string, deps: PipelineDeps, repo: RepoConfig): string {
+export function scrubPaths(text: string, deps: PipelineDeps, repo: RepoConfig): string {
   let s = text;
   const reps: Array<[string, string]> = [
     [deps.paths.workRoot, "<work>"],
@@ -48,7 +48,10 @@ function scrubPaths(text: string, deps: PipelineDeps, repo: RepoConfig): string 
   ];
   for (const [p, label] of reps) {
     if (!p) continue;
-    for (const form of new Set([p, slashes(p), path.resolve(p), slashes(path.resolve(p))])) s = s.split(form).join(label);
+    // test runners print file:// URLs (percent-encoded: "C:/Users/Some%20Name/...") as well as plain paths
+    const plain = [p, slashes(p), path.resolve(p), slashes(path.resolve(p))];
+    const forms = new Set([...plain, ...plain.map((f) => encodeURI(f)), ...plain.map((f) => encodeURIComponent(f).replace(/%2F/gi, "/"))]);
+    for (const form of [...forms].sort((a, b) => b.length - a.length)) s = s.split(form).join(label);
   }
   return s;
 }
