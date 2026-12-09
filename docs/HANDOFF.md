@@ -9,29 +9,29 @@ Read `docs/PLAN.md` (design, decisions, milestones) and `README.md` (what is bui
 - Best-of-N coder attempts ranked by deterministic gates. Brownfield client repos, local git, host worktrees (Docker = v2).
 - Human gates: spec approval, PR merge, escalation. V1 = bug/small feature -> verified branch + PR receipt.
 
-## Status
+## Status (updated 2026-12-09)
 | Milestone | State |
 |---|---|
-| M0 worker + guard + model probe | built, 86 tests, **verified offline only** |
-| Live model probe | **NOT RUN** — needs `NVIDIA_API_KEY` / `OPENROUTER_API_KEY`; ids in `config/models.json` are unverified guesses |
-| M1 eval harness (`src/eval/`) | built, 15 tests (101 total green), offline only. Mines fix commits from git log (no tracker history exists), 10 cases/repo default |
-| M2 core | **IN PROGRESS, untested**: `src/schemas/index.ts` (zod: WorkOrder, events, Spec, Plan + validatePlan, GateResult, Receipt, RepoConfig) and `src/core/machine.ts` (pure state machine `decide()`) are written and typecheck, but have NO tests yet |
+| M0 worker + guard + model probe | built, verified offline only |
+| Live model probe | **NOT RUN** — no `NVIDIA_API_KEY` / `OPENROUTER_API_KEY` in the env; ids in `config/models.json` are unverified guesses |
+| M1 eval harness (`src/eval/`) | built, offline only |
+| M2 core | **built + tested** (735 tests / 11 files green, `tsc` clean). Modules below |
 
-## M2 remaining (design already chosen)
-- `src/store/`: SQLite via built-in `node:sqlite` (not better-sqlite3 — no native build; Node >=22.19, emits an ExperimentalWarning). Tables: work_orders (optimistic `version`), events (append-only: triggers block UPDATE/DELETE), artifacts (versioned JSON: spec/plan/receipt), attempts, leases (atomic acquire via BEGIN IMMEDIATE). `applyTransition()` = read WO -> `decide()` -> update + insert event in ONE transaction; validate payload with `EVENT_PAYLOADS[type]`.
-- `src/vcs/`: repo cache (`git clone --local` of the client repo; never touch the client checkout), per-candidate `git worktree add -b factory/<wo>/<task>/<cand>`, leftovers check, commitAll, rebase/pre-verify, branch naming. Reuse `snapshotRepo()` from `src/eval/gitutil.ts` where a history-free copy is wanted.
-- `src/onboard/`: detect stack/commands (reuse `detectTestCommands`; add typecheck/lint/build), run baseline on a snapshot, record pre-existing failures, repo map (file counts, test dirs, source roots), warnings (no tests / baseline red). Store as `RepoConfig` JSON in the factory data dir (deviation from plan's in-repo `.factory/repo.yml`: non-invasive, no yaml dep).
-- `src/gates/`: `GateDef {name, kind, cmd, phase, timeoutMs, required}`, `runGates()`, scope gate (diff ⊆ whitelist, protected files), diff-size gate, red-on-base check with `classifyRed()` (assertion vs import/syntax/infra = "red for the wrong reason"), `rankCandidates()` (required gates pass -> optional passes -> smaller diff -> fewer tokens). Gates already red on baseline are `baselineBroken` and must not blame the candidate.
-- Tests for all of the above (state machine table incl. budgets/escalate/resume, store atomicity + append-only enforcement, worktree lifecycle on a synthetic repo, gates, ranking).
-- Layout note: single package with one dir per planned package; the plan's pnpm monorepo split is deferred (not worth the churn yet).
+### M2 modules (all verified with tests on Windows/git 2.50/Node 22.17 only)
+- `src/core/machine.ts` — pure `decide()`. 461 table tests (every state x event), budgets -> escalate, resume resets counters. Fixed bug: `allowedEvents("escalated")` advertised `escalate` which `decide()` rejects. Note `plan_invalid` shares the `integrationRetries` budget.
+- `src/schemas/index.ts` — zod + `validatePlan`/`planOrder` (14 tests).
+- `src/store/` — `openStore(path|":memory:", {now})`; `applyTransition()` is one `BEGIN IMMEDIATE` txn (validate payload -> `decide()` -> update WO + insert event); events append-only via triggers; versioned artifacts; attempts; leases with injectable clock. Errors: `NotFoundError`, `VersionConflict`, `InvalidPayload`, `IllegalTransition`. Lease concurrency tested sequentially across two handles, not truly parallel writers.
+- `src/vcs/` — `ensureRepoCache` (`clone --local --no-hardlinks`; hardlinks mutate client `.git/objects` mtimes, opt-in only), `refreshRepoCache`, `createWorktree`/`removeWorktree`/`cleanupWorkOrder`, `leftovers`, `changedFiles` (renames list both paths), `diffStat`, `commitAll`, `rebaseOnto`. Candidate branches `factory/<wo>/<task>/<cand>`; **delivery branch is `factory-delivery/<wo>`** (`deliveryBranchName`) because git cannot hold `factory/<wo>` next to `factory/<wo>/...`.
+- `src/onboard/` — `onboardRepo()` is **async**; writes `<dataDir>/repos/<repoId>/repo.json`; pins default-branch tip (not the working tree) and warns on dirty/other-branch checkouts. `runBaseline` and `linkDeps` default to **false** (nothing of the client runs unless asked). python/go/rust/make/pnpm/yarn/bun are detection-only (no real toolchain run in tests).
+- `src/gates/` — `runGates` (async, never throws; `baselineBroken` results never blame the candidate; a gate green on base that now fails is a hard fail), scope gate (protected globs, deletions + renames), diff-size gate (`gitDiffStat`), `classifyRed`/`checkRedOnBase` (only `assertion` is ok; precedence infra > syntax > import > assertion), `rankCandidates`/`pickBest` (a required gate that is `skipped`, or no gate results, disqualifies). **Only node:test output was captured from a real run; vitest/jest/pytest/go/cargo fixtures were written from memory — re-capture real output when those stacks are first used.**
 
 ## Next after M2
 M3 pipeline (spec -> tests -> plan -> best-of-N implement -> integrate -> review -> receipt via `intent` CLI), M4 intake (Jira/GitHub) + dashboard, M5 decomposition, M6 hardening. See `docs/PLAN.md`.
 
 ## Environment notes
-- Windows + Git Bash; Node 24; pi needs Git Bash on PATH. Set `core.autocrlf=false` in any fixture/snapshot repo.
+- Windows + Git Bash; Node >=22.19 (22.17 also works for `node:sqlite`); pi needs Git Bash on PATH. Set `core.autocrlf=false` in any fixture/snapshot repo.
 - Never print/log API keys. Keys come from env vars only.
-- `npm test` (~2.5 min, real pi sessions + git), `npm run typecheck`.
+- `npm test` (~2.2 min, real pi sessions + git), `npm run typecheck`.
 
 ## Prompt to continue on another laptop
 (see end of the chat message; paste into Claude Code opened in the cloned repo)
