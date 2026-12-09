@@ -10,6 +10,7 @@
     "test": "vitest run",
     "models:list": "tsx src/cli.ts models:list",
     "probe": "tsx src/cli.ts probe",
+    "intent": "tsx src/intent.ts",
     "probe:mock": "tsx src/cli.ts probe --mock",
     "report": "tsx src/cli.ts report",
     "eval:collect": "tsx src/cli.ts eval:collect",
