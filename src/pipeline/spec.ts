@@ -1,3 +1,4 @@
+import { learningsFor } from "./memory.ts";
 import { z } from "zod";
 import { buildContextPack } from "./context.ts";
 import { resolveRoles } from "./config.ts";
@@ -72,6 +73,7 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     repo,
     source: { kind: "ref", repoDir: base.cache, ref: base.baseSha },
     query: `${wo.title}\n${wo.intent}`,
+    learnings: learningsFor(deps.paths.dataDir, wo.repoId, wo.title + " " + wo.intent),
     maxChars: deps.config.context.maxChars,
     maxFiles: deps.config.context.maxFiles,
   });

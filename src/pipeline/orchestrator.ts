@@ -2,6 +2,7 @@ import os from "node:os";
 import { IllegalTransition, isTerminal } from "../core/machine.ts";
 import type { WoState, WorkOrder } from "../schemas/index.ts";
 import { InvalidPayload, VersionConflict } from "../store/index.ts";
+import { afterTransition } from "./hooks.ts";
 import { defaultStages } from "./stages.ts";
 import { HUMAN_GATES, type PipelineDeps, type RunOptions, type RunSummary, type Stage, type StageResult } from "./types.ts";
 
@@ -112,6 +113,7 @@ function apply(deps: PipelineDeps, wo: WorkOrder, r: StageResult, steps: RunSumm
   try {
     deps.store.applyTransition(wo.id, r.type, r.payload, { actor: r.actor ?? "system", expectedVersion: wo.version });
     record(r.type, r.type !== "escalate");
+    afterTransition(deps, wo.id);
     return "ok";
   } catch (e) {
     if (e instanceof VersionConflict) return "conflict";
@@ -120,6 +122,7 @@ function apply(deps: PipelineDeps, wo: WorkOrder, r: StageResult, steps: RunSumm
     try {
       deps.store.applyTransition(wo.id, "escalate", { reason }, { actor: "system" });
       record("escalate", false);
+      afterTransition(deps, wo.id);
       return "ok";
     } catch (e2) {
       deps.log(`could not escalate ${wo.id}: ${msg(e2)}`);

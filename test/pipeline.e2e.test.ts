@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runWorkOrder } from "../src/pipeline/orchestrator.ts";
+import { loadLearnings } from "../src/pipeline/memory.ts";
 import { leaseKey } from "../src/pipeline/orchestrator.ts";
 import { deliveryBranchName } from "../src/vcs/index.ts";
 import { ReceiptSchema } from "../src/schemas/index.ts";
@@ -126,6 +127,9 @@ describe("pipeline e2e (offline, scripted model + fake worker)", () => {
     expect(after.state).toBe("escalated");
     expect(after.escalationReason).toMatch(/acceptance tests invalid/);
     expect(events(f, wo.id).filter((t) => t === "tests_invalid")).toHaveLength(4);
+    // M6 hooks: a human-readable escalation report is stored and the failure is remembered as a repo learning
+    expect(f.store.getArtifact(wo.id, "escalation")).toBeTruthy();
+    expect(loadLearnings(f.dataDir, "client", { query: "acceptance tests" }).join(" ")).toMatch(/test_hint|failure/);
   });
 
   it("invalid plan (uncovered criterion) repeatedly -> escalated", async () => {

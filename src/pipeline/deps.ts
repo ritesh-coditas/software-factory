@@ -86,11 +86,16 @@ export async function buildDeps(o: BuildDepsOptions): Promise<PipelineDeps> {
   const config = loadPipelineConfig(explicitPipeline ?? path.join(ROOT, "config", "pipeline.json"));
 
   const { createLlmClient, httpTransport } = await import("./llm.ts");
-  const llm: LlmClient = createLlmClient({
+  let llm: LlmClient = createLlmClient({
     models,
     transport: httpTransport(env),
     defaults: { maxRepairs: config.llm.maxRepairs, timeoutMs: config.llm.timeoutMs },
   });
+  // Optional prompt recording for replay/canary (secrets are redacted by the recorder). Off unless FACTORY_RECORD_DIR is set.
+  if (env.FACTORY_RECORD_DIR) {
+    const { recordingLlm } = await import("./replay.ts");
+    llm = recordingLlm(llm, path.resolve(env.FACTORY_RECORD_DIR));
+  }
 
   const store = openStore(path.join(paths.dataDir, "factory.db"));
   return {

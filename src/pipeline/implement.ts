@@ -1,3 +1,5 @@
+import { learningsFor } from "./memory.ts";
+import { classifyWorkerFailure, shouldAbortWorkOrder } from "./policy.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_PROTECTED_GLOBS, rankCandidates, runGates, type RankedCandidate } from "../gates/index.ts";
@@ -230,6 +232,9 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
       const o = byId.get(r.candidate.id)!;
       history.push(`round ${round} ${o.candId} (${o.modelName}): ${r.reasons.join("; ") || mergeError || "disqualified"}`);
     }
+    // a provider/config failure on every candidate (bad key, unknown model, ...) will not be fixed by another round
+    const abort = shouldAbortWorkOrder(outcomes.map((o) => classifyWorkerFailure({ status: o.workerStatus as never, failure: o.failure as never, scopeViolations: [], changedFiles: o.changed })));
+    if (abort) return { ok: false, reason: clip(abort + ": " + history.join(" | "), 3000) };
     // feedback for the next round comes from the BEST candidate of this round
     const best = byId.get(ranked[0]!.candidate.id)!;
     feedback = clip([mergeError ?? "", gateFeedback(best.gates)].filter(Boolean).join("\n"), 4000);
@@ -360,7 +365,7 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
 function contextPackFor(u: UnitCtx, w: WorkUnit, goal: string, cwd: string): string | undefined {
   try {
     const pinned = w.whitelist.filter((p) => !/[*?[\]{}]/.test(p) && fs.existsSync(path.join(cwd, p)));
-    const pack = buildContextPack({ repo: u.repo, source: { kind: "dir", dir: cwd }, query: goal, pinnedFiles: pinned, maxChars: u.deps.config.context.maxChars, maxFiles: u.deps.config.context.maxFiles });
+    const pack = buildContextPack({ repo: u.repo, source: { kind: "dir", dir: cwd }, query: goal, pinnedFiles: pinned, learnings: learningsFor(u.deps.paths.dataDir, u.repo.repoId, goal), maxChars: u.deps.config.context.maxChars, maxFiles: u.deps.config.context.maxFiles });
     return pack.text || undefined;
   } catch (e) {
     u.deps.log(`implement ${w.id}: context pack failed (${(e as Error).message}); continuing without it`);

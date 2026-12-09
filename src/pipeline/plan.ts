@@ -1,3 +1,4 @@
+import { learningsFor } from "./memory.ts";
 import { git } from "../eval/gitutil.ts";
 import { matchesAny } from "../worker/scope.ts";
 import { PlanSchema, planOrder, validatePlan, SpecSchema, type Plan, type Spec } from "../schemas/index.ts";
@@ -113,6 +114,7 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     source: { kind: "ref", repoDir: base.cache, ref: base.baseSha },
     query: [spec.problem, ...spec.acceptance.map((a) => `${a.given} ${a.when} ${a.then}`), ...spec.affectedAreas].join("\n"),
     extraTerms: spec.affectedAreas,
+    learnings: learningsFor(deps.paths.dataDir, wo.repoId, spec.problem + " " + spec.affectedAreas.join(" ")),
     maxChars: deps.config.context.maxChars,
     maxFiles: deps.config.context.maxFiles,
   });

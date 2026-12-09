@@ -20,6 +20,8 @@ export interface ContextPackOptions {
   pinnedFiles?: string[];
   maxChars?: number; // hard cap on text length, default 24000
   maxFiles?: number; // retrieved files cap, default 8
+  /** One-line learnings from earlier work on this repo (see memory.ts `loadLearnings`); rendered after Conventions. Absent/empty -> no section. */
+  learnings?: string[];
 }
 export interface ContextPack {
   text: string;
@@ -348,6 +350,19 @@ function buildConventions(repo: RepoConfig, src: Source | undefined, byPath: Map
   return lines.join("\n").replace(/\n+$/, "");
 }
 
+const LEARNINGS_MAX_LINES = 10;
+const LEARNING_LINE_CHARS = 300;
+
+function buildLearnings(learnings: string[] | undefined): string | undefined {
+  const items = (Array.isArray(learnings) ? learnings : [])
+    .map((l) => String(l ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, LEARNINGS_MAX_LINES);
+  if (items.length === 0) return undefined;
+  const lines = redactLines(items.map((l) => `- ${clip(l, LEARNING_LINE_CHARS)}`));
+  return ["## Learnings from earlier work on this repo", ...lines].join("\n");
+}
+
 interface TreeNode {
   dirs: Map<string, TreeNode>;
   files: string[];
@@ -508,8 +523,9 @@ export function buildContextPack(opts: ContextPackOptions): ContextPack {
     remaining -= sep + t.length;
   };
 
-  // (1) Conventions, (2) Repo map
+  // (1) Conventions, (1b) Learnings, (2) Repo map
   addSection("Conventions", attempt(() => buildConventions(opts.repo, src, byPath)), Math.floor(maxChars * 0.35));
+  addSection("Learnings", attempt(() => buildLearnings(opts.learnings)), Math.floor(maxChars * 0.15));
   const mapPaths = all.filter(isMappable).map((e) => e.path);
   addSection("Repo map", mapPaths.length ? attempt(() => buildMap(mapPaths, terms)) : undefined, Math.floor(maxChars * 0.25));
 

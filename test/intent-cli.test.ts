@@ -293,8 +293,11 @@ describe("approve / reject", () => {
     T(a.id, "started");
     T(a.id, "triage_completed", { kind: "module", size: "xl", route: "decompose" });
     expect(state(a.id)).toBe("awaiting_decomposition_approval");
+    // approving needs the proposed decomposition (children are created from it)
+    fx.store.putArtifact(a.id, "decomposition", { children: [{ title: "Part one", intent: "Implement the first independent part end to end.", dependsOn: [] }, { title: "Part two", intent: "Implement the second independent part afterwards.", dependsOn: [0] }] });
     expect((await cli(["approve", a.id, "--by", "carol"])).code).toBe(0);
     expect(state(a.id)).toBe("split");
+    expect(fx.store.listWorkOrders({}).filter((w) => w.parentId === a.id)).toHaveLength(2);
     expect(fx.store.listEvents(a.id).at(-1)).toMatchObject({ type: "decomposition_approved", actor: "human", payload: { by: "carol" } });
 
     const b = wo();

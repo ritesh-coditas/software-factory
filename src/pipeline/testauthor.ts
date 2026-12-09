@@ -1,3 +1,4 @@
+import { learningsFor } from "./memory.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -183,6 +184,7 @@ function buildPrompt(deps: PipelineDeps, wo: { id: string; title: string; intent
       source: { kind: "dir", dir: integ.path },
       query: `${wo.title}\n${wo.intent}\n${spec.problem}\n${spec.acceptance.map((a) => `${a.given} ${a.when} ${a.then}`).join("\n")}`,
       pinnedFiles: pinned,
+      learnings: learningsFor(deps.paths.dataDir, repo.repoId, wo.title + " " + spec.problem),
       maxChars: deps.config.context.maxChars,
       maxFiles: deps.config.context.maxFiles,
     }).text;

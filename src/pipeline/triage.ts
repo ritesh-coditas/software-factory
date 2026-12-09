@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { resolveRoles } from "./config.ts";
 import { clip, recordUsage } from "./common.ts";
-import { ARTIFACT, type Stage, type StageResult, type TriageArtifact } from "./types.ts";
+import { ARTIFACT_DECOMPOSITION, decomposeIntent, rejectionNotes, type DecompositionArtifact } from "./decompose.ts";
+import { addUsage, ARTIFACT, type Stage, type StageResult, type TriageArtifact } from "./types.ts";
 
 /** What the model may return. `route` and `rationale` are tolerated but never trusted: code decides the route. */
 export const TriageModelSchema = z.object({
@@ -35,6 +36,8 @@ export const triageStage: Stage = async ({ deps, wo, repo }): Promise<StageResul
     `Title: ${wo.title}`,
     `Request:\n${clip(wo.intent, 4000)}`,
     `Repository: ${repo.name} (${repo.stack}); top directories: ${repo.map.topDirs.slice(0, 12).join(", ") || "(none)"}; about ${repo.map.fileCount} files.`,
+    // Re-triage after decomposition_rejected: the reviewer's feedback + the previous split.
+    ...rejectionNotes(deps, wo.id),
     `Return JSON: ${SCHEMA_DESCRIPTION}`,
   ].join("\n\n");
 
@@ -59,5 +62,15 @@ export const triageStage: Stage = async ({ deps, wo, repo }): Promise<StageResul
   const route = routeFor(kind, size);
   const artifact: TriageArtifact = { kind, size, route, rationale };
   deps.store.putArtifact(wo.id, ARTIFACT.triage, artifact);
-  return { type: "triage_completed", payload: { kind, size, route }, actor: "model", usage: res.usage };
+
+  let usage = res.usage;
+  if (route === "decompose") {
+    // Propose the split now; the machine parks the work order in awaiting_decomposition_approval for a human.
+    const d = await decomposeIntent({ deps, wo, repo });
+    if (d.usage) usage = addUsage(usage, d.usage);
+    if (!d.ok) return { type: "escalate", payload: { reason: `could not decompose: ${clip(d.reason, 300)}` }, usage };
+    const body: DecompositionArtifact = { children: d.children, ...(d.rationale ? { rationale: d.rationale } : {}) };
+    deps.store.putArtifact(wo.id, ARTIFACT_DECOMPOSITION, body);
+  }
+  return { type: "triage_completed", payload: { kind, size, route }, actor: "model", usage };
 };

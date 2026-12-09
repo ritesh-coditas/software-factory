@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { loadDotEnv } from "./env.ts";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -6,6 +7,9 @@ import { allowedEvents } from "./core/machine.ts";
 import { listRepos, onboardRepo } from "./onboard/index.ts";
 import { cachePathFor, totalUsage } from "./pipeline/common.ts";
 import { resolveRoles, roleWarnings } from "./pipeline/config.ts";
+import { approveDecomposition, blockedWorkOrders, childrenOf, familyStatus, runReady } from "./pipeline/children.ts";
+import { createGithubAdapter, createJiraAdapter, syncIntake, type IntakeAdapter } from "./intake/index.ts";
+import { ESCALATION_ARTIFACT } from "./pipeline/hooks.ts";
 import { runWorkOrder } from "./pipeline/orchestrator.ts";
 import { ARTIFACT, HUMAN_GATES, type ModelRef, type PipelineDeps, type RunSummary } from "./pipeline/types.ts";
 import { TERMINAL_STATES, WO_STATES, type EventType, type WorkOrder } from "./schemas/index.ts";
@@ -31,6 +35,10 @@ const LINES: Record<string, string> = {
   show: "intent show <wo> [--events] [--artifacts] [--attempts] [--json]",
   repos: "intent repos",
   roles: "intent roles",
+  children: "intent children <wo>",
+  "run-ready": "intent run-ready [--parent <wo>] [--max N] [--max-steps N]",
+  dashboard: "intent dashboard [--port N] [--actions]",
+  sync: "intent sync --repo <id> (--github owner/name | --jira-url <url> --jira-project <KEY>) --token-env <VAR> [--email-env <VAR>] [--allowed-users a,b] [--watch <seconds>] [--run]",
 };
 export const COMMANDS = Object.keys(LINES);
 
@@ -346,7 +354,8 @@ async function cmdApprove(ctx: Ctx): Promise<number> {
     if (!spec) throw new Error(`cannot approve ${w.id}: it is awaiting spec approval but has no spec artifact`);
     recordHuman(ctx, deps, w, "spec_approved", { by: who, specVersion: spec.version });
   } else if (w.state === "awaiting_decomposition_approval") {
-    recordHuman(ctx, deps, w, "decomposition_approved", { by: who });
+    const { children } = approveDecomposition(deps, w.id, who);
+    ctx.out(`created ${children.length} child work order(s): ${children.map((c) => c.id).join(", ")}  (dependents stay blocked until their dependencies are merged and done)`);
   } else {
     throw new Error(`cannot approve ${w.id}: state is "${w.state}"; approve is only valid in awaiting_spec_approval or awaiting_decomposition_approval${w.state === "awaiting_merge" ? " (for a delivered branch use: intent merged)" : ""}`);
   }
@@ -435,6 +444,10 @@ async function cmdShow(ctx: Ctx): Promise<number> {
   for (const l of woFields(w)) ctx.out(l);
   if (w.escalationReason) ctx.out(`escalation reason: ${oneLine(w.escalationReason)}`);
   ctx.out(`intent:    ${w.intent}`);
+  if (w.state === "escalated") {
+    const esc = deps.store.getArtifact<{ markdown?: string }>(w.id, ESCALATION_ARTIFACT)?.body;
+    if (esc?.markdown) ctx.out(`\n${esc.markdown}`);
+  }
   if (events) {
     ctx.out("\nevents:");
     const rows = events.map((e) => [String(e.seq), e.at.slice(0, 19).replace("T", " "), e.type, `${e.fromState ?? "-"}->${e.toState ?? "-"}`, e.actor, clip(JSON.stringify(e.payload), 60)]);
@@ -478,6 +491,112 @@ async function cmdRoles(ctx: Ctx): Promise<number> {
   return 0;
 }
 
+async function cmdChildren(ctx: Ctx): Promise<number> {
+  const { pos } = parse(ctx, {}, { min: 1, max: 1, names: "<wo>" });
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  const kids = childrenOf(deps, w.id);
+  if (kids.length === 0) {
+    ctx.out(`${w.id} has no children.`);
+    return 0;
+  }
+  const blocked = new Map(blockedWorkOrders(deps, { parentId: w.id }).map((b) => [b.wo.id, b.blockedBy]));
+  for (const l of table(["id", "state", "blocked by", "title"], kids.map((k) => [k.id, k.state, (blocked.get(k.id) ?? []).join(",") || "-", clip(k.title, 50)]))) ctx.out(l);
+  const fs2 = familyStatus(deps, w.id);
+  ctx.out(`total ${fs2.total}: done ${fs2.done}, running ${fs2.running}, blocked ${fs2.blocked}, human ${fs2.humanGate}, escalated ${fs2.escalated}, cancelled ${fs2.cancelled}`);
+  return 0;
+}
+
+async function cmdRunReady(ctx: Ctx): Promise<number> {
+  const { values } = parse(ctx, { parent: { type: "string" }, max: { type: "string" }, "max-steps": { type: "string" } }, { min: 0, max: 0, names: "" });
+  const num = (k: string): number | undefined => {
+    const raw = str(values[k]);
+    if (raw === undefined) return undefined;
+    if (!/^\d+$/.test(raw) || Number(raw) < 1) throw new UsageError(`--${k} must be a positive integer, got "${raw}"`, ctx.cmd);
+    return Number(raw);
+  };
+  const deps = await ctx.deps();
+  const maxWorkOrders = num("max");
+  const maxSteps = num("max-steps");
+  const summaries = await runReady(deps, { ...(str(values.parent) ? { parentId: str(values.parent)! } : {}), ...(maxWorkOrders !== undefined ? { maxWorkOrders } : {}), ...(maxSteps !== undefined ? { maxSteps } : {}), runner: ctx.run });
+  if (summaries.length === 0) ctx.out("no work order is ready to run.");
+  for (const s of summaries) ctx.out(`${s.woId}: ${s.stoppedBecause} (state: ${s.state})${s.message ? ` - ${oneLine(s.message)}` : ""}`);
+  return summaries.some((s) => s.stoppedBecause === "escalated" || s.stoppedBecause === "not_found") ? 1 : 0;
+}
+
+async function cmdDashboard(ctx: Ctx): Promise<number> {
+  const { values } = parse(ctx, { port: { type: "string" }, actions: { type: "boolean" } }, { min: 0, max: 0, names: "" });
+  const rawPort = str(values.port);
+  if (rawPort !== undefined && (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535)) throw new UsageError(`--port must be 0-65535, got "${rawPort}"`, ctx.cmd);
+  const deps = await ctx.deps();
+  const { startDashboard } = await import("./dashboard/server.ts");
+  const handle = await startDashboard(deps, {
+    ...(rawPort !== undefined ? { port: Number(rawPort) } : {}),
+    actions: values.actions === true,
+    actor: "dashboard",
+    onRun: (id) => void ctx.run(deps, id, { owner: `dash-${process.pid}` }).catch((e) => ctx.err(`run ${id} failed: ${oneLine(e instanceof Error ? e.message : String(e))}`)),
+  });
+  ctx.out(`dashboard: ${handle.url}  (${values.actions === true ? "actions ENABLED" : "read-only"}; Ctrl+C to stop)`);
+  await new Promise<void>((resolve) => {
+    const stop = () => resolve();
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  });
+  await handle.close();
+  return 0;
+}
+
+async function cmdSync(ctx: Ctx): Promise<number> {
+  const { values } = parse(
+    ctx,
+    { repo: { type: "string" }, github: { type: "string" }, "jira-url": { type: "string" }, "jira-project": { type: "string" }, "token-env": { type: "string" }, "email-env": { type: "string" }, "allowed-users": { type: "string" }, watch: { type: "string" }, run: { type: "boolean" } },
+    { min: 0, max: 0, names: "" },
+  );
+  const repoId = str(values.repo);
+  const tokenEnv = str(values["token-env"]);
+  if (!repoId) throw new UsageError("--repo is required", ctx.cmd);
+  if (!tokenEnv) throw new UsageError("--token-env <VAR> is required (the NAME of the env var holding the tracker token; values are never accepted on the command line)", ctx.cmd);
+  const gh = str(values.github);
+  const jiraUrl = str(values["jira-url"]);
+  if (!gh === !jiraUrl) throw new UsageError("give exactly one of --github owner/name or --jira-url", ctx.cmd);
+  let adapter: IntakeAdapter;
+  if (gh) {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(gh)) throw new UsageError(`--github must look like owner/name, got "${gh}"`, ctx.cmd);
+    adapter = createGithubAdapter({ repo: gh, tokenEnv, env: ctx.env });
+  } else {
+    const project = str(values["jira-project"]);
+    if (!project) throw new UsageError("--jira-project is required with --jira-url", ctx.cmd);
+    const emailEnv = str(values["email-env"]);
+    adapter = createJiraAdapter({ baseUrl: jiraUrl!, projectKey: project, tokenEnv, ...(emailEnv ? { emailEnv } : {}), env: ctx.env });
+  }
+  const allowedUsers = str(values["allowed-users"])?.split(",").map((s) => s.trim()).filter(Boolean);
+  const watch = str(values.watch);
+  if (watch !== undefined && (!/^\d+$/.test(watch) || Number(watch) < 5)) throw new UsageError("--watch must be a number of seconds >= 5", ctx.cmd);
+  const deps = await ctx.deps();
+  deps.loadRepo(repoId); // fail early if the repo is not onboarded
+
+  const once = async (): Promise<boolean> => {
+    const rep = await syncIntake(deps, [adapter], { repoId, ...(allowedUsers ? { allowedUsers } : {}) });
+    ctx.out(`sync: created ${rep.created.length}, transitions ${rep.transitions.length}, workpads posted ${rep.posted.length}`);
+    for (const c of rep.created) ctx.out(`  new work order ${c}`);
+    for (const t of rep.transitions) ctx.out(`  ${t.woId}: ${t.event}`);
+    for (const w of rep.warnings) ctx.out(`  warning: ${oneLine(w)}`);
+    for (const e of rep.errors) ctx.err(`  error [${e.adapter}]: ${oneLine(e.message)}`);
+    if (values.run) for (const s of await runReady(deps, { repoId, runner: ctx.run })) ctx.out(`  run ${s.woId}: ${s.stoppedBecause} (state: ${s.state})`);
+    return rep.errors.length === 0;
+  };
+  if (watch === undefined) return (await once()) ? 0 : 1;
+  ctx.out(`watching every ${watch}s; Ctrl+C to stop`);
+  let stop = false;
+  process.once("SIGINT", () => (stop = true));
+  process.once("SIGTERM", () => (stop = true));
+  while (!stop) {
+    await once();
+    for (let i = 0; i < Number(watch) * 10 && !stop; i++) await new Promise((r) => setTimeout(r, 100));
+  }
+  return 0;
+}
+
 const HANDLERS: Record<string, (ctx: Ctx) => Promise<number>> = {
   onboard: cmdOnboard,
   new: cmdNew,
@@ -492,6 +611,10 @@ const HANDLERS: Record<string, (ctx: Ctx) => Promise<number>> = {
   show: cmdShow,
   repos: cmdRepos,
   roles: cmdRoles,
+  children: cmdChildren,
+  "run-ready": cmdRunReady,
+  dashboard: cmdDashboard,
+  sync: cmdSync,
 };
 
 /* ------------------------------------------------------------------ */
@@ -566,6 +689,7 @@ function isMain(): boolean {
 }
 
 if (isMain()) {
+  loadDotEnv();
   runCli(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;

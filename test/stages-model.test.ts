@@ -68,7 +68,8 @@ describe("triage", () => {
     ["bug", "s", "single"],
   ])("route override: kind=%s size=%s => %s even if the model says otherwise", async (kind, size, route) => {
     const wrong = route === "decompose" ? "single" : "decompose";
-    const { ctx } = await setup([{ role: "triage", replies: [{ kind, size, route: wrong, rationale: "x" }] }]);
+    const kids = { children: [{ title: "Part one", intent: "Implement the first independent part of the feature end to end.", dependsOn: [] }, { title: "Part two", intent: "Implement the second independent part after the first one lands.", dependsOn: [0] }] };
+    const { ctx } = await setup([{ role: "triage", replies: [{ kind, size, route: wrong, rationale: "x" }] }, { role: "decompose", replies: [kids] }]);
     const r = await triageStage(ctx());
     expect(r.type).toBe("triage_completed");
     expect(r.payload.route).toBe(route);
