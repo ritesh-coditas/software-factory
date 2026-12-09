@@ -1,0 +1,7 @@
+node_modules/
+.factory-runs/
+.pi-agent/
+*.log
+.env
+.env.*
+.factory-evals/

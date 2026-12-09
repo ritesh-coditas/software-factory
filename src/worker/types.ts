@@ -1,0 +1,115 @@
+import { z } from "zod";
+
+/** Structured result the worker must hand back via the `submit_result` tool (never free text). */
+export const SubmitPayloadSchema = z.object({
+  status: z.enum(["done", "blocked"]),
+  summary: z.string().min(1).max(2000),
+  files_changed: z.array(z.string()).max(200),
+  notes: z.string().max(2000).optional(),
+});
+export type SubmitPayload = z.infer<typeof SubmitPayloadSchema>;
+
+export interface WorkerBudget {
+  /** Max assistant turns (one LLM response + its tool calls). */
+  maxTurns: number;
+  /** Max cumulative input+output tokens across turns. */
+  maxTokens: number;
+  /** Wall-clock timeout for the whole run. */
+  timeoutMs: number;
+}
+
+export interface WorkerTask {
+  id: string;
+  /** Working directory (a git worktree or temp checkout). All paths are resolved against it. */
+  cwd: string;
+  /** What to do. Role prompt is added by the worker. */
+  goal: string;
+  /** Glob patterns (relative to cwd) the worker may modify. Anything else is blocked. */
+  filesWhitelist: string[];
+  /** Glob patterns that may never be modified, even if whitelisted (e.g. locked tests). */
+  protectedFiles?: string[];
+  /** pi built-in tool names to enable. Default: read, grep, find, ls, edit, write, bash. */
+  tools?: string[];
+  budget: WorkerBudget;
+  /** Optional deterministic context pack prepended to the goal. */
+  contextPack?: string;
+}
+
+export type WorkerStatus =
+  | "submitted" // submit_result called with valid payload
+  | "no_submit" // run ended without submit_result (contract violated)
+  | "budget_exceeded" // turns or tokens
+  | "timeout"
+  | "stalled" // repeated identical calls / no progress
+  | "error"; // provider / harness error
+
+/** Stable failure reasons that drive retry policy (cf. Multica pkg/taskfailure). */
+export type FailureReason =
+  | "none"
+  | "contract_no_submit"
+  | "budget_turns"
+  | "budget_tokens"
+  | "timeout"
+  | "stalled_repeat"
+  | "stalled_no_tools"
+  | "provider_auth"
+  | "provider_rate_limit"
+  | "provider_server_error"
+  | "provider_network"
+  | "model_not_found"
+  | "context_overflow"
+  | "empty_output"
+  | "unknown";
+
+export type GuardEventKind =
+  | "block_scope" // write outside whitelist
+  | "block_protected"
+  | "block_outside_cwd"
+  | "block_bash"
+  | "block_repeat"
+  | "truncate_result"
+  | "elide_old_results"
+  | "nudge_no_tools"
+  | "nudge_no_submit"
+  | "abort_stall"
+  | "abort_budget"
+  | "submit_invalid"
+  | "submit_ok";
+
+export interface GuardEvent {
+  kind: GuardEventKind;
+  turn: number;
+  detail?: string;
+}
+
+export interface WorkerMetrics {
+  turns: number;
+  toolCalls: number;
+  /** Tool calls that returned isError (bad args, failed edit). Non-zero bash exits are NOT counted. */
+  toolErrors: number;
+  /** Tool calls blocked by the guard. */
+  guardBlocks: number;
+  tokensIn: number;
+  tokensOut: number;
+  cacheRead: number;
+  costUsd: number;
+  wallMs: number;
+  stopReason?: string;
+  /** Effective system prompt length in chars (÷4 ≈ tokens): fixed overhead paid every turn. */
+  systemPromptChars?: number;
+}
+
+export interface WorkerResult {
+  taskId: string;
+  model: string; // provider/id
+  status: WorkerStatus;
+  failure: FailureReason;
+  submitted?: SubmitPayload;
+  /** Files changed in cwd per `git status`, computed after the run (ground truth, not model-reported). */
+  changedFiles: string[];
+  /** Changed files that are outside the whitelist or protected (e.g. via bash redirection). */
+  scopeViolations: string[];
+  metrics: WorkerMetrics;
+  events: GuardEvent[];
+  error?: string;
+}

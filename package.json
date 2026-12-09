@@ -1,0 +1,30 @@
+{
+  "name": "factory",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Software factory on non-frontier models. M0: pi worker + guard + model probe.",
+  "type": "module",
+  "engines": { "node": ">=22.19" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "models:list": "tsx src/cli.ts models:list",
+    "probe": "tsx src/cli.ts probe",
+    "probe:mock": "tsx src/cli.ts probe --mock",
+    "report": "tsx src/cli.ts report",
+    "eval:collect": "tsx src/cli.ts eval:collect",
+    "eval:run": "tsx src/cli.ts eval:run",
+    "eval:report": "tsx src/cli.ts eval:report"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "typebox": "^1.4.8",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
