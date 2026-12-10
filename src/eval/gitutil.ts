@@ -97,8 +97,12 @@ export interface ShellResult {
   ms: number;
 }
 
-/** Run a shell command with a scrubbed environment (no API keys / tokens) and a hard timeout. */
-export function runShell(cmd: string, cwd: string, timeoutMs: number): ShellResult {
+/**
+ * Run a shell command with a scrubbed environment (no API keys / tokens) and a hard timeout.
+ * `extraEnv` (e.g. a per-repo venv) is merged AFTER the scrub, so callers cannot smuggle secrets back in: keys that look like
+ * secrets are dropped from it too.
+ */
+export function runShell(cmd: string, cwd: string, timeoutMs: number, extraEnv?: Record<string, string>): ShellResult {
   const started = Date.now();
   const r = spawnSync(cmd, {
     cwd,
@@ -106,7 +110,7 @@ export function runShell(cmd: string, cwd: string, timeoutMs: number): ShellResu
     encoding: "utf8",
     timeout: timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...scrubEnv(process.env), CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
+    env: { ...scrubEnv(process.env), ...(extraEnv ? scrubEnv(extraEnv) : {}), CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;

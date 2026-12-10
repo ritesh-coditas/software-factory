@@ -280,6 +280,10 @@ export const CommandCfgSchema = z.object({
   /** Result of running it on the untouched base during onboarding. */
   baseline: z.enum(["pass", "fail", "timeout", "not_run"]).default("not_run"),
   baselineTail: z.string().optional(),
+  /** Per-run baseline results when the baseline was repeated (flaky detection); e.g. ["pass","fail","pass"]. */
+  baselineRuns: z.array(z.enum(["pass", "fail", "timeout"])).optional(),
+  /** Test ids/names that gave different results across baseline runs: excluded from blame, reported. */
+  flaky: z.array(z.string()).optional(),
 });
 export type CommandCfg = z.infer<typeof CommandCfgSchema>;
 
@@ -290,6 +294,45 @@ export const HostExecSchema = z.object({
   at: z.string(),
 });
 export type HostExec = z.infer<typeof HostExecSchema>;
+
+/** One package of a monorepo: its own stack and commands, run with the package directory as cwd. */
+export const PackageCfgSchema = z.object({
+  /** Directory relative to the repo root, forward slashes, no trailing slash (never "."). */
+  root: z.string(),
+  name: z.string().optional(),
+  stack: z.string(),
+  commands: z.object({
+    build: CommandCfgSchema.optional(),
+    typecheck: CommandCfgSchema.optional(),
+    lint: CommandCfgSchema.optional(),
+    test: CommandCfgSchema.optional(),
+    testTargeted: z.string().optional(),
+  }),
+});
+export type PackageCfg = z.infer<typeof PackageCfgSchema>;
+
+/** Result of the toolchain preflight: which tools the detected stack needs and whether the host has them. */
+export const ToolchainReportSchema = z.object({
+  checkedAt: z.string(),
+  tools: z.array(z.object({ name: z.string(), found: z.boolean(), version: z.string().optional(), hint: z.string().optional() })),
+  /** Names of tools that are required but missing. Non-empty = the factory must not start runs on this repo. */
+  missing: z.array(z.string()),
+});
+export type ToolchainReport = z.infer<typeof ToolchainReportSchema>;
+
+/** Per-repo dependency environment prepared on the host (never the global toolchain). */
+export const DepEnvSchema = z.object({
+  kind: z.string(),
+  /** Absolute dir owned by the factory (e.g. `<data>/repos/<id>/venv`). */
+  dir: z.string().optional(),
+  /** Extra env vars for every command run in this repo (VIRTUAL_ENV, PATH prefix, ...). */
+  vars: z.record(z.string()).default({}),
+  /** Directories linked into every worktree root before commands run: `name` is relative to the worktree, `target` absolute. */
+  links: z.array(z.object({ name: z.string(), target: z.string() })).default([]),
+  preparedAt: z.string(),
+  notes: z.array(z.string()).default([]),
+});
+export type DepEnv = z.infer<typeof DepEnvSchema>;
 
 export const RepoConfigSchema = z.object({
   repoId: z.string(),
@@ -317,6 +360,10 @@ export const RepoConfigSchema = z.object({
     testDirs: z.array(z.string()),
     sourceRoots: z.array(z.string()),
   }),
+  /** Monorepo package roots (empty = single-package repo; `commands` above then applies to the whole repo). */
+  packages: z.array(PackageCfgSchema).default([]),
+  toolchain: ToolchainReportSchema.optional(),
+  env: DepEnvSchema.optional(),
   /** Human-readable problems the factory must not hide (no tests, baseline red, ...). */
   warnings: z.array(z.string()),
   onboardedAt: z.string(),
