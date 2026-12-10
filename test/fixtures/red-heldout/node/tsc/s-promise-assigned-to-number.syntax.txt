@@ -1,0 +1,2 @@
+# exit: 1
+src/a.test.ts(3,7): error TS2322: Type 'Promise<number>' is not assignable to type 'number'.

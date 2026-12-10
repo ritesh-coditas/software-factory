@@ -1,0 +1,2 @@
+# exit: 1
+tsconfig.json(1,30): error TS5024: Compiler option 'strict' requires a value of type boolean.

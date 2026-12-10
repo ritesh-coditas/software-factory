@@ -1,0 +1,32 @@
+# exit: 1
+
+> p@1.0.0 test
+> node --test
+
+file:///C:/work/rc/npm-f-esm-require-mix-via-script/test/a.test.js:3
+const path = require("node:path");
+             ^
+
+ReferenceError: require is not defined in ES module scope, you can use import instead
+This file is being treated as an ES module because it has a '.js' file extension and 'C:\work\rc\npm-f-esm-require-mix-via-script\package.json' contains "type": "module". To treat it as a CommonJS script, rename it to use the '.cjs' file extension.
+    at file:///C:/work/rc/npm-f-esm-require-mix-via-script/test/a.test.js:3:14
+    at ModuleJob.run (node:internal/modules/esm/module_job:377:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:691:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.11.0
+✖ test\a.test.js (442.3263ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 513.068
+
+✖ failing tests:
+
+test at test\a.test.js:1:1
+✖ test\a.test.js (442.3263ms)
+  'test failed'

@@ -1,0 +1,33 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-global-setup-throws
+
+
+ Test Files  no tests
+      Tests  no tests
+     Errors  1 error
+   Start at  16:50:41
+   Duration  107ms
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯⎯⎯ Unhandled Error ⎯⎯⎯⎯⎯⎯⎯
+Error: global setup failed to start the database
+ ❯ Object.setup global.js:1:41
+      1| export default function setup() { throw new Error("global setup failed…
+       |                                         ^
+      2|
+ ❯ TestProject._initializeGlobalSetup ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:6711:50
+ ❯ Vitest.initializeGlobalSetup ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13853:35
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13652:7
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13689:11
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13542:45
+ ❯ startVitest ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14855:8
+ ❯ start ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:2387:15
+ ❯ CAC.run ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:2363:2
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+

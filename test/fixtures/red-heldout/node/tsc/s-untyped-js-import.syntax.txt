@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(1,19): error TS7016: Could not find a declaration file for module './legacy.js'. 'C:/work/rc/tsc-s-untyped-js-import/src/legacy.js' implicitly has an 'any' type.

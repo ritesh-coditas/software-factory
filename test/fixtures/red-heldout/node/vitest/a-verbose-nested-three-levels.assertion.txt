@@ -1,0 +1,56 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-verbose-nested-three-levels
+
+ ✓ test/a.test.js > shop > cart > total > empty 6ms
+ × test/a.test.js > shop > cart > total > one 19ms
+   → expected 3 to be 4 // Object.is equality
+ × test/a.test.js > shop > cart > total > discount 2ms
+   → expected 10 to be 9 // Object.is equality
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  16:49:19
+   Duration  783ms (transform 40%, import 35%, tests 15%, worker 9%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > shop > cart > total > one
+AssertionError: expected 3 to be 4 // Object.is equality
+
+- Expected
++ Received
+
+- 4
++ 3
+
+ ❯ test/a.test.js:5:51
+      3| describe("shop", () => { describe("cart", () => { describe("total", ()…
+      4|   it("empty", () => { expect(total([])).toBe(0); });
+      5|   it("one", () => { expect(total([{ price: 3 }])).toBe(4); });
+       |                                                   ^
+      6|   it("discount", () => { expect(total([{ price: 10 }])).toBe(9); });
+      7| }); }); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/a.test.js > shop > cart > total > discount
+AssertionError: expected 10 to be 9 // Object.is equality
+
+- Expected
++ Received
+
+- 9
++ 10
+
+ ❯ test/a.test.js:6:57
+      4|   it("empty", () => { expect(total([])).toBe(0); });
+      5|   it("one", () => { expect(total([{ price: 3 }])).toBe(4); });
+      6|   it("discount", () => { expect(total([{ price: 10 }])).toBe(9); });
+       |                                                         ^
+      7| }); }); });
+      8|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

@@ -1,0 +1,17 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_msg (tests.test_a.T.test_msg)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p53\tests\test_a.py", line 14, in test_msg
+    self.assertEqual(cm.exception.args[0], "must be positive")
+AssertionError: 'negative value' != 'must be positive'
+- negative value
++ must be positive
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

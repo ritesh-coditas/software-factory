@@ -1,0 +1,23 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-setup-file-imports-missing-module
+
+ ❯ test/a.test.js (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  16:51:07
+   Duration  984ms (worker 98%, environment 2%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+Error: Cannot find module './not-there.js' imported from C:/work/rc/vitest-f-setup-file-imports-missing-module/setup.js
+ ❯ setup.js:1:1
+      1| import "./not-there.js";
+       | ^
+      2|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

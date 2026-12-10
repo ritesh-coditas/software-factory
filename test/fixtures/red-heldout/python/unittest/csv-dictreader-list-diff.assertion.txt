@@ -1,0 +1,23 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_rows (tests.test_a.T.test_rows)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p56\tests\test_a.py", line 9, in test_rows
+    self.assertEqual(rows, [{"name": "ann", "age": 31}, {"name": "bob", "age": 27}])
+AssertionError: Lists differ: [{'name': 'ann', 'age': '31'}, {'name': 'bob', 'age': '27'}] != [{'name': 'ann', 'age': 31}, {'name': 'bob', 'age': 27}]
+
+First differing element 0:
+{'name': 'ann', 'age': '31'}
+{'name': 'ann', 'age': 31}
+
+- [{'age': '31', 'name': 'ann'}, {'age': '27', 'name': 'bob'}]
+?          -  -                          -  -
+
++ [{'age': 31, 'name': 'ann'}, {'age': 27, 'name': 'bob'}]
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (failures=1)

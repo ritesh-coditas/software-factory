@@ -1,0 +1,2 @@
+# exit: 1
+src/a.test.ts(2,10): error TS2305: Module '"./math.js"' has no exported member 'Calculator'.

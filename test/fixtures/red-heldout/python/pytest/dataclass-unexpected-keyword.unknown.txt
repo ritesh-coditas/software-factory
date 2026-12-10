@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+________________________________ test_currency ________________________________
+
+    def test_currency():
+>       item = Item("a", 10.0, currency="USD")
+E       TypeError: Item.__init__() got an unexpected keyword argument 'currency'
+
+tests\test_a.py:5: TypeError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_currency - TypeError: Item.__init__() got an unexpected keyword argument 'currency'
+1 failed in 0.19s

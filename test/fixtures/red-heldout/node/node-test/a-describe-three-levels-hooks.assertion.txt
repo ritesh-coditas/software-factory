@@ -1,0 +1,62 @@
+# exit: 1
+▶ shop
+  ▶ cart
+    ▶ total
+      ✖ one item (6.8095ms)
+      ✔ still fine (0.6359ms)
+      ✖ two items (0.993ms)
+    ✖ total (9.9973ms)
+  ✖ cart (12.0207ms)
+✖ shop (14.4315ms)
+ℹ tests 3
+ℹ suites 3
+ℹ pass 1
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 393.773
+
+✖ failing tests:
+
+test at test\a.test.js:7:5
+✖ one item (6.8095ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  3 !== 4
+  
+      at TestContext.<anonymous> (file:///C:/work/rc/node-test-a-describe-three-levels-hooks/test/a.test.js:7:35)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1516:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1516:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1516:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 3,
+    expected: 4,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\a.test.js:9:5
+✖ two items (0.993ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  4 !== 5
+  
+      at TestContext.<anonymous> (file:///C:/work/rc/node-test-a-describe-three-levels-hooks/test/a.test.js:9:36)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 4,
+    expected: 5,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

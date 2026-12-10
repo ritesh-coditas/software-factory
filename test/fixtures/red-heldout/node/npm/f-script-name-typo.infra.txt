@@ -1,0 +1,9 @@
+# exit: 1
+npm error Missing script: "tests"
+npm error
+npm error Did you mean this?
+npm error   npm test # Test a package
+npm error
+npm error To see a list of scripts, run:
+npm error   npm run
+npm error A complete log of this run can be found in: C:\work\rc\npm-cache\_logs\2026-12-10T11_27_23_620Z-debug-0.log

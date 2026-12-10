@@ -1,0 +1,23 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-s-invalid-json-import
+
+ ❯ test/a.test.js (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  16:50:15
+   Duration  404ms (worker 97%, environment 3%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+Error: key must be a string at line 1 column 10
+  Plugin: builtin:vite-json
+  File: C:/work/rc/vitest-s-invalid-json-import/src/data.json
+ ❯ EnvironmentPluginContainer.transform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:8596:14
+ ❯ loadAndTransform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:19144:26
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

@@ -1,0 +1,16 @@
+# exit: 1
+✖ 🐢 slow 日本語 (122.93ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 1
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3681.0127
+
+✖ failing tests:
+
+test at test\a.test.js:3:1
+✖ 🐢 slow 日本語 (122.93ms)
+  'test timed out after 100ms'

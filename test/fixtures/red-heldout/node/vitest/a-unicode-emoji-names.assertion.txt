@@ -1,0 +1,30 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-unicode-emoji-names
+
+ ❯ test/a.test.js (2 tests | 1 failed) 17ms
+   × greets in 日本語 🎉 13ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  16:48:49
+   Duration  481ms (import 39%, transform 36%, tests 15%, worker 9%, environment 1%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > greets in 日本語 🎉
+AssertionError: expected 'こんにちは 🎉' to be 'こんにちは 🎊' // Object.is equality
+
+Expected: "こんにちは 🎊"
+Received: "こんにちは 🎉"
+
+ ❯ test/a.test.js:2:53
+      1| import { test, expect } from "vitest";
+      2| test("greets in 日本語 🎉", () => { expect("こんにちは 🎉").toBe("こんにちは 🎊"); …
+       |                                                     ^
+      3| test("✅ passes", () => { expect(1).toBe(1); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

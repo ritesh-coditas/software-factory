@@ -1,0 +1,36 @@
+# exit: 1
+
+> p@1.0.0 test
+> vitest run --reporter=dot
+
+
+ RUN  v5.1.2 C:/work/rc/npm-a-vitest-dot-reporter-script
+
+x
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:56:44
+   Duration  1.21s (transform 43%, import 40%, tests 10%, worker 7%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > double
+AssertionError: expected 4 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ test/a.test.js:3:42
+      1| import { test, expect } from "vitest";
+      2| import { double } from "../src/math.js";
+      3| test("double", () => { expect(double(2)).toBe(5); });
+       |                                          ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

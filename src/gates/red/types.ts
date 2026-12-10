@@ -2,7 +2,7 @@ import type { RedClass } from "./index.ts";
 
 /** One recogniser: a regex over the (ANSI-stripped) command output that is evidence for `kind`. */
 export interface Det {
-  kind: Exclude<RedClass, "not_red" | "unknown">;
+  kind: Exclude<RedClass, "not_red">;
   label: string;
   re: RegExp;
 }

@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(2,13): error TS1308: 'await' expressions are only allowed within async functions and at the top levels of modules.

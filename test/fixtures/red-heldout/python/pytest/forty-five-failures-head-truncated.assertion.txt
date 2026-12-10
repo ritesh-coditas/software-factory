@@ -1,0 +1,86 @@
+# exit: 1
+ = 83
+
+    @pytest.mark.parametrize("n,expected", CASES, ids=[f"case-number-{i:03d}-with-a-long-identifier" for i, _ in CASES])
+    def test_double(n, expected):
+>       assert n * 2 == expected
+E       assert (41 * 2) == 83
+
+tests\test_a.py:8: AssertionError
+_____________ test_double[case-number-042-with-a-long-identifier] _____________
+
+n = 42, expected = 85
+
+    @pytest.mark.parametrize("n,expected", CASES, ids=[f"case-number-{i:03d}-with-a-long-identifier" for i, _ in CASES])
+    def test_double(n, expected):
+>       assert n * 2 == expected
+E       assert (42 * 2) == 85
+
+tests\test_a.py:8: AssertionError
+_____________ test_double[case-number-043-with-a-long-identifier] _____________
+
+n = 43, expected = 87
+
+    @pytest.mark.parametrize("n,expected", CASES, ids=[f"case-number-{i:03d}-with-a-long-identifier" for i, _ in CASES])
+    def test_double(n, expected):
+>       assert n * 2 == expected
+E       assert (43 * 2) == 87
+
+tests\test_a.py:8: AssertionError
+_____________ test_double[case-number-044-with-a-long-identifier] _____________
+
+n = 44, expected = 89
+
+    @pytest.mark.parametrize("n,expected", CASES, ids=[f"case-number-{i:03d}-with-a-long-identifier" for i, _ in CASES])
+    def test_double(n, expected):
+>       assert n * 2 == expected
+E       assert (44 * 2) == 89
+
+tests\test_a.py:8: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_double[case-number-000-with-a-long-identifier] - assert (0 * 2) == 1
+FAILED tests/test_a.py::test_double[case-number-001-with-a-long-identifier] - assert (1 * 2) == 3
+FAILED tests/test_a.py::test_double[case-number-002-with-a-long-identifier] - assert (2 * 2) == 5
+FAILED tests/test_a.py::test_double[case-number-003-with-a-long-identifier] - assert (3 * 2) == 7
+FAILED tests/test_a.py::test_double[case-number-004-with-a-long-identifier] - assert (4 * 2) == 9
+FAILED tests/test_a.py::test_double[case-number-005-with-a-long-identifier] - assert (5 * 2) == 11
+FAILED tests/test_a.py::test_double[case-number-006-with-a-long-identifier] - assert (6 * 2) == 13
+FAILED tests/test_a.py::test_double[case-number-007-with-a-long-identifier] - assert (7 * 2) == 15
+FAILED tests/test_a.py::test_double[case-number-008-with-a-long-identifier] - assert (8 * 2) == 17
+FAILED tests/test_a.py::test_double[case-number-009-with-a-long-identifier] - assert (9 * 2) == 19
+FAILED tests/test_a.py::test_double[case-number-010-with-a-long-identifier] - assert (10 * 2) == 21
+FAILED tests/test_a.py::test_double[case-number-011-with-a-long-identifier] - assert (11 * 2) == 23
+FAILED tests/test_a.py::test_double[case-number-012-with-a-long-identifier] - assert (12 * 2) == 25
+FAILED tests/test_a.py::test_double[case-number-013-with-a-long-identifier] - assert (13 * 2) == 27
+FAILED tests/test_a.py::test_double[case-number-014-with-a-long-identifier] - assert (14 * 2) == 29
+FAILED tests/test_a.py::test_double[case-number-015-with-a-long-identifier] - assert (15 * 2) == 31
+FAILED tests/test_a.py::test_double[case-number-016-with-a-long-identifier] - assert (16 * 2) == 33
+FAILED tests/test_a.py::test_double[case-number-017-with-a-long-identifier] - assert (17 * 2) == 35
+FAILED tests/test_a.py::test_double[case-number-018-with-a-long-identifier] - assert (18 * 2) == 37
+FAILED tests/test_a.py::test_double[case-number-019-with-a-long-identifier] - assert (19 * 2) == 39
+FAILED tests/test_a.py::test_double[case-number-020-with-a-long-identifier] - assert (20 * 2) == 41
+FAILED tests/test_a.py::test_double[case-number-021-with-a-long-identifier] - assert (21 * 2) == 43
+FAILED tests/test_a.py::test_double[case-number-022-with-a-long-identifier] - assert (22 * 2) == 45
+FAILED tests/test_a.py::test_double[case-number-023-with-a-long-identifier] - assert (23 * 2) == 47
+FAILED tests/test_a.py::test_double[case-number-024-with-a-long-identifier] - assert (24 * 2) == 49
+FAILED tests/test_a.py::test_double[case-number-025-with-a-long-identifier] - assert (25 * 2) == 51
+FAILED tests/test_a.py::test_double[case-number-026-with-a-long-identifier] - assert (26 * 2) == 53
+FAILED tests/test_a.py::test_double[case-number-027-with-a-long-identifier] - assert (27 * 2) == 55
+FAILED tests/test_a.py::test_double[case-number-028-with-a-long-identifier] - assert (28 * 2) == 57
+FAILED tests/test_a.py::test_double[case-number-029-with-a-long-identifier] - assert (29 * 2) == 59
+FAILED tests/test_a.py::test_double[case-number-030-with-a-long-identifier] - assert (30 * 2) == 61
+FAILED tests/test_a.py::test_double[case-number-031-with-a-long-identifier] - assert (31 * 2) == 63
+FAILED tests/test_a.py::test_double[case-number-032-with-a-long-identifier] - assert (32 * 2) == 65
+FAILED tests/test_a.py::test_double[case-number-033-with-a-long-identifier] - assert (33 * 2) == 67
+FAILED tests/test_a.py::test_double[case-number-034-with-a-long-identifier] - assert (34 * 2) == 69
+FAILED tests/test_a.py::test_double[case-number-035-with-a-long-identifier] - assert (35 * 2) == 71
+FAILED tests/test_a.py::test_double[case-number-036-with-a-long-identifier] - assert (36 * 2) == 73
+FAILED tests/test_a.py::test_double[case-number-037-with-a-long-identifier] - assert (37 * 2) == 75
+FAILED tests/test_a.py::test_double[case-number-038-with-a-long-identifier] - assert (38 * 2) == 77
+FAILED tests/test_a.py::test_double[case-number-039-with-a-long-identifier] - assert (39 * 2) == 79
+FAILED tests/test_a.py::test_double[case-number-040-with-a-long-identifier] - assert (40 * 2) == 81
+FAILED tests/test_a.py::test_double[case-number-041-with-a-long-identifier] - assert (41 * 2) == 83
+FAILED tests/test_a.py::test_double[case-number-042-with-a-long-identifier] - assert (42 * 2) == 85
+FAILED tests/test_a.py::test_double[case-number-043-with-a-long-identifier] - assert (43 * 2) == 87
+FAILED tests/test_a.py::test_double[case-number-044-with-a-long-identifier] - assert (44 * 2) == 89
+45 failed in 1.31s

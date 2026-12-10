@@ -1,0 +1,2 @@
+# exit: 1
+tsconfig.json(1,30): error TS5108: Option 'target=ES5' has been removed. Please remove it from your configuration.

@@ -1,0 +1,20 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+________________ test_total_applies_ten_percent_bulk_discount _________________
+
+    def test_total_applies_ten_percent_bulk_discount():
+        cart = Cart()
+        for _ in range(3):
+            cart.add(Item("pen", 10.0))
+>       assert cart.total() == 27.0
+E       assert 30.0 == 27.0
+E        +  where 30.0 = total()
+E        +    where total = <app.models.Cart object at 0x00000267E06DA010>.total
+
+tests\test_a.py:8: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_total_applies_ten_percent_bulk_discount - assert 30.0 == 27.0
+ +  where 30.0 = total()
+ +    where total = <app.models.Cart object at 0x00000267E06DA010>.total
+1 failed in 0.20s

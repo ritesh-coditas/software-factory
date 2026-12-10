@@ -1,0 +1,11 @@
+# exit: 2
+
+=================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_a.py _______________________
+tests\test_a.py:5: in <module>
+    @pytest.mark.parametrize("raw", u.CASES)
+E   AttributeError: module 'app.utils' has no attribute 'CASES'
+=========================== short test summary info ===========================
+ERROR tests/test_a.py - AttributeError: module 'app.utils' has no attribute 'CASES'
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 1.19s

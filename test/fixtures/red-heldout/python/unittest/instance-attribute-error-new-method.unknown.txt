@@ -1,0 +1,15 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_discount (tests.test_a.T.test_discount)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p86\tests\test_a.py", line 9, in test_discount
+    cart.apply_discount(0.1)
+    ^^^^^^^^^^^^^^^^^^^
+AttributeError: 'Cart' object has no attribute 'apply_discount'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

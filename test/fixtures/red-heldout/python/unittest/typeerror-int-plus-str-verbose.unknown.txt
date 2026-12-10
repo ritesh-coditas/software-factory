@@ -1,0 +1,17 @@
+# exit: 1
+test_ok (tests.test_a.T.test_ok) ... ok
+test_sum (tests.test_a.T.test_sum) ... ERROR
+
+======================================================================
+ERROR: test_sum (tests.test_a.T.test_sum)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p93\tests\test_a.py", line 9, in test_sum
+    self.assertEqual(1 + "2", 3)
+                     ~~^~~~~
+TypeError: unsupported operand type(s) for +: 'int' and 'str'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+FAILED (errors=1)

@@ -1,0 +1,30 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-vi-mock-factory-not-called
+
+ ❯ test/user.test.js (1 test | 1 failed) 13ms
+   × saveUser writes to the db 9ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:48:34
+   Duration  611ms (transform 43%, import 41%, worker 9%, tests 7%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/user.test.js > saveUser writes to the db
+AssertionError: expected "vi.fn()" to be called with arguments: [ 'INSERT INTO users' ]
+
+Number of calls: 0
+
+ ❯ test/user.test.js:7:17
+      5| test("saveUser writes to the db", () => {
+      6|   saveUser({ name: "ada" });
+      7|   expect(query).toHaveBeenCalledWith("INSERT INTO users");
+       |                 ^
+      8| });
+      9|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

@@ -1,0 +1,31 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-s-jsx-in-js-test
+
+ ❯ test/a.test.js (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  16:50:06
+   Duration  499ms (worker 97%, environment 3%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+Error: Failed to parse source for import analysis because the content contains invalid JS syntax. If you are using JSX, make sure to name the file with the .jsx or .tsx extension.
+  Plugin: vite:import-analysis
+  File: C:/work/rc/vitest-s-jsx-in-js-test/test/a.test.js:2:39
+  1  |  import { test, expect } from "vitest";
+  2  |  const el = <div className="x">hi</div>;
+     |                                         ^
+  3  |  test("a", () => { expect(el).toBeDefined(); });
+  4  |  
+ ❯ TransformPluginContext._formatLog ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:8826:39
+ ❯ TransformPluginContext.error ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:8823:14
+ ❯ TransformPluginContext.transform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:27750:10
+ ❯ EnvironmentPluginContainer.transform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:8596:14
+ ❯ loadAndTransform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:19144:26
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

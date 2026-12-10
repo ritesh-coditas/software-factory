@@ -1,0 +1,30 @@
+# exit: 1
+
+> p@1.0.0 test
+> vitest run
+
+
+ RUN  v5.1.2 C:/work/rc/npm-f-vitest-config-timeout-via-script
+
+ ❯ test/a.test.js (1 test | 1 failed) 124ms
+   × slow 119ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:57:40
+   Duration  1.01s (tests 45%, import 25%, transform 21%, worker 7%, environment 1%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > slow
+TestTimeoutError: Test timed out in 100ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ test/a.test.js:2:1
+      1| import { test, expect } from "vitest";
+      2| test("slow", async () => { await new Promise((r) => setTimeout(r, 2000…
+       | ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

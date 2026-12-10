@@ -1,0 +1,14 @@
+# exit: 1
+E                                                                        [100%]
+=================================== ERRORS ====================================
+__________________________ ERROR at setup of test_x ___________________________
+ScopeMismatch: You tried to access the function scoped fixture per_test with a session scoped request object. Requesting fixture stack:
+tests\test_a.py:9:  def shared(per_test)
+Requested fixture:
+tests\test_a.py:4:  def per_test()
+=========================== short test summary info ===========================
+ERROR tests/test_a.py::test_x - Failed: ScopeMismatch: You tried to access the function scoped fixture per_test with a session scoped request object. Requesting fixture stack:
+tests\test_a.py:9:  def shared(per_test)
+Requested fixture:
+tests\test_a.py:4:  def per_test()
+1 error in 0.04s

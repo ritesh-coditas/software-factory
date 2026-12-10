@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(1,21): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.

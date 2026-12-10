@@ -1,0 +1,123 @@
+# exit: 1
+.FFFF                                                                    [100%]
+================================== FAILURES ===================================
+_____________________________ test_slugify[trim] ______________________________
+
+raw = '  Trim me  ', expected = 'trim-me'
+
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("Hello World", "hello-world"),
+            ("  Trim me  ", "trim-me"),
+            ("Café au lait", "cafe-au-lait"),
+            ("a   b", "a-b"),
+            ("Rock & Roll!", "rock-roll"),
+        ],
+        ids=["plain", "trim", "accent", "multi-space", "punct"],
+    )
+    def test_slugify(raw, expected):
+>       assert slugify(raw) == expected
+E       AssertionError: assert '--trim-me--' == 'trim-me'
+E         
+E         - trim-me
+E         + --trim-me--
+E         ? ++       ++
+
+tests\test_a.py:17: AssertionError
+____________________________ test_slugify[accent] _____________________________
+
+raw = 'Café au lait', expected = 'cafe-au-lait'
+
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("Hello World", "hello-world"),
+            ("  Trim me  ", "trim-me"),
+            ("Café au lait", "cafe-au-lait"),
+            ("a   b", "a-b"),
+            ("Rock & Roll!", "rock-roll"),
+        ],
+        ids=["plain", "trim", "accent", "multi-space", "punct"],
+    )
+    def test_slugify(raw, expected):
+>       assert slugify(raw) == expected
+E       AssertionError: assert 'café-au-lait' == 'cafe-au-lait'
+E         
+E         - cafe-au-lait
+E         ?    ^
+E         + café-au-lait
+E         ?    ^
+
+tests\test_a.py:17: AssertionError
+__________________________ test_slugify[multi-space] __________________________
+
+raw = 'a   b', expected = 'a-b'
+
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("Hello World", "hello-world"),
+            ("  Trim me  ", "trim-me"),
+            ("Café au lait", "cafe-au-lait"),
+            ("a   b", "a-b"),
+            ("Rock & Roll!", "rock-roll"),
+        ],
+        ids=["plain", "trim", "accent", "multi-space", "punct"],
+    )
+    def test_slugify(raw, expected):
+>       assert slugify(raw) == expected
+E       AssertionError: assert 'a---b' == 'a-b'
+E         
+E         - a-b
+E         + a---b
+E         ?   ++
+
+tests\test_a.py:17: AssertionError
+_____________________________ test_slugify[punct] _____________________________
+
+raw = 'Rock & Roll!', expected = 'rock-roll'
+
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("Hello World", "hello-world"),
+            ("  Trim me  ", "trim-me"),
+            ("Café au lait", "cafe-au-lait"),
+            ("a   b", "a-b"),
+            ("Rock & Roll!", "rock-roll"),
+        ],
+        ids=["plain", "trim", "accent", "multi-space", "punct"],
+    )
+    def test_slugify(raw, expected):
+>       assert slugify(raw) == expected
+E       AssertionError: assert 'rock-&-roll!' == 'rock-roll'
+E         
+E         - rock-roll
+E         + rock-&-roll!
+E         ?      ++    +
+
+tests\test_a.py:17: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_slugify[trim] - AssertionError: assert '--trim-me--' == 'trim-me'
+  
+  - trim-me
+  + --trim-me--
+  ? ++       ++
+FAILED tests/test_a.py::test_slugify[accent] - AssertionError: assert 'café-au-lait' == 'cafe-au-lait'
+  
+  - cafe-au-lait
+  ?    ^
+  + café-au-lait
+  ?    ^
+FAILED tests/test_a.py::test_slugify[multi-space] - AssertionError: assert 'a---b' == 'a-b'
+  
+  - a-b
+  + a---b
+  ?   ++
+FAILED tests/test_a.py::test_slugify[punct] - AssertionError: assert 'rock-&-roll!' == 'rock-roll'
+  
+  - rock-roll
+  + rock-&-roll!
+  ?      ++    +
+4 failed, 1 passed in 0.20s

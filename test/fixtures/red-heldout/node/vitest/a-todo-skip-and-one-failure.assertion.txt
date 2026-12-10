@@ -1,0 +1,30 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-todo-skip-and-one-failure
+
+ ❯ test/a.test.js (3 tests | 1 failed | 1 skipped | 1 todo) 29ms
+   × real 22ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 skipped | 1 todo (3)
+   Start at  16:49:02
+   Duration  2.06s (import 50%, transform 28%, tests 14%, worker 8%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > real
+AssertionError: expected 'A' to be 'b' // Object.is equality
+
+Expected: "b"
+Received: "A"
+
+ ❯ test/a.test.js:4:48
+      2| test.todo("later");
+      3| test.skip("skipped", () => { expect(1).toBe(2); });
+      4| test("real", () => { expect("a".toUpperCase()).toBe("b"); });
+       |                                                ^
+      5|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

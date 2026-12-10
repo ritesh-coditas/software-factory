@@ -1,0 +1,9 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-include-pattern-mismatch
+
+No test files found, exiting with code 1
+
+include: spec/**/*.spec.js
+exclude:  **/node_modules/**, **/.git/**
+

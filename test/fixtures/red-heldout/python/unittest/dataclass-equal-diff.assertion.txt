@@ -1,0 +1,14 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_item (tests.test_a.T.test_item)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p52\tests\test_a.py", line 7, in test_item
+    self.assertEqual(Item("w", 2.5, ["a"]), Item("w", 3.0, ["a", "b"]))
+AssertionError: Item(name='w', price=2.5, tags=['a']) != Item(name='w', price=3.0, tags=['a', 'b'])
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (failures=1)

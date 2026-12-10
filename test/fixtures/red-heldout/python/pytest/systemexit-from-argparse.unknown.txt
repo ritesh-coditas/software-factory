@@ -1,0 +1,39 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_____________________________ test_parse_defaults _____________________________
+
+    def test_parse_defaults():
+>       assert parse([]).name == "x"
+
+tests\test_a.py:11: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_a.py:7: in parse
+    return p.parse_args(argv)
+C:\Program Files\Python311\Lib\argparse.py:1874: in parse_args
+    args, argv = self.parse_known_args(args, namespace)
+C:\Program Files\Python311\Lib\argparse.py:1907: in parse_known_args
+    namespace, args = self._parse_known_args(args, namespace)
+C:\Program Files\Python311\Lib\argparse.py:2156: in _parse_known_args
+    self.error(_('the following arguments are required: %s') %
+C:\Program Files\Python311\Lib\argparse.py:2640: in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = ArgumentParser(prog='tool', usage=None, description=None, formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)
+status = 2
+message = 'tool: error: the following arguments are required: --name\n'
+
+    def exit(self, status=0, message=None):
+        if message:
+            self._print_message(message, _sys.stderr)
+>       _sys.exit(status)
+E       SystemExit: 2
+
+C:\Program Files\Python311\Lib\argparse.py:2627: SystemExit
+---------------------------- Captured stderr call -----------------------------
+usage: tool [-h] --name NAME
+tool: error: the following arguments are required: --name
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_parse_defaults - SystemExit: 2
+1 failed in 0.42s

@@ -1,0 +1,21 @@
+# exit: 1
+.F
+======================================================================
+FAIL: test_b_chunk_zero_items (tests.test_a.T.test_b_chunk_zero_items)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p54\tests\test_a.py", line 10, in test_b_chunk_zero_items
+    self.assertEqual(chunk([], 2), [[]])
+AssertionError: Lists differ: [] != [[]]
+
+Second list contains 1 additional elements.
+First extra element 0:
+[]
+
+- []
++ [[]]
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+FAILED (failures=1)

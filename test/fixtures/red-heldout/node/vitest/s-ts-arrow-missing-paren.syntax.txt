@@ -1,0 +1,37 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-s-ts-arrow-missing-paren
+
+ ❯ test/a.test.ts (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  16:50:18
+   Duration  429ms (worker 97%, environment 3%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.ts [ test/a.test.ts ]
+Error: Transform failed with 1 error:
+
+[PARSE_ERROR] Expected `,` or `)` but found `=>`
+   ╭─[ test/a.test.ts:2:22 ]
+   │
+ 2 │ const f = (a: number => a;
+   │           ┬          ─┬  
+   │           ╰────────────── Opened here
+   │                       │  
+   │                       ╰── `,` or `)` expected
+───╯
+
+  Plugin: vite:oxc
+  File: C:/work/rc/vitest-s-ts-arrow-missing-paren/test/a.test.ts
+ ❯ transformWithOxc ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:7075:19
+ ❯ TransformPluginContext.transform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:7150:26
+ ❯ TransformPluginContext.<anonymous> ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:34659:27
+ ❯ EnvironmentPluginContainer.transform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:8596:51
+ ❯ loadAndTransform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:19144:26
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

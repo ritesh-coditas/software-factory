@@ -1,0 +1,43 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-huge-array-diff
+
+ ❯ test/a.test.js (1 test | 1 failed) 60ms
+   × big arrays 57ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:48:53
+   Duration  613ms (tests 35%, import 31%, transform 26%, worker 8%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > big arrays
+AssertionError: expected [ +0, 1, 2, 3, 4, 5, 6, 7, 8, …(1991) ] to deeply equal [ +0, 1, 2, 3, 4, 5, 6, 7, 8, …(1991) ]
+
+- Expected
++ Received
+
+@@ -1497,11 +1497,11 @@
+    1495,
+    1496,
+    1497,
+    1498,
+    1499,
+-   -1,
++   1500,
+    1501,
+    1502,
+    1503,
+    1504,
+    1505,
+
+ ❯ test/a.test.js:2:78
+      1| import { test, expect } from "vitest";
+      2| test("big arrays", () => { expect(Array.from({ length: 2000 }, (_, i) …
+       |                                                                              ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

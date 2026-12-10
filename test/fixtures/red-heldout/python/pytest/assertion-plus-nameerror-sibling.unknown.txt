@@ -1,0 +1,44 @@
+# exit: 1
+FF                                                                       [100%]
+================================== FAILURES ===================================
+________________________________ test_good_red ________________________________
+
+    def test_good_red():
+>       assert [1, 2, 3][::-1] == [1, 2, 3]
+E       assert [3, 2, 1] == [1, 2, 3]
+E         
+E         At index 0 diff: 3 != 1
+E         
+E         Full diff:
+E           [
+E         +     3,
+E         +     2,
+E               1,
+E         -     2,
+E         -     3,
+E           ]
+
+tests\test_a.py:2: AssertionError
+__________________________________ test_typo __________________________________
+
+    def test_typo():
+        total = 5
+>       assert totl == 5
+E       NameError: name 'totl' is not defined
+
+tests\test_a.py:7: NameError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_good_red - assert [3, 2, 1] == [1, 2, 3]
+  
+  At index 0 diff: 3 != 1
+  
+  Full diff:
+    [
+  +     3,
+  +     2,
+        1,
+  -     2,
+  -     3,
+    ]
+FAILED tests/test_a.py::test_typo - NameError: name 'totl' is not defined
+2 failed in 0.20s

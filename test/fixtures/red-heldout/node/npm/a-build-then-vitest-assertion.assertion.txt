@@ -1,0 +1,42 @@
+# exit: 1
+
+> p@1.0.0 test
+> npm run build && vitest run
+
+
+> p@1.0.0 build
+> node scripts/build.mjs
+
+build ok: 3 files
+
+ RUN  v5.1.2 C:/work/rc/npm-a-build-then-vitest-assertion
+
+ ❯ test/a.test.js (1 test | 1 failed) 25ms
+   × add 21ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:56:38
+   Duration  1.42s (transform 56%, import 31%, tests 7%, worker 5%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > add
+AssertionError: expected 4 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ test/a.test.js:3:39
+      1| import { test, expect } from "vitest";
+      2| import { add } from "../src/math.js";
+      3| test("add", () => { expect(add(2, 2)).toBe(5); });
+       |                                       ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

@@ -20,6 +20,12 @@ export const NODE_DETECTORS: Det[] = [
   // an error raised outside any assertion, after/outside the test body: the run is red but no expectation failed
   { kind: "infra", label: "unhandled async error", re: /Vitest caught \d+ unhandled errors?|⎯+ Unhandled (?:Rejection|Error)s? ⎯|triggered an unhandledRejection event|generated asynchronous activity after the test ended/ },
   { kind: "infra", label: "process.exit in test", re: /process\.exit unexpectedly called/ },
+  { kind: "infra", label: "CJS global used in an ES module", re: /(?:require|module|exports|__dirname|__filename) is not defined in ES module scope/ },
+  // `node --import ./missing.mjs`: the module is resolved from the directory (message ends with a path separator), not from a test file
+  { kind: "infra", label: "preload/--import module missing", re: /Cannot find module '[^'\n]+' imported from [^\n]*[\\/]\s*$/m },
+  { kind: "infra", label: "vitest required from CommonJS", re: /Vitest cannot be imported in a CommonJS module/ },
+  { kind: "infra", label: "file or suite without tests", re: /No test found in suite/ },
+  { kind: "infra", label: "npm default test script", re: /no test specified/ },
   // vitest could not start: config threw, missing environment/pool dependency, config-referenced file (setupFiles, globalSetup) missing
   { kind: "infra", label: "vitest startup failure", re: /failed to load config from|⎯+ Startup Error ⎯|MISSING DEPENDENCY|Failed to start (?:forks|threads|vmThreads) worker|Cannot find module '\/@id\// },
   // tsc: bad invocation/config (TS5xxx option errors, no inputs, an unreadable tsconfig), missing @types, usage banner when there is no tsconfig
@@ -37,6 +43,10 @@ export const NODE_DETECTORS: Det[] = [
   // tsc: the imported module exists but does not export what is imported
   { kind: "import", label: "ts missing export", re: /error TS(?:2305|2459|2460|2614|2724|1192|1259)\b/ },
   { kind: "import", label: "directory import", re: /ERR_UNSUPPORTED_DIR_IMPORT/ },
+  { kind: "import", label: "named export missing from a CommonJS module", re: /Named export '[^']+' not found\. The requested module/ },
+  { kind: "import", label: "dynamic import not resolvable", re: /Unknown variable dynamic import/ },
+  // tsc: `import * as m` of the module under test, then `m.newFunction` (the member does not exist yet)
+  { kind: "import", label: "ts namespace member missing", re: /error TS2339: Property '[^']+' does not exist on type 'typeof import\(/ },
   // vitest: a test FILE failed to load/collect ("Failed Suites"); its own top-level code (or the module under test) threw
   { kind: "import", label: "vitest suite failed to load", re: /^\s*⎯+ Failed Suites \d+ ⎯+/m },
   // node:test: the file's own entry fails with 'test failed' (spec: indented line, tap: `error: 'test failed'`) when the file crashes while loading
@@ -45,12 +55,14 @@ export const NODE_DETECTORS: Det[] = [
   /* ---- assertion: tests ran and a test failed ---- */
   // The tests ran and called a symbol that does not exist yet (namespace import of the module under test): for a NEW function this is the
   // natural red. Only counts when no import/syntax/infra evidence exists (precedence above) and node:test reported a test-code failure.
-  { kind: "assertion", label: "feature symbol missing at call time", re: /failureType: 'testCodeFailure'[\s\S]{0,200}?error: '[\w$.]+ is not a function'/ },
+  { kind: "assertion", label: "feature symbol missing at call time", re: /failureType: 'testCodeFailure'[\s\S]{0,200}?error: '[\w$.]+ is not a (?:function|constructor)'/ },
   // Same rule for the other reporters: a failed TEST whose error is `X is not a function` (vitest: `FAIL file > name` + `TypeError: ...`; node:test spec: `✖ name` + `TypeError: ...`).
   // Deliberately NOT "any error thrown inside a test": a plain Error/TypeError from the code under test stays `unknown` (see the policy test in gates.test.ts).
-  { kind: "assertion", label: "vitest: symbol missing at call time", re: /^\s*FAIL\s+\S.* > [^\n]*\n\s*TypeError: [^\n]*is not a function/m },
-  { kind: "assertion", label: "node:test spec: symbol missing at call time", re: /^test at [^\n]+\n✖ [^\n]+\n\s+TypeError: [^\n]*is not a function/m },
+  { kind: "assertion", label: "vitest: symbol missing at call time", re: /^\s*FAIL\s+\S.* > [^\n]*\n\s*TypeError: [^\n]*is not a (?:function|constructor)/m },
+  { kind: "assertion", label: "node:test spec: symbol missing at call time", re: /^test at [^\n]+\n✖ [^\n]+\n\s+TypeError: [^\n]*is not a (?:function|constructor)/m },
   { kind: "assertion", label: "snapshot mismatch", re: /Snapshot `[^`\n]*` mismatched/ },
+  // node:test prints the assert error object last (`operator: 'deepStrictEqual'`), which survives the 6000-char tail even when a long diff pushes the message off
+  { kind: "assertion", label: "node assert operator", re: /^\s*operator: '(?:[A-Za-z]*[Ee]qual|ok|==|!=|===|!==|match|doesNotMatch|throws|doesNotThrow|rejects|doesNotReject|ifError|fail)'/m },
   // jest/vitest matcher text. Code-frame lines ("  3| expect(x).toBe(1)", "> 3 |  expect(...)") are source excerpts, not a failed matcher.
   { kind: "assertion", label: "jest/vitest matcher", re: /^(?!\s*(?:[>❯]\s*)?\d+\s*\|).*\bexpect\(.*\)\.(?:not\.)?to[A-Z]\w*|^\s*Expected:.*\n\s*Received:|- Expected\b.*\+ Received/m },
 ];

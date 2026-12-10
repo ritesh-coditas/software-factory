@@ -1,0 +1,48 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-i-mixed-assertion-and-missing-import
+
+ ❯ test/b.test.js (0 test)
+ ❯ test/a.test.js (1 test | 1 failed) 24ms
+   × add 20ms
+
+ Test Files  2 failed (2)
+      Tests  1 failed (1)
+   Start at  16:49:49
+   Duration  789ms (import 37%, transform 23%, worker 23%, tests 16%, environment 1%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/b.test.js [ test/b.test.js ]
+Error: Cannot find module '../src/helper.js' imported from C:/work/rc/vitest-i-mixed-assertion-and-missing-import/test/b.test.js
+ ❯ test/b.test.js:2:1
+      1| import { test, expect } from "vitest";
+      2| import { helper } from "../src/helper.js";
+       | ^
+      3| test("helper", () => { expect(helper()).toBe(1); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > add
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ test/a.test.js:3:39
+      1| import { test, expect } from "vitest";
+      2| import { add } from "../src/math.js";
+      3| test("add", () => { expect(add(1, 1)).toBe(3); });
+       |                                       ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

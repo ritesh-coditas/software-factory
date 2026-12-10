@@ -1,0 +1,26 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-fake-timers-hang-timeout
+
+ ❯ test/a.test.js (1 test | 1 failed) 335ms
+   × waits on a faked timer 330ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:50:44
+   Duration  754ms (tests 82%, import 7%, transform 7%, worker 3%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > waits on a faked timer
+TestTimeoutError: Test timed out in 300ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ test/a.test.js:2:1
+      1| import { test, expect, vi } from "vitest";
+      2| test("waits on a faked timer", async () => { vi.useFakeTimers(); await…
+       | ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

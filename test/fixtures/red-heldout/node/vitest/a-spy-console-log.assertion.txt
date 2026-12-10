@@ -1,0 +1,30 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-spy-console-log
+
+ ❯ test/a.test.js (1 test | 1 failed) 12ms
+   × logs a greeting 9ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:48:56
+   Duration  579ms (transform 42%, import 38%, worker 10%, tests 9%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > logs a greeting
+AssertionError: expected "log" to be called with arguments: [ 'hello ada' ]
+
+Number of calls: 0
+
+ ❯ test/a.test.js:6:15
+      4|   const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+      5|   greet("ada");
+      6|   expect(spy).toHaveBeenCalledWith("hello ada");
+       |               ^
+      7| });
+      8|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

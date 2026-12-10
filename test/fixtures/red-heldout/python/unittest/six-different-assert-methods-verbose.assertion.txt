@@ -1,0 +1,60 @@
+# exit: 1
+test_1_less (tests.test_a.T.test_1_less) ... FAIL
+test_2_is_not (tests.test_a.T.test_2_is_not) ... FAIL
+test_3_not_equal (tests.test_a.T.test_3_not_equal) ... FAIL
+test_4_ge (tests.test_a.T.test_4_ge) ... FAIL
+test_5_false (tests.test_a.T.test_5_false) ... FAIL
+test_6_none (tests.test_a.T.test_6_none) ... FAIL
+
+======================================================================
+FAIL: test_1_less (tests.test_a.T.test_1_less)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p59\tests\test_a.py", line 6, in test_1_less
+    self.assertLess(5, 3)
+AssertionError: 5 not less than 3
+
+======================================================================
+FAIL: test_2_is_not (tests.test_a.T.test_2_is_not)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p59\tests\test_a.py", line 10, in test_2_is_not
+    self.assertIsNot(x, x)
+AssertionError: unexpectedly identical: []
+
+======================================================================
+FAIL: test_3_not_equal (tests.test_a.T.test_3_not_equal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p59\tests\test_a.py", line 13, in test_3_not_equal
+    self.assertNotEqual("a", "a")
+AssertionError: 'a' == 'a'
+
+======================================================================
+FAIL: test_4_ge (tests.test_a.T.test_4_ge)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p59\tests\test_a.py", line 16, in test_4_ge
+    self.assertGreaterEqual(1, 2)
+AssertionError: 1 not greater than or equal to 2
+
+======================================================================
+FAIL: test_5_false (tests.test_a.T.test_5_false)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p59\tests\test_a.py", line 19, in test_5_false
+    self.assertFalse([0])
+AssertionError: [0] is not false
+
+======================================================================
+FAIL: test_6_none (tests.test_a.T.test_6_none)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p59\tests\test_a.py", line 22, in test_6_none
+    self.assertIsNone("x")
+AssertionError: 'x' is not None
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.003s
+
+FAILED (failures=6)

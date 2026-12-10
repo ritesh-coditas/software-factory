@@ -1,0 +1,89 @@
+# exit: 1
+\p60\tests\test_a.py", line 93, in test_case_number_29_with_a_long_descriptive_name
+    self.assertEqual(29 * 3, 88, "mismatch in case 29")
+AssertionError: 87 != 88 : mismatch in case 29
+
+======================================================================
+FAIL: test_case_number_30_with_a_long_descriptive_name (tests.test_a.T.test_case_number_30_with_a_long_descriptive_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p60\tests\test_a.py", line 96, in test_case_number_30_with_a_long_descriptive_name
+    self.assertEqual(30 * 3, 91, "mismatch in case 30")
+AssertionError: 90 != 91 : mismatch in case 30
+
+======================================================================
+FAIL: test_case_number_31_with_a_long_descriptive_name (tests.test_a.T.test_case_number_31_with_a_long_descriptive_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p60\tests\test_a.py", line 99, in test_case_number_31_with_a_long_descriptive_name
+    self.assertEqual(31 * 3, 94, "mismatch in case 31")
+AssertionError: 93 != 94 : mismatch in case 31
+
+======================================================================
+FAIL: test_case_number_32_with_a_long_descriptive_name (tests.test_a.T.test_case_number_32_with_a_long_descriptive_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p60\tests\test_a.py", line 102, in test_case_number_32_with_a_long_descriptive_name
+    self.assertEqual(32 * 3, 97, "mismatch in case 32")
+AssertionError: 96 != 97 : mismatch in case 32
+
+======================================================================
+FAIL: test_case_number_33_with_a_long_descriptive_name (tests.test_a.T.test_case_number_33_with_a_long_descriptive_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p60\tests\test_a.py", line 105, in test_case_number_33_with_a_long_descriptive_name
+    self.assertEqual(33 * 3, 100, "mismatch in case 33")
+AssertionError: 99 != 100 : mismatch in case 33
+
+======================================================================
+FAIL: test_case_number_34_with_a_long_descriptive_name (tests.test_a.T.test_case_number_34_with_a_long_descriptive_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p60\tests\test_a.py", line 108, in test_case_number_34_with_a_long_descriptive_name
+    self.assertEqual(34 * 3, 103, "mismatch in case 34")
+AssertionError: 102 != 103 : mismatch in case 34
+
+======================================================================
+FAIL: test_case_number_35_with_a_long_descriptive_name (tests.test_a.T.test_case_number_35_with_a_long_descriptive_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p60\tests\test_a.py", line 111, in test_case_number_35_with_a_long_descriptive_name
+    self.assertEqual(35 * 3, 106, "mismatch in case 35")
+AssertionError: 105 != 106 : mismatch in case 35
+
+======================================================================
+FAIL: test_case_number_36_with_a_long_descriptive_name (tests.test_a.T.test_case_number_36_with_a_long_descriptive_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p60\tests\test_a.py", line 114, in test_case_number_36_with_a_long_descriptive_name
+    self.assertEqual(36 * 3, 109, "mismatch in case 36")
+AssertionError: 108 != 109 : mismatch in case 36
+
+======================================================================
+FAIL: test_case_number_37_with_a_long_descriptive_name (tests.test_a.T.test_case_number_37_with_a_long_descriptive_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p60\tests\test_a.py", line 117, in test_case_number_37_with_a_long_descriptive_name
+    self.assertEqual(37 * 3, 112, "mismatch in case 37")
+AssertionError: 111 != 112 : mismatch in case 37
+
+======================================================================
+FAIL: test_case_number_38_with_a_long_descriptive_name (tests.test_a.T.test_case_number_38_with_a_long_descriptive_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p60\tests\test_a.py", line 120, in test_case_number_38_with_a_long_descriptive_name
+    self.assertEqual(38 * 3, 115, "mismatch in case 38")
+AssertionError: 114 != 115 : mismatch in case 38
+
+======================================================================
+FAIL: test_case_number_39_with_a_long_descriptive_name (tests.test_a.T.test_case_number_39_with_a_long_descriptive_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p60\tests\test_a.py", line 123, in test_case_number_39_with_a_long_descriptive_name
+    self.assertEqual(39 * 3, 118, "mismatch in case 39")
+AssertionError: 117 != 118 : mismatch in case 39
+
+----------------------------------------------------------------------
+Ran 40 tests in 0.015s
+
+FAILED (failures=40)

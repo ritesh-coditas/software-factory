@@ -1,0 +1,26 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-rejects-wrong-error-class
+
+ ❯ test/validate.test.js (1 test | 1 failed) 18ms
+   × rejects with TypeError 15ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:48:38
+   Duration  503ms (transform 39%, import 37%, tests 15%, worker 9%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/validate.test.js > rejects with TypeError
+AssertionError: expected RangeError: negative to be an instance of TypeError
+ ❯ test/validate.test.js:3:72
+      1| import { test, expect } from "vitest";
+      2| import { validate } from "../src/validate.js";
+      3| test("rejects with TypeError", async () => { await expect(validate(-1)…
+       |                                                                        ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

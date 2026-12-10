@@ -1,0 +1,20 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_color (tests.test_a.T.test_color)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p89\tests\test_a.py", line 12, in test_color
+    self.assertIs(Color("purple"), Color.RED)
+                  ^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\enum.py", line 714, in __call__
+    return cls.__new__(cls, value)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\enum.py", line 1137, in __new__
+    raise ve_exc
+ValueError: 'purple' is not a valid Color
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (errors=1)

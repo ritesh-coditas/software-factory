@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-i-import-actual-missing
+
+ ❯ test/a.test.js (1 test | 1 failed) 28ms
+   × actual 25ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:49:55
+   Duration  560ms (import 36%, transform 34%, tests 21%, worker 9%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > actual
+Error: Cannot find module '../src/ghost.js' imported from C:/work/rc/vitest-i-import-actual-missing/test/a.test.js
+ ❯ test/a.test.js:2:40
+      1| import { test, expect, vi } from "vitest";
+      2| test("actual", async () => { const m = await vi.importActual("../src/g…
+       |                                        ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

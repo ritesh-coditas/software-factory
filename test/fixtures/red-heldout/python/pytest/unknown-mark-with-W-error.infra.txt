@@ -1,0 +1,13 @@
+# exit: 2
+
+=================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_a.py _______________________
+tests\test_a.py:4: in <module>
+    @pytest.mark.slow
+..\..\..\..\Roaming\Python\Python311\site-packages\_pytest\mark\structures.py:546: in __getattr__
+    warnings.warn(
+E   pytest.PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+=========================== short test summary info ===========================
+ERROR tests/test_a.py - pytest.PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.54s

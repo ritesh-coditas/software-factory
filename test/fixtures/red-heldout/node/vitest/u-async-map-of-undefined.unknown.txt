@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-u-async-map-of-undefined
+
+ ❯ test/a.test.js (1 test | 1 failed) 15ms
+   × names 10ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:51:41
+   Duration  937ms (transform 40%, import 39%, worker 15%, tests 6%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > names
+TypeError: Cannot read properties of undefined (reading 'map')
+ ❯ names src/list.js:1:49
+      1| export async function names(rows) { return rows.map((r) => r.name); }
+       |                                                 ^
+      2|
+ ❯ test/a.test.js:3:42
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

@@ -1,0 +1,26 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-constructor-not-yet-exported
+
+ ❯ test/a.test.js (1 test | 1 failed) 13ms
+   × calc 10ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:49:29
+   Duration  752ms (transform 47%, import 37%, worker 9%, tests 7%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > calc
+TypeError: Calculator is not a constructor
+ ❯ test/a.test.js:3:29
+      1| import { test, expect } from "vitest";
+      2| import { Calculator } from "../src/math.js";
+      3| test("calc", () => { expect(new Calculator().add(1, 2)).toBe(3); });
+       |                             ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

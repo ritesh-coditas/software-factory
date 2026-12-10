@@ -1,0 +1,29 @@
+# exit: 1
+
+> p@1.0.0 test
+> vitest run
+
+
+ RUN  v5.1.2 C:/work/rc/npm-i-vitest-missing-module
+
+ ❯ test/a.test.js (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  16:57:07
+   Duration  861ms (worker 97%, environment 3%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+Error: Cannot find module '../src/ghost.js' imported from C:/work/rc/npm-i-vitest-missing-module/test/a.test.js
+ ❯ test/a.test.js:2:1
+      1| import { test, expect } from "vitest";
+      2| import { ghost } from "../src/ghost.js";
+       | ^
+      3| test("g", () => { expect(ghost()).toBe(1); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

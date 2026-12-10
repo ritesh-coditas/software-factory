@@ -1,0 +1,40 @@
+# exit: 1
+
+⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯⎯
+Error: Failed to load custom Reporter from nonexistent-reporter-xyz
+    at loadCustomReporterModule (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:10884:9)
+    at async file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:10900:23
+    ... 3 lines matching cause stack trace ...
+    at async createVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14224:3)
+    at async prepareVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14908:14)
+    at async startVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14826:14)
+    at async start (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:2387:15)
+    at async CAC.run (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:2363:2) {
+  [cause]: Error: Failed to load url nonexistent-reporter-xyz (resolved id: nonexistent-reporter-xyz). Does the file exist?
+      at reviveInvokeError (file:///C:/repo/node_modules/vite/dist/node/module-runner.js:825:14)
+      at Object.invoke (file:///C:/repo/node_modules/vite/dist/node/module-runner.js:841:33)
+      at async ServerModuleRunner.getModuleInformation (file:///C:/repo/node_modules/vite/dist/node/module-runner.js:1525:7)
+      at async ServerModuleRunner.import (file:///C:/repo/node_modules/vite/dist/node/module-runner.js:1436:23)
+      at async loadCustomReporterModule (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:10882:26)
+      at async file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:10900:23
+      at async Promise.all (index 0)
+      at async Vitest._attachProjectServers (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13231:20)
+      at async Vitest._start (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13070:3)
+      at async createVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14224:3) {
+    code: 'ERR_LOAD_URL',
+    runnerError: Error: RunnerError
+        at reviveInvokeError (file:///C:/repo/node_modules/vite/dist/node/module-runner.js:826:64)
+        at Object.invoke (file:///C:/repo/node_modules/vite/dist/node/module-runner.js:841:33)
+        at async ServerModuleRunner.getModuleInformation (file:///C:/repo/node_modules/vite/dist/node/module-runner.js:1525:7)
+        at async ServerModuleRunner.import (file:///C:/repo/node_modules/vite/dist/node/module-runner.js:1436:23)
+        at async loadCustomReporterModule (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:10882:26)
+        at async file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:10900:23
+        at async Promise.all (index 0)
+        at async Vitest._attachProjectServers (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13231:20)
+        at async Vitest._start (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13070:3)
+        at async createVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14224:3)
+  }
+}
+
+
+

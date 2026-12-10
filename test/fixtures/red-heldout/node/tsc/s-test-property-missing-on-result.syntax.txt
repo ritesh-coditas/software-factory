@@ -1,0 +1,2 @@
+# exit: 1
+src/cart.test.ts(3,50): error TS2339: Property 'tax' does not exist on type 'number'.

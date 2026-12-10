@@ -1,0 +1,41 @@
+# exit: 1
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+file:///C:/work/rc/node-test-s-ts-parameter-property-unsupported/test/a.test.ts:2
+import test from "node:test";
+class A { constructor(private x: number) {} }
+                              ^^^^^^^^^
+test("a", () => { void new A(1); });
+
+SyntaxError [ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX]: TypeScript parameter property is not supported in strip-only mode
+    at parseTypeScript (node:internal/modules/typescript:68:40)
+    at processTypeScriptCode (node:internal/modules/typescript:146:42)
+    at stripTypeScriptModuleTypes (node:internal/modules/typescript:209:22)
+    at ModuleLoader.<anonymous> (node:internal/modules/esm/translators:658:16)
+    at #translate (node:internal/modules/esm/loader:564:20)
+    at afterLoad (node:internal/modules/esm/loader:614:29)
+    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:619:12)
+    at #createModuleJob (node:internal/modules/esm/loader:643:36)
+    at #getJobFromResolveResult (node:internal/modules/esm/loader:353:34)
+    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:318:41) {
+  code: 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX'
+}
+
+Node.js v24.11.0
+✖ test\a.test.ts (450.3308ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 498.2019
+
+✖ failing tests:
+
+test at test\a.test.ts:1:1
+✖ test\a.test.ts (450.3308ms)
+  'test failed'

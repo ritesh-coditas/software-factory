@@ -1,0 +1,9 @@
+# exit: 2
+
+=================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_a.py _______________________
+'asyncio' not found in `markers` configuration option
+=========================== short test summary info ===========================
+ERROR tests/test_a.py - Failed: 'asyncio' not found in `markers` configuration option
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.44s

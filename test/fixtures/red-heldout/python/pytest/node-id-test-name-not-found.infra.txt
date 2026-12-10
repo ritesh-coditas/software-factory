@@ -1,0 +1,6 @@
+# exit: 4
+
+no tests ran in 0.03s
+ERROR: not found: <TMP>\p39\tests\test_a.py::test_new_feature
+(no match in any of [<Module test_a.py>])
+

@@ -1,0 +1,15 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_first (tests.test_a.T.test_first)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p91\tests\test_a.py", line 6, in test_first
+    first = next(i for i in [1, 2, 3] if i > 5)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+StopIteration
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

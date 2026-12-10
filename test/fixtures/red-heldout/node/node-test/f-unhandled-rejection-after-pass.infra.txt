@@ -1,0 +1,22 @@
+# exit: 1
+✖ fire and forget (16.4955ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 917.164
+
+✖ failing tests:
+
+test at test\a.test.js:3:1
+✖ fire and forget (16.4955ms)
+  TypeError: async side effect failed
+      at file:///C:/work/rc/node-test-f-unhandled-rejection-after-pass/test/a.test.js:3:60
+      at TestContext.<anonymous> (file:///C:/work/rc/node-test-f-unhandled-rejection-after-pass/test/a.test.js:3:105)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17)

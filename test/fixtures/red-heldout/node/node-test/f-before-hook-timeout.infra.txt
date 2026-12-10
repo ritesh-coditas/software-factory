@@ -1,0 +1,22 @@
+# exit: 1
+▶ suite
+  ✖ a
+✖ suite (134.2644ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 1
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3909.9555
+
+✖ failing tests:
+
+test at test\a.test.js:4:3
+✖ a
+  'test did not finish before its parent and was cancelled'
+
+test at test\a.test.js:2:1
+✖ suite (134.2644ms)
+  'test timed out after 100ms'

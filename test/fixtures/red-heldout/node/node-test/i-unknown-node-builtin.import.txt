@@ -1,0 +1,32 @@
+# exit: 1
+node:internal/modules/esm/translators:464
+    throw new ERR_UNKNOWN_BUILTIN_MODULE(url);
+          ^
+
+Error [ERR_UNKNOWN_BUILTIN_MODULE]: No such built-in module: node:fs-extra-nope
+    at ModuleLoader.builtinStrategy (node:internal/modules/esm/translators:464:11)
+    at #translate (node:internal/modules/esm/loader:564:20)
+    at afterLoad (node:internal/modules/esm/loader:614:29)
+    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:619:12)
+    at #createModuleJob (node:internal/modules/esm/loader:643:36)
+    at #getJobFromResolveResult (node:internal/modules/esm/loader:353:34)
+    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:318:41) {
+  code: 'ERR_UNKNOWN_BUILTIN_MODULE'
+}
+
+Node.js v24.11.0
+✖ test\a.test.js (186.4671ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 230.552
+
+✖ failing tests:
+
+test at test\a.test.js:1:1
+✖ test\a.test.js (186.4671ms)
+  'test failed'

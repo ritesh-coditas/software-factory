@@ -1,0 +1,14 @@
+# exit: 1
+.F
+======================================================================
+FAIL: test_total_two_items (tests.test_a.T.test_total_two_items)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p63\tests\test_a.py", line 13, in test_total_two_items
+    self.assertEqual(c.total(), 4.0)
+AssertionError: 3.5 != 4.0
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+FAILED (failures=1)

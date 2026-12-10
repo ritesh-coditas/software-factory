@@ -1,0 +1,35 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-async-new-field-missing
+
+ ❯ test/a.test.js (1 test | 1 failed) 31ms
+   × user has a name 25ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:49:08
+   Duration  986ms (transform 43%, import 35%, tests 14%, worker 8%, environment 1%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > user has a name
+AssertionError: expected { id: 1 } to match object { id: 1, name: 'Ada' }
+
+- Expected
++ Received
+
+  {
+    "id": 1,
+-   "name": "Ada",
+  }
+
+ ❯ test/a.test.js:3:64
+      1| import { test, expect } from "vitest";
+      2| import { getUser } from "../src/fetcher.js";
+      3| test("user has a name", async () => { expect(await getUser(1)).toMatch…
+       |                                                                ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

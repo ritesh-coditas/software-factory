@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-u-null-property-access
+
+ ❯ test/a.test.js (1 test | 1 failed) 14ms
+   × a 11ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:51:28
+   Duration  666ms (transform 41%, import 41%, tests 10%, worker 7%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > a
+TypeError: Cannot read properties of undefined (reading 'value')
+ ❯ test/a.test.js:2:53
+      1| import { test, expect } from "vitest";
+      2| test("a", () => { const cfg = undefined; expect(cfg.value).toBe(1); });
+       |                                                     ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

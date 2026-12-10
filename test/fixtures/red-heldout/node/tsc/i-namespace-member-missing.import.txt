@@ -1,0 +1,2 @@
+# exit: 1
+src/a.test.ts(3,30): error TS2339: Property 'subtract' does not exist on type 'typeof import("C:/work/rc/tsc-i-namespace-member-missing/src/math")'.

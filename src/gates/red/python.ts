@@ -14,7 +14,13 @@ const ENV_EXC = "MemoryError|ConnectionRefusedError|ConnectionResetError|Connect
 export const PYTHON_DETECTORS: Det[] = [
   // ---- infra: runner/interpreter/config/environment, tests did not get a fair run -----------------------------------------------------
   { kind: "infra", label: "interpreter/runner missing", re: /(?:python3?|py)(?:\.exe)?: can't (?:open file|find '__main__' module)|No module named '?_?pytest'?|Could not find '/ },
-  { kind: "infra", label: "command-line usage error", re: /^.*: error: (?:argument \S+|unrecognized arguments|the following arguments are required)/m },
+  // Only the runner's own argparse (`pytest: error:`, `python -m unittest: error:`): a test that calls its OWN argparse parser prints `tool: error: ...` into captured stderr.
+  { kind: "infra", label: "command-line usage error", re: /^\s*(?:pytest|py\.test|python[\d.]*(?:\.exe)?(?: -m \w+(?: \w+)?)?|__main__\.py|unittest): error: (?:argument \S+|unrecognized arguments|the following arguments are required)/m },
+  // pytest exit 4 prints `ERROR: <reason>` before any test runs (bad pyproject.toml/ini, bad path). unittest's own `ERROR: test_x (mod.T.test_x)` lines are excluded.
+  { kind: "infra", label: "pytest usage/config error", re: /^ERROR: (?!\S+ \()/m },
+  // a pytest-level collection failure that is not a python import problem (module-level pytest.fail, parametrize misuse, unknown mark under -W error)
+  { kind: "infra", label: "pytest collection misuse", re: /^ERROR \S+ - (?:Failed: |pytest\.\w*Warning)|^E\s+pytest\.\w*Warning/m },
+  { kind: "infra", label: "unittest discovery path error", re: /Path must be within the project/ },
   { kind: "infra", label: "pytest crashed while configuring", re: /_pytest[\\/]config[\\/]__init__\.py", line \d+, in console_main/ },
   { kind: "infra", label: "pytest plugin not importable", re: /Error importing plugin/ },
   { kind: "infra", label: "pytest config error", re: /no section header defined|Missing required plugins|Check your '--rootdir' option|'minversion' requires pytest|No files were found in testpaths|not found in `markers` configuration option/ },
@@ -29,6 +35,14 @@ export const PYTHON_DETECTORS: Det[] = [
   { kind: "import", label: "python module not found", re: /^(?:E\s+)?(?:\w+\.)*ModuleNotFoundError\b/m },
   { kind: "import", label: "python import error", re: /^(?:E\s+)?(?:\w+\.)*ImportError\b/m },
   { kind: "import", label: "collection error", re: /ERROR collecting|errors? during collection/i },
+
+  // ---- unknown: a test body ran and died with an ordinary exception (NameError, TypeError, SystemExit...), no expectation failed there. ----
+  // Beats `assertion` when both appear in one run: a sibling test that crashed proved nothing.
+  // An exception that is followed by "During handling of the above exception" was CAUGHT (pytest.raises, try/except): only the last one of a chain counts.
+  { kind: "unknown", label: "pytest: exception in test body", re: /^E\s+(?:[\w.]+\.)?(?!AssertionError\b)[A-Z]\w*(?:Error|Exception|Exit|Interrupt|Warning)\b(?::|\s*$)(?![^\n]*\n(?:(?!_{3,} )[^\n]*\n){0,8}?\s*(?:During handling of the above exception|The above exception was the direct cause))/m },
+  { kind: "unknown", label: "pytest: exception in summary (--tb=no)", re: /^FAILED \S+ - (?:[\w.]+\.)?(?!AssertionError\b)[A-Z]\w*(?:Error|Exception|Exit|Interrupt|Warning)\b/m },
+  { kind: "unknown", label: "pytest: exception (--tb=line)", re: /^.+:\d+: (?:[\w.]+\.)?(?!AssertionError\b)[A-Z]\w*(?:Error|Exception|Exit|Interrupt):/m },
+  { kind: "unknown", label: "unittest ERROR (test body raised)", re: /^ERROR: \S+ \(/m },
 
   // ---- assertion: the test body ran and an expectation failed ----------------------------------------------------------------------------
   { kind: "assertion", label: "pytest assert", re: /^\s*E\s+assert\b/m },

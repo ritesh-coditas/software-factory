@@ -1,0 +1,49 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-it-each-template-table
+
+ ❯ test/slug.test.js (3 tests | 2 failed) 24ms
+   ❯ slugify (3)
+     × slugify(Hello, World!) 14ms
+     × slugify(  Trim me  ) 2ms
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  16:48:28
+   Duration  435ms (import 41%, transform 37%, tests 16%, worker 6%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/slug.test.js > slugify > slugify(Hello, World!)
+AssertionError: expected 'hello,-world!' to be 'hello-world' // Object.is equality
+
+Expected: "hello-world"
+Received: "hello,-world!"
+
+ ❯ test/slug.test.js:10:28
+      8|     ${"  Trim me  "} | ${"trim-me"}
+      9|   `('slugify($input)', ({ input, output }) => {
+     10|     expect(slugify(input)).toBe(output);
+       |                            ^
+     11|   });
+     12| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/slug.test.js > slugify > slugify(  Trim me  )
+AssertionError: expected '--trim-me--' to be 'trim-me' // Object.is equality
+
+Expected: "trim-me"
+Received: "--trim-me--"
+
+ ❯ test/slug.test.js:10:28
+      8|     ${"  Trim me  "} | ${"trim-me"}
+      9|   `('slugify($input)', ({ input, output }) => {
+     10|     expect(slugify(input)).toBe(output);
+       |                            ^
+     11|   });
+     12| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

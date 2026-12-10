@@ -1,0 +1,23 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_write (tests.test_a.T.test_write)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p55\tests\test_a.py", line 14, in test_write
+    self.assertEqual(p.read_text().splitlines(), ["line1", "line2", "line3"])
+AssertionError: Lists differ: ['line1', 'line2'] != ['line1', 'line2', 'line3']
+
+Second list contains 1 additional elements.
+First extra element 2:
+'line3'
+
+- ['line1', 'line2']
++ ['line1', 'line2', 'line3']
+?                  +++++++++
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.007s
+
+FAILED (failures=1)

@@ -1,0 +1,17 @@
+# exit: 1
+test_pairs (tests.test_a.T.test_pairs) ... 
+  test_pairs (tests.test_a.T.test_pairs) (row=(3, 4, 5)) ... ERROR
+
+======================================================================
+ERROR: test_pairs (tests.test_a.T.test_pairs) (row=(3, 4, 5))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p90\tests\test_a.py", line 8, in test_pairs
+    a, b = row
+    ^^^^
+ValueError: too many values to unpack (expected 2)
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

@@ -1,0 +1,9 @@
+# exit: 2
+
+=================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_a.py _______________________
+In test_x: function uses no argument 'b'
+=========================== short test summary info ===========================
+ERROR tests/test_a.py - Failed: In test_x: function uses no argument 'b'
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.38s

@@ -1,0 +1,2 @@
+# exit: 1
+error TS6053: File 'C:/work/rc/tsc-f-build-reference-missing/packages/core/tsconfig.json' not found.

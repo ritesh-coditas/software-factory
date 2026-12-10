@@ -1,0 +1,26 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-u-readfile-enoent-in-body
+
+ ❯ test/a.test.js (1 test | 1 failed) 13ms
+   × reads fixture 10ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:51:47
+   Duration  1.29s (import 38%, transform 31%, worker 23%, tests 7%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > reads fixture
+Error: ENOENT: no such file or directory, open 'C:\work\rc\vitest-u-readfile-enoent-in-body\fixtures\input.txt'
+ ❯ test/a.test.js:3:41
+      1| import { test, expect } from "vitest";
+      2| import fs from "node:fs";
+      3| test("reads fixture", () => { expect(fs.readFileSync("fixtures/input.t…
+       |                                         ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

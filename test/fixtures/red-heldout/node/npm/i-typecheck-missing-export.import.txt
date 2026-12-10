@@ -1,0 +1,6 @@
+# exit: 1
+
+> p@1.0.0 typecheck
+> tsc --noEmit
+
+src/a.ts(1,10): error TS2305: Module '"./math.js"' has no exported member 'subtract'.

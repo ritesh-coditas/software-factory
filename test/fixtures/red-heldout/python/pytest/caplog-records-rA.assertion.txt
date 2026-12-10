@@ -1,0 +1,39 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________________ test_logs __________________________________
+
+caplog = <_pytest.logging.LogCaptureFixture object at 0x000002396560AA90>
+
+    def test_logs(caplog):
+        caplog.set_level(logging.INFO)
+        logging.getLogger("app").info("started worker %s", 1)
+>       assert [r.message for r in caplog.records] == ["started worker 2"]
+E       AssertionError: assert ['started worker 1'] == ['started worker 2']
+E         
+E         At index 0 diff: 'started worker 1' != 'started worker 2'
+E         
+E         Full diff:
+E           [
+E         -     'started worker 2',
+E         ?                     ^
+E         +     'started worker 1',
+E         ?                     ^
+E           ]
+
+tests\test_a.py:7: AssertionError
+------------------------------ Captured log call ------------------------------
+INFO     app:test_a.py:6 started worker 1
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_logs - AssertionError: assert ['started worker 1'] == ['started worker 2']
+  
+  At index 0 diff: 'started worker 1' != 'started worker 2'
+  
+  Full diff:
+    [
+  -     'started worker 2',
+  ?                     ^
+  +     'started worker 1',
+  ?                     ^
+    ]
+1 failed in 0.23s

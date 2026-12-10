@@ -1,0 +1,20 @@
+# exit: 1
+.E                                                                       [100%]
+=================================== ERRORS ====================================
+_________________________ ERROR at teardown of test_a _________________________
+fixture function has more than one 'yield':
+
+    @pytest.fixture
+    def res():
+        yield 1
+        yield 2
+<TMP>\p42\conftest.py:4
+=========================== short test summary info ===========================
+ERROR tests/test_a.py::test_a - Failed: fixture function has more than one 'yield':
+
+    @pytest.fixture
+    def res():
+        yield 1
+        yield 2
+<TMP>\p42\conftest.py:4
+1 passed, 1 error in 0.21s

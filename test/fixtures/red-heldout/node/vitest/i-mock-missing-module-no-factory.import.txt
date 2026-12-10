@@ -1,0 +1,26 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-i-mock-missing-module-no-factory
+
+ ❯ test/a.test.js (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  16:49:37
+   Duration  536ms (worker 97%, environment 3%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+Error: Cannot find module '/src/ghost.js' imported from C:/work/rc/vitest-i-mock-missing-module-no-factory/test/a.test.js
+ ❯ test/a.test.js:3:1
+      1| import { test, expect, vi } from "vitest";
+      2| vi.mock("../src/ghost.js");
+      3| import { ghost } from "../src/ghost.js";
+       | ^
+      4| test("g", () => { expect(ghost()).toBe(1); });
+      5|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

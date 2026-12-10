@@ -1,0 +1,2 @@
+# exit: 1
+src/a.test.ts(3,7): error TS2741: Property 'name' is missing in type '{ id: number; }' but required in type 'User'.

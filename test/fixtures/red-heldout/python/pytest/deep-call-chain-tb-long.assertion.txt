@@ -1,0 +1,129 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________________ test_deep __________________________________
+
+    def test_deep():
+>       level_0(0)
+
+tests\test_a.py:55: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 0, extra = None
+
+    def level_0(value, extra=None):
+>       return level_1(value + 1, extra={"depth": 0, "parent": extra})
+
+tests\test_a.py:2: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 1, extra = {'depth': 0, 'parent': None}
+
+    def level_1(value, extra=None):
+>       return level_2(value + 1, extra={"depth": 1, "parent": extra})
+
+tests\test_a.py:6: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 2, extra = {'depth': 1, 'parent': {'depth': 0, 'parent': None}}
+
+    def level_2(value, extra=None):
+>       return level_3(value + 1, extra={"depth": 2, "parent": extra})
+
+tests\test_a.py:10: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 3
+extra = {'depth': 2, 'parent': {'depth': 1, 'parent': {'depth': 0, 'parent': None}}}
+
+    def level_3(value, extra=None):
+>       return level_4(value + 1, extra={"depth": 3, "parent": extra})
+
+tests\test_a.py:14: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 4
+extra = {'depth': 3, 'parent': {'depth': 2, 'parent': {'depth': 1, 'parent': {'depth': 0, 'parent': None}}}}
+
+    def level_4(value, extra=None):
+>       return level_5(value + 1, extra={"depth": 4, "parent": extra})
+
+tests\test_a.py:18: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 5
+extra = {'depth': 4, 'parent': {'depth': 3, 'parent': {'depth': 2, 'parent': {'depth': 1, 'parent': {'depth': 0, 'parent': None}}}}}
+
+    def level_5(value, extra=None):
+>       return level_6(value + 1, extra={"depth": 5, "parent": extra})
+
+tests\test_a.py:22: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 6
+extra = {'depth': 5, 'parent': {'depth': 4, 'parent': {'depth': 3, 'parent': {'depth': 2, 'parent': {'depth': 1, 'parent': {'depth': 0, 'parent': None}}}}}}
+
+    def level_6(value, extra=None):
+>       return level_7(value + 1, extra={"depth": 6, "parent": extra})
+
+tests\test_a.py:26: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 7
+extra = {'depth': 6, 'parent': {'depth': 5, 'parent': {'depth': 4, 'parent': {'depth': 3, 'parent': {'depth': 2, 'parent': {'depth': 1, 'parent': {...}}}}}}}
+
+    def level_7(value, extra=None):
+>       return level_8(value + 1, extra={"depth": 7, "parent": extra})
+
+tests\test_a.py:30: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 8
+extra = {'depth': 7, 'parent': {'depth': 6, 'parent': {'depth': 5, 'parent': {'depth': 4, 'parent': {'depth': 3, 'parent': {'depth': 2, 'parent': {...}}}}}}}
+
+    def level_8(value, extra=None):
+>       return level_9(value + 1, extra={"depth": 8, "parent": extra})
+
+tests\test_a.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 9
+extra = {'depth': 8, 'parent': {'depth': 7, 'parent': {'depth': 6, 'parent': {'depth': 5, 'parent': {'depth': 4, 'parent': {'depth': 3, 'parent': {...}}}}}}}
+
+    def level_9(value, extra=None):
+>       return level_10(value + 1, extra={"depth": 9, "parent": extra})
+
+tests\test_a.py:38: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 10
+extra = {'depth': 9, 'parent': {'depth': 8, 'parent': {'depth': 7, 'parent': {'depth': 6, 'parent': {'depth': 5, 'parent': {'depth': 4, 'parent': {...}}}}}}}
+
+    def level_10(value, extra=None):
+>       return level_11(value + 1, extra={"depth": 10, "parent": extra})
+
+tests\test_a.py:42: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 11
+extra = {'depth': 10, 'parent': {'depth': 9, 'parent': {'depth': 8, 'parent': {'depth': 7, 'parent': {'depth': 6, 'parent': {'depth': 5, 'parent': {...}}}}}}}
+
+    def level_11(value, extra=None):
+>       return finish(value, extra)
+
+tests\test_a.py:46: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+value = 11
+extra = {'depth': 10, 'parent': {'depth': 9, 'parent': {'depth': 8, 'parent': {'depth': 7, 'parent': {'depth': 6, 'parent': {'depth': 5, 'parent': {...}}}}}}}
+
+    def finish(value, extra):
+>       assert value == 99, f"unexpected value {value} with {extra}"
+E       AssertionError: unexpected value 11 with {'depth': 10, 'parent': {'depth': 9, 'parent': {'depth': 8, 'parent': {'depth': 7, 'parent': {'depth': 6, 'parent': {'depth': 5, 'parent': {'depth': 4, 'parent': {'depth': 3, 'parent': {'depth': 2, 'parent': {'depth': 1, 'parent': {'depth': 0, 'parent': None}}}}}}}}}}}
+E       assert 11 == 99
+
+tests\test_a.py:50: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_deep - AssertionError: unexpected value 11 with {'depth': 10, 'parent': {'depth': 9, 'parent': {'depth': 8, 'parent': {'depth': 7, 'parent': {'depth': 6, 'parent': {'depth': 5, 'parent': {'depth': 4, 'parent': {'depth': 3, 'parent': {'depth': 2, 'parent': {'depth': 1, 'parent': {'depth': 0, 'parent': None}}}}}}}}}}}
+assert 11 == 99
+1 failed in 0.26s

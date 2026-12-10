@@ -1,0 +1,32 @@
+# exit: 1
+EEE                                                                      [100%]
+=================================== ERRORS ====================================
+_________________________ ERROR at setup of test_one __________________________
+
+    @pytest.fixture(autouse=True)
+    def database():
+>       raise RuntimeError("database not reachable at db.internal:5432")
+E       RuntimeError: database not reachable at db.internal:5432
+
+conftest.py:6: RuntimeError
+_________________________ ERROR at setup of test_two __________________________
+
+    @pytest.fixture(autouse=True)
+    def database():
+>       raise RuntimeError("database not reachable at db.internal:5432")
+E       RuntimeError: database not reachable at db.internal:5432
+
+conftest.py:6: RuntimeError
+________________________ ERROR at setup of test_three _________________________
+
+    @pytest.fixture(autouse=True)
+    def database():
+>       raise RuntimeError("database not reachable at db.internal:5432")
+E       RuntimeError: database not reachable at db.internal:5432
+
+conftest.py:6: RuntimeError
+=========================== short test summary info ===========================
+ERROR tests/test_a.py::test_one - RuntimeError: database not reachable at db.internal:5432
+ERROR tests/test_a.py::test_two - RuntimeError: database not reachable at db.internal:5432
+ERROR tests/test_a.py::test_three - RuntimeError: database not reachable at db.internal:5432
+3 errors in 0.27s

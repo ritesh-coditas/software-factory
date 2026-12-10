@@ -15,8 +15,9 @@ import type { Det } from "./types.ts";
  * - infra:     environment/config/timeout/OOM/missing tool or dependency/no tests found.
  * - not_red:   exit 0.
  * - unknown:   non-zero exit, no recognisable signal.
- * When several wrong-reason signals co-occur precedence is infra > syntax > import > assertion: any evidence that
- * part of the run never executed beats evidence that some test asserted (strict on purpose).
+ * When several wrong-reason signals co-occur precedence is infra > syntax > import > unknown > assertion: any evidence that
+ * part of the run never executed, or that a test died with a plain (non-assertion) exception, beats evidence that some test asserted
+ * (strict on purpose: a run where one test asserted and a sibling crashed proves nothing about the crashed one).
  */
 export type RedClass = "assertion" | "import" | "syntax" | "infra" | "not_red" | "unknown";
 
@@ -49,7 +50,7 @@ function isBareSpecifier(spec: string): boolean {
 export function explainRed(output: string, exitCode: number | null): RedClassification {
   if (exitCode === 0) return { kind: "not_red", evidence: ["exit code 0"] };
   const text = output.replace(ANSI, "");
-  const hits: Record<string, string[]> = { infra: [], syntax: [], import: [], assertion: [] };
+  const hits: Record<string, string[]> = { infra: [], syntax: [], import: [], unknown: [], assertion: [] };
   if (exitCode === null) hits.infra!.push("no exit code (timeout or killed by signal)");
   else if (SIGNAL_EXIT.has(exitCode)) hits.infra!.push(`exit code ${exitCode}`);
 
@@ -68,7 +69,7 @@ export function explainRed(output: string, exitCode: number | null): RedClassifi
   if (/could not compile|\[build failed\]|\[setup failed\]|error\[E\d+\]|error TS\d+|Build failed with \d+ error/.test(text) && hits.import!.length === 0) {
     hits.syntax!.push("compile/build failure");
   }
-  for (const kind of ["infra", "syntax", "import", "assertion"] as const) {
+  for (const kind of ["infra", "syntax", "import", "unknown", "assertion"] as const) {
     if (hits[kind]!.length > 0) return { kind, evidence: hits[kind]!.slice(0, 5) };
   }
   return { kind: "unknown", evidence: [] };

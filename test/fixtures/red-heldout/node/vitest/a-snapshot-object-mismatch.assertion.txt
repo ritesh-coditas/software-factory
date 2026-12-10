@@ -1,0 +1,45 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-snapshot-object-mismatch
+
+ ❯ test/render.test.js (1 test | 1 failed) 20ms
+   ❯ renders (1)
+     × matches 17ms
+
+  Snapshots  1 failed
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:48:41
+   Duration  584ms (import 39%, transform 33%, tests 18%, worker 9%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/render.test.js > renders > matches
+Error: Snapshot `renders > matches 1` mismatched
+
+- Expected
++ Received
+
+  {
+    "nested": {
+-     "ok": true,
++     "ok": false,
+    },
+    "tags": [
+      "a",
+      "b",
++     "c",
+    ],
+-   "title": "Old",
++   "title": "New",
+  }
+
+ ❯ test/render.test.js:2:122
+      1| import { describe, it, expect } from "vitest";
+      2| describe("renders", () => { it("matches", () => { expect({ title: "New…
+       |                                                                                                                          ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

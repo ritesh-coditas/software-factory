@@ -1,0 +1,19 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_a ____________________________________
+
+    def test_a():
+>       assert "abc"[::-1] == "acb"
+E       AssertionError: assert 'cba' == 'acb'
+E         
+E         - acb
+E         + cba
+
+tests\test_a.py:2: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_a - AssertionError: assert 'cba' == 'acb'
+  
+  - acb
+  + cba
+1 failed in 0.20s

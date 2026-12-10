@@ -1,0 +1,18 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_upper __________________________________
+
+    def test_upper():
+>       assert "na\xefve caf\xe9 \u2615".upper() == "NA\xcfVE CAFE \u2615"
+E       AssertionError: assert 'NA\xcfVE CAF\xc9 \u2615' == 'NA\xcfVE CAFE \u2615'
+E         
+E         - NA\xcfVE CAFE \u2615
+E         ?          ^
+E         + NA\xcfVE CAF\xc9 \u2615
+E         ?          ^
+
+tests\test_a.py:2: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_upper - AssertionError: assert 'NA\xcfVE CAF\xc9 \u2615' == 'NA\xcfVE CAFE \u2615'\n  \n  - NA\xcfVE CAFE \u2615\n  ?          ^\n  + NA\xcfVE CAF\xc9 \u2615\n  ?          ^
+1 failed in 0.43s

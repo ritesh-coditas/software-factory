@@ -1,0 +1,37 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-unhandled-rejection-with-failure-free-run
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+     Errors  1 error
+   Start at  16:51:18
+   Duration  571ms (import 33%, transform 30%, tests 27%, worker 10%)
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: async side effect failed
+ ❯ test/a.test.js:2:62
+      1| import { test, expect } from "vitest";
+      2| test("fires and forgets", async () => { (async () => { throw new TypeE…
+       |                                                              ^
+      3|
+ ❯ test/a.test.js:2:107
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20
+ ❯ runWithCancel ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3397:10
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3381:20
+ ❯ runWithTimeout ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3339:10
+
+This error originated in "test/a.test.js" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+The last test to run before this error was "fires and forgets". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+

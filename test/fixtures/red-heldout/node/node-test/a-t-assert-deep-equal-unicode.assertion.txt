@@ -1,0 +1,39 @@
+# exit: 1
+✖ ✅ émoji 🎉 日本語 (5.669ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 330.5484
+
+✖ failing tests:
+
+test at test\a.test.js:3:1
+✖ ✅ émoji 🎉 日本語 (5.669ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be loosely deep-equal:
+  
+  {
+    greeting: 'こんにちは'
+  }
+  
+  should loosely deep-equal
+  
+  {
+    greeting: 'さようなら'
+  }
+      at assert.<computed> [as deepEqual] (node:internal/test_runner/test:325:18)
+      at TestContext.<anonymous> (file:///C:/work/rc/node-test-a-t-assert-deep-equal-unicode/test/a.test.js:3:42)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { greeting: 'こんにちは' },
+    expected: { greeting: 'さようなら' },
+    operator: 'deepEqual',
+    diff: 'simple'
+  }

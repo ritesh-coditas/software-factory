@@ -1,0 +1,28 @@
+# exit: 1
+▶ s
+  ✖ a (2.0732ms)
+✖ s (4.4705ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 347.2078
+
+✖ failing tests:
+
+test at test\a.test.js:4:3
+✖ a (2.0732ms)
+  TypeError: Cannot read properties of null (reading 'boom')
+      at TestContext.<anonymous> (file:///C:/work/rc/node-test-u-before-each-throws/test/a.test.js:3:27)
+      at TestHook.runInAsyncScope (node:async_hooks:214:14)
+      at TestHook.run (node:internal/test_runner/test:1106:25)
+      at TestHook.run (node:internal/test_runner/test:1427:18)
+      at Suite.runHook (node:internal/test_runner/test:1024:20)
+      at Test.run (node:internal/test_runner/test:1081:27)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at node:internal/test_runner/test:1514:71
+      at node:internal/per_context/primordials:464:82
+      at new Promise (<anonymous>)

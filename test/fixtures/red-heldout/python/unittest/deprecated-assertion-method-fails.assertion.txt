@@ -1,0 +1,16 @@
+# exit: 1
+C:\Program Files\Python311\Lib\unittest\case.py:1176: DeprecationWarning: assertDictContainsSubset is deprecated
+  warnings.warn('assertDictContainsSubset is deprecated',
+F
+======================================================================
+FAIL: test_subset (tests.test_a.T.test_subset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p61\tests\test_a.py", line 6, in test_subset
+    self.assertDictContainsSubset({"a": 1, "b": 2}, {"a": 1})
+AssertionError: Missing: 'b'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (failures=1)

@@ -1,0 +1,44 @@
+# exit: 1
+✖ v (13.0451ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 435.0514
+
+✖ failing tests:
+
+test at test\a.test.js:3:1
+✖ v (13.0451ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    Comparison {
+      message: 'out of range',
+  +   name: 'RangeError'
+  -   name: 'TypeError'
+    }
+  
+      at TestContext.<anonymous> (file:///C:/work/rc/node-test-a-throws-validation-object/test/a.test.js:3:26)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: RangeError: out of range
+        at assert.throws.name (file:///C:/work/rc/node-test-a-throws-validation-object/test/a.test.js:3:47)
+        at getActual (node:assert:611:5)
+        at strict.throws (node:assert:759:24)
+        at TestContext.<anonymous> (file:///C:/work/rc/node-test-a-throws-validation-object/test/a.test.js:3:26)
+        at Test.runInAsyncScope (node:async_hooks:214:14)
+        at Test.run (node:internal/test_runner/test:1106:25)
+        at Test.start (node:internal/test_runner/test:1003:17)
+        at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17),
+    expected: { name: 'TypeError', message: 'out of range' },
+    operator: 'throws',
+    diff: 'simple'
+  }

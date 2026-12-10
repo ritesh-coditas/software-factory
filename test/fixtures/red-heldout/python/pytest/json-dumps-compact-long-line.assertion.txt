@@ -1,0 +1,22 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+______________________________ test_dump_format _______________________________
+
+    def test_dump_format():
+        data = {"user": {"id": 7, "roles": ["admin", "dev"], "active": True}, "count": 3}
+>       assert json.dumps(data, sort_keys=True) == '{"count":3,"user":{"active":true,"id":7,"roles":["admin","dev"]}}'
+E       assert '{"count": 3,...in", "dev"]}}' == '{"count":3,"...min","dev"]}}'
+E         
+E         - {"count":3,"user":{"active":true,"id":7,"roles":["admin","dev"]}}
+E         + {"count": 3, "user": {"active": true, "id": 7, "roles": ["admin", "dev"]}}
+E         ?          +  +       +          +     +     +  +        +         +
+
+tests\test_a.py:6: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_dump_format - assert '{"count": 3,...in", "dev"]}}' == '{"count":3,"...min","dev"]}}'
+  
+  - {"count":3,"user":{"active":true,"id":7,"roles":["admin","dev"]}}
+  + {"count": 3, "user": {"active": true, "id": 7, "roles": ["admin", "dev"]}}
+  ?          +  +       +          +     +     +  +        +         +
+1 failed in 0.20s

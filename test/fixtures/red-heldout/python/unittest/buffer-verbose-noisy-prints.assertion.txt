@@ -1,0 +1,22 @@
+# exit: 1
+
+Stdout:
+debug: computing totals
+test_noisy (tests.test_a.T.test_noisy) ... FAIL
+test_quiet (tests.test_a.T.test_quiet) ... ok
+
+======================================================================
+FAIL: test_noisy (tests.test_a.T.test_noisy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p64\tests\test_a.py", line 7, in test_noisy
+    self.assertEqual(sum([1, 2, 3]), 7)
+AssertionError: 6 != 7
+
+Stdout:
+debug: computing totals
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.002s
+
+FAILED (failures=1)

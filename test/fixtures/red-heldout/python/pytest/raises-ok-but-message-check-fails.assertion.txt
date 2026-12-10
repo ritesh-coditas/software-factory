@@ -1,0 +1,19 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________ test_parse_error_message ___________________________
+
+    def test_parse_error_message():
+        with pytest.raises(ValueError) as ei:
+            parse("x")
+>       assert "must be a positive integer" in str(ei.value)
+E       AssertionError: assert 'must be a positive integer' in 'bad value: x'
+E        +  where 'bad value: x' = str(ValueError('bad value: x'))
+E        +    where ValueError('bad value: x') = <ExceptionInfo ValueError('bad value: x') tblen=2>.value
+
+tests\test_a.py:13: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_parse_error_message - AssertionError: assert 'must be a positive integer' in 'bad value: x'
+ +  where 'bad value: x' = str(ValueError('bad value: x'))
+ +    where ValueError('bad value: x') = <ExceptionInfo ValueError('bad value: x') tblen=2>.value
+1 failed in 0.20s

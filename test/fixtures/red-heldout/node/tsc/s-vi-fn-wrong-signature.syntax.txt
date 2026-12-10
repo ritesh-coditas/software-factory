@@ -1,0 +1,4 @@
+# exit: 1
+src/a.test.ts(3,9): error TS2322: Type 'Mock<(a: number) => number>' is not assignable to type '(a: string) => number'.
+  Types of parameters 'a' and 'a' are incompatible.
+    Type 'string' is not assignable to type 'number'.

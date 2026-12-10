@@ -1,0 +1,30 @@
+# exit: 1
+FE
+======================================================================
+ERROR: test_typo (tests.test_a.T.test_typo)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p92\tests\test_a.py", line 10, in test_typo
+    self.assertEqual(totl, 5)
+                     ^^^^
+NameError: name 'totl' is not defined
+
+======================================================================
+FAIL: test_good_red (tests.test_a.T.test_good_red)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p92\tests\test_a.py", line 6, in test_good_red
+    self.assertEqual([1, 2][::-1], [1, 2])
+AssertionError: Lists differ: [2, 1] != [1, 2]
+
+First differing element 0:
+2
+1
+
+- [2, 1]
++ [1, 2]
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.002s
+
+FAILED (failures=1, errors=1)

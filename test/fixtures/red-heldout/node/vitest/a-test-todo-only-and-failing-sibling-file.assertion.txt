@@ -1,0 +1,33 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-test-todo-only-and-failing-sibling-file
+
+ ❯ test/b.test.js (1 test | 1 failed) 21ms
+   × double 18ms
+
+ Test Files  1 failed | 1 skipped (2)
+      Tests  1 failed | 1 todo (2)
+   Start at  16:49:33
+   Duration  666ms (transform 46%, import 37%, worker 9%, tests 7%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/b.test.js > double
+AssertionError: expected 8 to be 9 // Object.is equality
+
+- Expected
++ Received
+
+- 9
++ 8
+
+ ❯ test/b.test.js:3:42
+      1| import { test, expect } from "vitest";
+      2| import { double } from "../src/math.js";
+      3| test("double", () => { expect(double(4)).toBe(9); });
+       |                                          ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

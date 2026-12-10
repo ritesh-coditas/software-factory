@@ -1,0 +1,3 @@
+# exit: 1
+src/a.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.
+src/b.ts(1,22): error TS2307: Cannot find module './gone.js' or its corresponding type declarations.

@@ -1,0 +1,26 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-u-before-each-throws-typeerror
+
+ ❯ test/a.test.js (1 test | 1 failed) 12ms
+   × a 8ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:51:54
+   Duration  1.49s (import 48%, transform 33%, worker 11%, tests 8%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > a
+TypeError: Cannot read properties of null (reading 'boom')
+ ❯ test/a.test.js:2:25
+      1| import { test, expect, beforeEach } from "vitest";
+      2| beforeEach(() => { null.boom(); });
+       |                         ^
+      3| test("a", () => { expect(1).toBe(1); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

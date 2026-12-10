@@ -1,0 +1,21 @@
+# exit: 1
+F.                                                                       [100%]
+================================== FAILURES ===================================
+______________________________ TestCart.test_len ______________________________
+
+self = <test_a.TestCart object at 0x000002BBB6BE3150>
+
+    def test_len(self):
+>       assert len(self.cart.items) == 2
+E       AssertionError: assert 1 == 2
+E        +  where 1 = len([Item(name='a', price=1.0, tags=[])])
+E        +    where [Item(name='a', price=1.0, tags=[])] = <app.models.Cart object at 0x000002BBB6C3A2D0>.items
+E        +      where <app.models.Cart object at 0x000002BBB6C3A2D0> = <test_a.TestCart object at 0x000002BBB6BE3150>.cart
+
+tests\test_a.py:10: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::TestCart::test_len - AssertionError: assert 1 == 2
+ +  where 1 = len([Item(name='a', price=1.0, tags=[])])
+ +    where [Item(name='a', price=1.0, tags=[])] = <app.models.Cart object at 0x000002BBB6C3A2D0>.items
+ +      where <app.models.Cart object at 0x000002BBB6C3A2D0> = <test_a.TestCart object at 0x000002BBB6BE3150>.cart
+1 failed, 1 passed in 0.36s

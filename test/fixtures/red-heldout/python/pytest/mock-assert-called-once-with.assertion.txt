@@ -1,0 +1,52 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________ test_notify_uses_retries ___________________________
+
+    def test_notify_uses_retries():
+        client = MagicMock()
+        notify(client, "ann")
+>       client.send.assert_called_once_with("ann", retries=3)
+
+tests\test_a.py:11: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+C:\Program Files\Python311\Lib\unittest\mock.py:951: in assert_called_once_with
+    return self.assert_called_with(*args, **kwargs)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <MagicMock name='mock.send' id='2726436795536'>, args = ('ann',)
+kwargs = {'retries': 3}, expected = call('ann', retries=3)
+actual = call('ann', retries=1)
+_error_message = <function NonCallableMock.assert_called_with.<locals>._error_message at 0x0000027ACC4C09A0>
+cause = None
+
+    def assert_called_with(self, /, *args, **kwargs):
+        """assert that the last call was made with the specified arguments.
+    
+        Raises an AssertionError if the args and keyword args passed in are
+        different to the last call to the mock."""
+        if self.call_args is None:
+            expected = self._format_mock_call_signature(args, kwargs)
+            actual = 'not called.'
+            error_message = ('expected call not found.\nExpected: %s\n  Actual: %s'
+                    % (expected, actual))
+            raise AssertionError(error_message)
+    
+        def _error_message():
+            msg = self._format_mock_failure_message(args, kwargs)
+            return msg
+        expected = self._call_matcher(_Call((args, kwargs), two=True))
+        actual = self._call_matcher(self.call_args)
+        if actual != expected:
+            cause = expected if isinstance(expected, Exception) else None
+>           raise AssertionError(_error_message()) from cause
+E           AssertionError: expected call not found.
+E           Expected: send('ann', retries=3)
+E             Actual: send('ann', retries=1)
+
+C:\Program Files\Python311\Lib\unittest\mock.py:939: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_notify_uses_retries - AssertionError: expected call not found.
+Expected: send('ann', retries=3)
+  Actual: send('ann', retries=1)
+1 failed in 0.48s

@@ -1,0 +1,20 @@
+# exit: 1
+test_known_bug (tests.test_a.T.test_known_bug) ... expected failure
+test_real (tests.test_a.T.test_real) ... FAIL
+test_skipped (tests.test_a.T.test_skipped) ... skipped 'not on this platform'
+
+======================================================================
+FAIL: test_real (tests.test_a.T.test_real)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p62\tests\test_a.py", line 14, in test_real
+    self.assertEqual("abc".upper(), "Abc")
+AssertionError: 'ABC' != 'Abc'
+- ABC
++ Abc
+
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.002s
+
+FAILED (failures=1, skipped=1, expected failures=1)

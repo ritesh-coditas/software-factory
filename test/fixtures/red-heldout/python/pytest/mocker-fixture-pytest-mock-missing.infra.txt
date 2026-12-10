@@ -1,0 +1,14 @@
+# exit: 1
+.E                                                                       [100%]
+=================================== ERRORS ====================================
+________________________ ERROR at setup of test_patch _________________________
+file <TMP>\p36\tests\test_a.py, line 5
+  def test_patch(mocker):
+E       fixture 'mocker' not found
+>       available fixtures: anyio_backend, anyio_backend_name, anyio_backend_options, cache, capfd, capfdbinary, caplog, capsys, capsysbinary, cov, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, no_cover, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+>       use 'pytest --fixtures [testpath]' for help on them.
+
+<TMP>\p36\tests\test_a.py:5
+=========================== short test summary info ===========================
+ERROR tests/test_a.py::test_patch
+1 passed, 1 error in 0.05s

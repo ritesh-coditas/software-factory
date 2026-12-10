@@ -1,0 +1,16 @@
+# exit: 2
+
+=================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_b.py _______________________
+ImportError while importing test module '<TMP>\p21\tests\test_b.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+C:\Program Files\Python311\Lib\importlib\__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+tests\test_b.py:1: in <module>
+    from app.exporters import to_csv
+E   ModuleNotFoundError: No module named 'app.exporters'
+=========================== short test summary info ===========================
+ERROR tests/test_b.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 1.06s

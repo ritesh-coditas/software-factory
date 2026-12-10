@@ -1,0 +1,15 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_currency (tests.test_a.T.test_currency)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p87\tests\test_a.py", line 7, in test_currency
+    item = Item("a", 10.0, currency="USD")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Item.__init__() got an unexpected keyword argument 'currency'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

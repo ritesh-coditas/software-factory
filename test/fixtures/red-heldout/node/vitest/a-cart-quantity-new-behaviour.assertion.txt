@@ -1,0 +1,35 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-cart-quantity-new-behaviour
+
+ ❯ test/cart.test.js (1 test | 1 failed) 15ms
+   ❯ cart total (1)
+     × honours quantity 13ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:48:25
+   Duration  799ms (transform 40%, import 32%, worker 16%, tests 11%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/cart.test.js > cart total > honours quantity
+AssertionError: expected 15 to be 25 // Object.is equality
+
+- Expected
++ Received
+
+- 25
++ 15
+
+ ❯ test/cart.test.js:5:66
+      3| describe("cart total", () => {
+      4|   it("honours quantity", () => {
+      5|     expect(total([{ price: 10, qty: 2 }, { price: 5, qty: 1 }])).toBe(…
+       |                                                                  ^
+      6|   });
+      7| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

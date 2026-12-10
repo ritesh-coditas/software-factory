@@ -1,0 +1,22 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-describe-without-tests
+
+ ❯ test/a.test.js (0 test) 4ms
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  16:50:32
+   Duration  375ms (import 42%, transform 41%, worker 11%, tests 6%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+Error: No test found in suite test/a.test.js
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/a.test.js > empty
+Error: No test found in suite empty
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

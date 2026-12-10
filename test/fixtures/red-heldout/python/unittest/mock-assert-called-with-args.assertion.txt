@@ -1,0 +1,18 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_publish (tests.test_a.T.test_publish)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p57\tests\test_a.py", line 13, in test_publish
+    bus.emit.assert_called_with("orders", {"v": 2})
+  File "C:\Program Files\Python311\Lib\unittest\mock.py", line 939, in assert_called_with
+    raise AssertionError(_error_message()) from cause
+AssertionError: expected call not found.
+Expected: emit('orders', {'v': 2})
+  Actual: emit('orders', {'v': 1})
+
+----------------------------------------------------------------------
+Ran 1 test in 0.004s
+
+FAILED (failures=1)

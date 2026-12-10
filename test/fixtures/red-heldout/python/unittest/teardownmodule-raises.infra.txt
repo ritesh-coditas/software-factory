@@ -1,0 +1,14 @@
+# exit: 1
+.E
+======================================================================
+ERROR: tearDownModule (tests.test_a)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p85\tests\test_a.py", line 5, in tearDownModule
+    raise RuntimeError("shared server did not stop")
+RuntimeError: shared server did not stop
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

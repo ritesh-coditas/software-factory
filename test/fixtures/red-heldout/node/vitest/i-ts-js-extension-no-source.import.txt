@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-i-ts-js-extension-no-source
+
+ ❯ test/a.test.ts (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  16:49:46
+   Duration  407ms (worker 96%, environment 4%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.ts [ test/a.test.ts ]
+Error: Cannot find module '../src/service.js' imported from C:/work/rc/vitest-i-ts-js-extension-no-source/test/a.test.ts
+ ❯ test/a.test.ts:2:1
+      1| import { test, expect } from "vitest";
+      2| import { run } from "../src/service.js";
+       | ^
+      3| test("run", () => { expect(run()).toBe(1); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

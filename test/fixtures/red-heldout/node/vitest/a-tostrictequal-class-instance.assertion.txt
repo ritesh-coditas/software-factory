@@ -1,0 +1,35 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-tostrictequal-class-instance
+
+ ❯ test/counter.test.js (1 test | 1 failed) 23ms
+   × fresh counter 19ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:48:31
+   Duration  532ms (import 44%, transform 36%, tests 12%, worker 8%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/counter.test.js > fresh counter
+AssertionError: expected Counter{ n: +0 } to strictly equal { n: +0 }
+
+- Expected
++ Received
+
+- {
++ Counter {
+    "n": 0,
+  }
+
+ ❯ test/counter.test.js:3:53
+      1| import { test, expect } from "vitest";
+      2| import { Counter } from "../src/counter.js";
+      3| test("fresh counter", () => { expect(new Counter()).toStrictEqual({ n:…
+       |                                                     ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

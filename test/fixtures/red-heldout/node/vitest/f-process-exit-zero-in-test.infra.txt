@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-process-exit-zero-in-test
+
+ ❯ test/a.test.js (1 test | 1 failed) 14ms
+   × bails 11ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  16:50:48
+   Duration  680ms (import 40%, transform 37%, worker 12%, tests 10%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > bails
+Error: process.exit unexpectedly called with "0" (test file: C:/work/rc/vitest-f-process-exit-zero-in-test/test/a.test.js)
+ ❯ test/a.test.js:2:31
+      1| import { test, expect } from "vitest";
+      2| test("bails", () => { process.exit(0); });
+       |                               ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

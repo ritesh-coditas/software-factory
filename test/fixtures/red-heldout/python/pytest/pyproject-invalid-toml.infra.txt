@@ -1,0 +1,3 @@
+# exit: 4
+ERROR: <TMP>\p37\pyproject.toml: Unclosed array (at line 5, column 1)
+

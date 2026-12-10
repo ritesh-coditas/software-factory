@@ -1,0 +1,110 @@
+# exit: 1
+=====================================
+ERROR: tests.test_mod_18 (unittest.loader._FailedTest.tests.test_mod_18)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests.test_mod_18
+Traceback (most recent call last):
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 419, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 362, in _get_module_from_name
+    __import__(name)
+  File "<TMP>\p72\tests\test_mod_18.py", line 2, in <module>
+    from app.generated_18 import handler_18
+ModuleNotFoundError: No module named 'app.generated_18'
+
+
+======================================================================
+ERROR: tests.test_mod_19 (unittest.loader._FailedTest.tests.test_mod_19)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests.test_mod_19
+Traceback (most recent call last):
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 419, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 362, in _get_module_from_name
+    __import__(name)
+  File "<TMP>\p72\tests\test_mod_19.py", line 2, in <module>
+    from app.generated_19 import handler_19
+ModuleNotFoundError: No module named 'app.generated_19'
+
+
+======================================================================
+ERROR: tests.test_mod_20 (unittest.loader._FailedTest.tests.test_mod_20)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests.test_mod_20
+Traceback (most recent call last):
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 419, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 362, in _get_module_from_name
+    __import__(name)
+  File "<TMP>\p72\tests\test_mod_20.py", line 2, in <module>
+    from app.generated_20 import handler_20
+ModuleNotFoundError: No module named 'app.generated_20'
+
+
+======================================================================
+ERROR: tests.test_mod_21 (unittest.loader._FailedTest.tests.test_mod_21)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests.test_mod_21
+Traceback (most recent call last):
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 419, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 362, in _get_module_from_name
+    __import__(name)
+  File "<TMP>\p72\tests\test_mod_21.py", line 2, in <module>
+    from app.generated_21 import handler_21
+ModuleNotFoundError: No module named 'app.generated_21'
+
+
+======================================================================
+ERROR: tests.test_mod_22 (unittest.loader._FailedTest.tests.test_mod_22)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests.test_mod_22
+Traceback (most recent call last):
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 419, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 362, in _get_module_from_name
+    __import__(name)
+  File "<TMP>\p72\tests\test_mod_22.py", line 2, in <module>
+    from app.generated_22 import handler_22
+ModuleNotFoundError: No module named 'app.generated_22'
+
+
+======================================================================
+ERROR: tests.test_mod_23 (unittest.loader._FailedTest.tests.test_mod_23)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests.test_mod_23
+Traceback (most recent call last):
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 419, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 362, in _get_module_from_name
+    __import__(name)
+  File "<TMP>\p72\tests\test_mod_23.py", line 2, in <module>
+    from app.generated_23 import handler_23
+ModuleNotFoundError: No module named 'app.generated_23'
+
+
+======================================================================
+ERROR: tests.test_mod_24 (unittest.loader._FailedTest.tests.test_mod_24)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests.test_mod_24
+Traceback (most recent call last):
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 419, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 362, in _get_module_from_name
+    __import__(name)
+  File "<TMP>\p72\tests\test_mod_24.py", line 2, in <module>
+    from app.generated_24 import handler_24
+ModuleNotFoundError: No module named 'app.generated_24'
+
+
+----------------------------------------------------------------------
+Ran 25 tests in 0.007s
+
+FAILED (errors=25)

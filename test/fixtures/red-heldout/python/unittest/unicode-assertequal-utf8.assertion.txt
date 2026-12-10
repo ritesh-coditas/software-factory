@@ -1,0 +1,19 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_text (tests.test_a.T.test_text)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p58\tests\test_a.py", line 6, in test_text
+    self.assertEqual("naïve café ☕".upper(), "NAÏVE CAFE ☕")
+AssertionError: 'NAÏVE CAFÉ ☕' != 'NAÏVE CAFE ☕'
+- NAÏVE CAFÉ ☕
+?          ^
++ NAÏVE CAFE ☕
+?          ^
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

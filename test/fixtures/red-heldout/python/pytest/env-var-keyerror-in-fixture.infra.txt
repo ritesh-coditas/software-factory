@@ -1,0 +1,12 @@
+# exit: 1
+E                                                                        [100%]
+=================================== ERRORS ====================================
+_______________________ ERROR at setup of test_connect ________________________
+tests\test_a.py:7: in db_url
+    return os.environ["DATABASE_URL"]
+<frozen os>:679: in __getitem__
+    ???
+E   KeyError: 'DATABASE_URL'
+=========================== short test summary info ===========================
+ERROR tests/test_a.py::test_connect - KeyError: 'DATABASE_URL'
+1 error in 0.27s

@@ -1,0 +1,2 @@
+# exit: 1
+src/a.test.ts(2,22): error TS2307: Cannot find module '@/lib/util' or its corresponding type declarations.

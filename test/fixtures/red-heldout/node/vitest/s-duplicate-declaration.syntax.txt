@@ -1,0 +1,18 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-s-duplicate-declaration
+
+ ❯ test/a.test.js (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  16:50:09
+   Duration  491ms (worker 93%, environment 7%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+SyntaxError: Identifier 'total' has already been declared
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

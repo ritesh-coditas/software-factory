@@ -1,0 +1,19 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________________ test_old ___________________________________
+
+    def test_old():
+>       assert old_api() == 1
+
+tests\test_a.py:10: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    def old_api():
+>       warnings.warn("old_api is deprecated", DeprecationWarning)
+E       DeprecationWarning: old_api is deprecated
+
+tests\test_a.py:5: DeprecationWarning
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_old - DeprecationWarning: old_api is deprecated
+1 failed in 0.19s
