@@ -1,0 +1,22 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+    def test_x():
+        with pytest.raises(ValueError):
+>           add(1, "a")
+
+tests\test_a.py:7: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+a = 1, b = 'a'
+
+    def add(a, b):
+>       return a + b
+E       TypeError: unsupported operand type(s) for +: 'int' and 'str'
+
+calc.py:2: TypeError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - TypeError: unsupported operand type(s) for +: 'int' and 'str'
+1 failed in 0.21s

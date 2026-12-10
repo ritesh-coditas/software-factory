@@ -1,0 +1,23 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+capsys = <_pytest.capture.CaptureFixture object at 0x000001B89B86ED90>
+
+    def test_x(capsys):
+        print("hello")
+        out = capsys.readouterr().out
+>       assert out == "bye\n"
+E       AssertionError: assert 'hello\n' == 'bye\n'
+E         
+E         - bye
+E         + hello
+
+tests\test_a.py:4: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - AssertionError: assert 'hello\n' == 'bye\n'
+  
+  - bye
+  + hello
+1 failed in 0.14s

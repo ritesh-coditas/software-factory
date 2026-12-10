@@ -1,0 +1,50 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-h-assert-match-object
+
+ ❯ test/a.test.js (2 tests | 2 failed) 33ms
+   × o 26ms
+   × p 3ms
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  14:15:56
+   Duration  692ms (import 42%, tests 30%, transform 15%, worker 14%, environment 1%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > o
+AssertionError: expected { a: 1, b: { c: 2 } } to match object { b: { c: 3 } }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "b": {
+-     "c": 3,
++     "c": 2,
+    },
+  }
+
+ ❯ test/a.test.js:2:49
+      1| import { test, expect } from "vitest";
+      2| test("o", () => { expect({ a: 1, b: { c: 2 } }).toMatchObject({ b: { c…
+       |                                                 ^
+      3| test("p", () => { expect({ a: 1 }).toHaveProperty("zzz"); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/a.test.js > p
+AssertionError: expected { a: 1 } to have property "zzz"
+ ❯ test/a.test.js:3:36
+      1| import { test, expect } from "vitest";
+      2| test("o", () => { expect({ a: 1, b: { c: 2 } }).toMatchObject({ b: { c…
+      3| test("p", () => { expect({ a: 1 }).toHaveProperty("zzz"); });
+       |                                    ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

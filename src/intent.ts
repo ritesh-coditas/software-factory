@@ -239,6 +239,13 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
   const cmds = Object.entries(cfg.commands);
   if (cmds.length === 0) ctx.out("  (none detected)");
   for (const [name, c] of cmds) ctx.out(typeof c === "string" ? `  ${name}: ${c}` : `  ${name}: ${c.cmd}  [baseline: ${c.baseline}]`);
+  for (const p of cfg.packages ?? []) {
+    const names = Object.entries(p.commands).filter(([, c]) => typeof c === "object").map(([n]) => n);
+    ctx.out(`package ${p.root}: ${p.stack}  [${names.join(", ") || "no commands"}]`);
+  }
+  if (cfg.toolchain) ctx.out(`toolchain: ${cfg.toolchain.tools.map((x) => `${x.name} ${x.found ? (x.version ?? "ok") : "MISSING"}`).join(", ")}`);
+  if (cfg.env) ctx.out(`dependency environment: ${cfg.env.kind}${cfg.env.dir ? ` at ${cfg.env.dir}` : ""}${cfg.env.links.length ? `; links: ${cfg.env.links.map((l) => l.name).join(", ")}` : ""}`);
+  for (const c of [cfg.commands.test, ...(cfg.packages ?? []).map((p) => p.commands.test)]) if (c?.flaky && c.flaky.length > 0) ctx.out(`flaky tests quarantined: ${c.flaky.join(", ")}`);
   if (cfg.warnings.length) {
     ctx.out("warnings:");
     for (const w of cfg.warnings) ctx.out(`  - ${oneLine(w)}`);

@@ -1,0 +1,52 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_dicts __________________________________
+
+    def test_dicts():
+        got = {"a": 1, "b": 2, "c": [1, 2]}
+>       assert got == {"a": 1, "b": 3, "c": [1, 2, 3]}
+E       AssertionError: assert {'a': 1, 'b': 2, 'c': [1, 2]} == {'a': 1, 'b':...c': [1, 2, 3]}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'c': [1, 2]} != {'c': [1, 2, 3]}
+E         {'b': 2} != {'b': 3}
+E         
+E         Full diff:
+E           {
+E               'a': 1,
+E         -     'b': 3,
+E         ?          ^
+E         +     'b': 2,
+E         ?          ^
+E               'c': [
+E                   1,
+E                   2,
+E         -         3,
+E               ],
+E           }
+
+tests\test_a.py:3: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_dicts - AssertionError: assert {'a': 1, 'b': 2, 'c': [1, 2]} == {'a': 1, 'b':...c': [1, 2, 3]}
+  
+  Omitting 1 identical items, use -vv to show
+  Differing items:
+  {'c': [1, 2]} != {'c': [1, 2, 3]}
+  {'b': 2} != {'b': 3}
+  
+  Full diff:
+    {
+        'a': 1,
+  -     'b': 3,
+  ?          ^
+  +     'b': 2,
+  ?          ^
+        'c': [
+            1,
+            2,
+  -         3,
+        ],
+    }
+1 failed in 0.45s

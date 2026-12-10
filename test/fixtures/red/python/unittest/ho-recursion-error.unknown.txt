@@ -1,0 +1,25 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p217\tests\test_a.py", line 11, in test_x
+    self.assertEqual(f(0), 1)
+                     ^^^^
+  File "<TMP>\p217\tests\test_a.py", line 6, in f
+    return f(n + 1)
+           ^^^^^^^^
+  File "<TMP>\p217\tests\test_a.py", line 6, in f
+    return f(n + 1)
+           ^^^^^^^^
+  File "<TMP>\p217\tests\test_a.py", line 6, in f
+    return f(n + 1)
+           ^^^^^^^^
+  [Previous line repeated 975 more times]
+RecursionError: maximum recursion depth exceeded
+
+----------------------------------------------------------------------
+Ran 1 test in 0.062s
+
+FAILED (errors=1)

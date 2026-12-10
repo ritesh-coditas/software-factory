@@ -1,0 +1,4 @@
+# exit: 4
+ERROR: usage: __main__.py [options] [file_or_dir] [file_or_dir] [...]
+__main__.py: error: argument --import-mode: invalid choice: 'bogus' (choose from 'prepend', 'append', 'importlib')
+

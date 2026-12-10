@@ -1,0 +1,35 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-syntax-js-test-file
+
+ ❯ test/a.test.js (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  14:06:55
+   Duration  578ms (worker 97%, environment 3%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+RolldownError: Parse failure: Parse failed with 1 error:
+Unexpected token
+1: import { test, expect } from "/@fs/C:/repo/node_modules/vitest/dist/index....
+2: test("a", () => { expect(1 + ).toBe(1); });
+                                ^
+At file: /test/a.test.js:2:29
+  File: /test/a.test.js:2:29
+  1  |  import { test, expect } from "/@fs/C:/repo/node_modules/vitest/dist/index....
+  2  |  test("a", () => { expect(1 + ).toBe(1); });
+     |                               ^
+  3  |  
+ ❯ error ../../../../../Documents/ai/factory-phase2/node_modules/rolldown/dist/shared/logs-BmjKpAoD.mjs:192:24
+ ❯ normalizeParseError ../../../../../Documents/ai/factory-phase2/node_modules/rolldown/dist/parse-ast-index.mjs:25:9
+ ❯ wrap ../../../../../Documents/ai/factory-phase2/node_modules/rolldown/dist/parse-ast-index.mjs:5:39
+ ❯ parseAstAsync ../../../../../Documents/ai/factory-phase2/node_modules/rolldown/dist/parse-ast-index.mjs:54:9
+ ❯ ssrTransformScript ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:16520:9
+ ❯ loadAndTransform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:19178:64
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

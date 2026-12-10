@@ -1,0 +1,26 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-infra-hook-timeout
+
+ ❯ test/a.test.js (1 test | 1 skipped) 222ms
+
+ Test Files  1 failed (1)
+      Tests  1 skipped (1)
+   Start at  14:06:40
+   Duration  641ms (tests 73%, transform 12%, import 12%, worker 3%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+HookTimeoutError: Hook timed out in 200ms.
+If this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".
+ ❯ test/a.test.js:2:1
+      1| import { test, expect, beforeAll } from "vitest";
+      2| beforeAll(async () => { await new Promise((r) => setTimeout(r, 3000));…
+       | ^
+      3| test("a", () => { expect(1).toBe(1); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

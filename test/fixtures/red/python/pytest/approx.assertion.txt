@@ -1,0 +1,21 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_float __________________________________
+
+    def test_float():
+>       assert 0.1 + 0.2 == pytest.approx(0.4)
+E       assert 0.30000000000000004 == 0.4 � 4.0e-07
+E         
+E         comparison failed
+E         Obtained: 0.30000000000000004
+E         Expected: 0.4 � 4.0e-07
+
+tests\test_a.py:5: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_float - assert 0.30000000000000004 == 0.4 � 4.0e-07
+  
+  comparison failed
+  Obtained: 0.30000000000000004
+  Expected: 0.4 � 4.0e-07
+1 failed in 0.48s

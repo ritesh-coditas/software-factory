@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+    def test_x():
+>       assert find().name == "a"
+E       AttributeError: 'NoneType' object has no attribute 'name'
+
+tests\test_a.py:6: AttributeError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - AttributeError: 'NoneType' object has no attribute 'name'
+1 failed in 0.30s

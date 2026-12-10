@@ -1,0 +1,22 @@
+# exit: 1
+FF
+======================================================================
+FAIL: test_x (tests.test_a.T.test_x) (a=2, b=2)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p102\tests\test_a.py", line 9, in test_x
+    self.assertEqual(add(a, b), e)
+AssertionError: 4 != 5
+
+======================================================================
+FAIL: test_x (tests.test_a.T.test_x) (a=3, b=3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p102\tests\test_a.py", line 9, in test_x
+    self.assertEqual(add(a, b), e)
+AssertionError: 6 != 7
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (failures=2)

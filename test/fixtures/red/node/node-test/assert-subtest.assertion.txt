@@ -1,0 +1,37 @@
+# exit: 1
+▶ parent
+  ✔ child ok (1.1907ms)
+  ✖ child bad (1.7546ms)
+✖ parent (6.2373ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 1
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 197.2431
+
+✖ failing tests:
+
+test at test\a.test.js:6:11
+✖ child bad (1.7546ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  2 !== 3
+  
+      at TestContext.<anonymous> (file:///C:/work/rc/node-test-assert-subtest/test/a.test.js:6:44)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at TestContext.test (node:internal/test_runner/test:378:20)
+      at TestContext.<anonymous> (file:///C:/work/rc/node-test-assert-subtest/test/a.test.js:6:11)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 3,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

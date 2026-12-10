@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(2,1): error TS2588: Cannot assign to 'c' because it is a constant.

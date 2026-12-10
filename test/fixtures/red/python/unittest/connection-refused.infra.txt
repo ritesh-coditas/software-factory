@@ -1,0 +1,18 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p146\tests\test_a.py", line 7, in test_x
+    socket.create_connection(("127.0.0.1", 1), timeout=2)
+  File "C:\Program Files\Python311\Lib\socket.py", line 851, in create_connection
+    raise exceptions[0]
+  File "C:\Program Files\Python311\Lib\socket.py", line 836, in create_connection
+    sock.connect(sa)
+TimeoutError: timed out
+
+----------------------------------------------------------------------
+Ran 1 test in 2.011s
+
+FAILED (errors=1)

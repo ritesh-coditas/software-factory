@@ -1,0 +1,33 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-assert-throws
+
+ ❯ test/a.test.js (1 test | 1 failed) 18ms
+   × throws 15ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  14:04:32
+   Duration  571ms (transform 42%, import 37%, tests 12%, worker 8%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > throws
+AssertionError: expected [Function] to throw an error
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ test/a.test.js:3:48
+      1| import { test, expect } from "vitest";
+      2| import { add } from "../src/math.js";
+      3| test("throws", () => { expect(() => add(1, 2)).toThrow("bad input"); }…
+       |                                                ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

@@ -1,0 +1,9 @@
+# exit: 2
+
+=================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_a.py _______________________
+'slow' not found in `markers` configuration option
+=========================== short test summary info ===========================
+ERROR tests/test_a.py - Failed: 'slow' not found in `markers` configuration option
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.48s

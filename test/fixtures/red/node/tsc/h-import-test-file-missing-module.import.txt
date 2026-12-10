@@ -1,0 +1,2 @@
+# exit: 1
+src/a.test.ts(1,23): error TS2307: Cannot find module './ghost.js' or its corresponding type declarations.

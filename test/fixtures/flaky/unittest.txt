@@ -1,0 +1,21 @@
+FE.
+======================================================================
+ERROR: test_err (test_u.TestU.test_err)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tmp>\py\test_u.py", line 9, in test_err
+    raise ValueError("boom")
+ValueError: boom
+
+======================================================================
+FAIL: test_bad (test_u.TestU.test_bad)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tmp>\py\test_u.py", line 7, in test_bad
+    self.assertEqual(2, 3)
+AssertionError: 2 != 3
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.002s
+
+FAILED (failures=1, errors=1)

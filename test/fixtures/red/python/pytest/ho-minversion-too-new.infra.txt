@@ -1,0 +1,3 @@
+# exit: 4
+ERROR: <TMP>\p182\pytest.ini: 'minversion' requires pytest-99.0, actual pytest-8.3.4'
+

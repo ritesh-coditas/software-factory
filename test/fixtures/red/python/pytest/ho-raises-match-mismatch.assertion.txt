@@ -1,0 +1,26 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+    def test_x():
+        with pytest.raises(ValueError, match="alpha"):
+>           raise ValueError("beta")
+E           ValueError: beta
+
+tests\test_a.py:6: ValueError
+
+During handling of the above exception, another exception occurred:
+
+    def test_x():
+>       with pytest.raises(ValueError, match="alpha"):
+E       AssertionError: Regex pattern did not match.
+E        Regex: 'alpha'
+E        Input: 'beta'
+
+tests\test_a.py:5: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - AssertionError: Regex pattern did not match.
+ Regex: 'alpha'
+ Input: 'beta'
+1 failed in 0.16s

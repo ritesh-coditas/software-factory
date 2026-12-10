@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_manual _________________________________
+
+    def test_manual():
+>       raise AssertionError("manual failure")
+E       AssertionError: manual failure
+
+tests\test_a.py:2: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_manual - AssertionError: manual failure
+1 failed in 0.51s

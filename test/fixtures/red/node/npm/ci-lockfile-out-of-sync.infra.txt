@@ -1,0 +1,4 @@
+# exit: 1
+npm error code ENOTCACHED
+npm error request to https://registry.npmjs.org/left-pad-nonexistent-xyz failed: cache mode is 'only-if-cached' but no cached response is available.
+npm error A complete log of this run can be found in: C:\work\rc\npm-cache\_logs\2026-12-10T08_39_31_648Z-debug-0.log

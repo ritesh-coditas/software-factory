@@ -1,0 +1,20 @@
+# exit: 1
+
+Stdout:
+debug output from the test
+F
+======================================================================
+FAIL: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p109\tests\test_a.py", line 8, in test_x
+    self.assertEqual(add(2, 2), 5)
+AssertionError: 4 != 5
+
+Stdout:
+debug output from the test
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

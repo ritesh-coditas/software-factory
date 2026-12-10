@@ -1,0 +1,101 @@
+# exit: 1
+FFFFFFFFFFFF                                                             [100%]
+================================== FAILURES ===================================
+_________________________________ test_case_0 _________________________________
+
+    def test_case_0():
+>       assert 0 + 1 == 2
+E       assert (0 + 1) == 2
+
+tests\test_a.py:2: AssertionError
+_________________________________ test_case_1 _________________________________
+
+    def test_case_1():
+>       assert 1 + 1 == 3
+E       assert (1 + 1) == 3
+
+tests\test_a.py:6: AssertionError
+_________________________________ test_case_2 _________________________________
+
+    def test_case_2():
+>       assert 2 + 1 == 4
+E       assert (2 + 1) == 4
+
+tests\test_a.py:10: AssertionError
+_________________________________ test_case_3 _________________________________
+
+    def test_case_3():
+>       assert 3 + 1 == 5
+E       assert (3 + 1) == 5
+
+tests\test_a.py:14: AssertionError
+_________________________________ test_case_4 _________________________________
+
+    def test_case_4():
+>       assert 4 + 1 == 6
+E       assert (4 + 1) == 6
+
+tests\test_a.py:18: AssertionError
+_________________________________ test_case_5 _________________________________
+
+    def test_case_5():
+>       assert 5 + 1 == 7
+E       assert (5 + 1) == 7
+
+tests\test_a.py:22: AssertionError
+_________________________________ test_case_6 _________________________________
+
+    def test_case_6():
+>       assert 6 + 1 == 8
+E       assert (6 + 1) == 8
+
+tests\test_a.py:26: AssertionError
+_________________________________ test_case_7 _________________________________
+
+    def test_case_7():
+>       assert 7 + 1 == 9
+E       assert (7 + 1) == 9
+
+tests\test_a.py:30: AssertionError
+_________________________________ test_case_8 _________________________________
+
+    def test_case_8():
+>       assert 8 + 1 == 10
+E       assert (8 + 1) == 10
+
+tests\test_a.py:34: AssertionError
+_________________________________ test_case_9 _________________________________
+
+    def test_case_9():
+>       assert 9 + 1 == 11
+E       assert (9 + 1) == 11
+
+tests\test_a.py:38: AssertionError
+________________________________ test_case_10 _________________________________
+
+    def test_case_10():
+>       assert 10 + 1 == 12
+E       assert (10 + 1) == 12
+
+tests\test_a.py:42: AssertionError
+________________________________ test_case_11 _________________________________
+
+    def test_case_11():
+>       assert 11 + 1 == 13
+E       assert (11 + 1) == 13
+
+tests\test_a.py:46: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_case_0 - assert (0 + 1) == 2
+FAILED tests/test_a.py::test_case_1 - assert (1 + 1) == 3
+FAILED tests/test_a.py::test_case_2 - assert (2 + 1) == 4
+FAILED tests/test_a.py::test_case_3 - assert (3 + 1) == 5
+FAILED tests/test_a.py::test_case_4 - assert (4 + 1) == 6
+FAILED tests/test_a.py::test_case_5 - assert (5 + 1) == 7
+FAILED tests/test_a.py::test_case_6 - assert (6 + 1) == 8
+FAILED tests/test_a.py::test_case_7 - assert (7 + 1) == 9
+FAILED tests/test_a.py::test_case_8 - assert (8 + 1) == 10
+FAILED tests/test_a.py::test_case_9 - assert (9 + 1) == 11
+FAILED tests/test_a.py::test_case_10 - assert (10 + 1) == 12
+FAILED tests/test_a.py::test_case_11 - assert (11 + 1) == 13
+12 failed in 0.21s

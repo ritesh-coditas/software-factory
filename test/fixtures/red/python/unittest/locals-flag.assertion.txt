@@ -1,0 +1,16 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p108\tests\test_a.py", line 8, in test_x
+    self.assertEqual(total, 5)
+    self = <tests.test_a.T testMethod=test_x>
+    total = 4
+AssertionError: 4 != 5
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (failures=1)

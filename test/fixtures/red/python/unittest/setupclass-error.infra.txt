@@ -1,0 +1,14 @@
+# exit: 1
+E
+======================================================================
+ERROR: setUpClass (tests.test_a.T)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p137\tests\test_a.py", line 7, in setUpClass
+    raise OSError("cannot create fixture directory")
+OSError: cannot create fixture directory
+
+----------------------------------------------------------------------
+Ran 0 tests in 0.001s
+
+FAILED (errors=1)

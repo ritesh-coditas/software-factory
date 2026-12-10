@@ -1,0 +1,55 @@
+
+ RUN  v5.1.2 <tmp>/vt
+
+ ❯ math.test.js (3 tests | 2 failed) 59ms
+   ❯ math (3)
+     × subtracts wrongly 32ms
+     ❯ nested (1)
+       × multiplies wrongly 16ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  math.test.js > math > subtracts wrongly
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ math.test.js:3:49
+      1| describe("math", () => {
+      2|   it("adds", () => { expect(1 + 1).toBe(2); });
+      3|   it("subtracts wrongly", () => { expect(5 - 3).toBe(3); });
+       |                                                 ^
+      4|   describe("nested", () => {
+      5|     it("multiplies wrongly", () => { expect(2 * 2).toBe(5); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  math.test.js > math > nested > multiplies wrongly
+AssertionError: expected 4 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ math.test.js:5:52
+      3|   it("subtracts wrongly", () => { expect(5 - 3).toBe(3); });
+      4|   describe("nested", () => {
+      5|     it("multiplies wrongly", () => { expect(2 * 2).toBe(5); });
+       |                                                    ^
+      6|   });
+      7| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  2 failed | 2 passed (4)
+   Start at  13:59:56
+   Duration  822ms (transform 35%, import 24%, worker 22%, tests 18%)
+

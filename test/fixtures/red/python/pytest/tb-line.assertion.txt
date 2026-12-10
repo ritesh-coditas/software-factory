@@ -1,0 +1,8 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+<TMP>\p19\tests\test_a.py:5: assert 4 == 5
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_add - assert 4 == 5
+ +  where 4 = add(2, 2)
+1 failed in 0.07s

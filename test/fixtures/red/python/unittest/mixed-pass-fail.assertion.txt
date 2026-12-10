@@ -1,0 +1,22 @@
+# exit: 1
+FF..
+======================================================================
+FAIL: test_bad (tests.test_a.T.test_bad)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p103\tests\test_a.py", line 10, in test_bad
+    self.assertEqual(clamp(9, 0, 3), 9)
+AssertionError: 3 != 9
+
+======================================================================
+FAIL: test_bad2 (tests.test_a.T.test_bad2)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p103\tests\test_a.py", line 16, in test_bad2
+    self.assertFalse(True)
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.003s
+
+FAILED (failures=2)

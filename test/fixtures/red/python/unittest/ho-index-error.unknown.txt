@@ -1,0 +1,15 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p216\tests\test_a.py", line 7, in test_x
+    self.assertEqual([][0], 1)
+                     ~~^^^
+IndexError: list index out of range
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

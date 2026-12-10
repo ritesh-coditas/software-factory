@@ -1,0 +1,22 @@
+# exit: 1
+Warning: Detected unsettled top-level await at file:///C:/work/rc/node-test-infra-pending-promise-at-top-level/test/a.test.js:3
+await new Promise(() => {});
+^
+
+
+
+✖ test\a.test.js (130.7375ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 156.385
+
+✖ failing tests:
+
+test at test\a.test.js:1:1
+✖ test\a.test.js (130.7375ms)
+  'test failed'

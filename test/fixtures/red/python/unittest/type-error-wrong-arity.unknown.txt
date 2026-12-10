@@ -1,0 +1,15 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p153\tests\test_a.py", line 7, in test_x
+    self.assertEqual(add(1, 2, 3), 6)
+                     ^^^^^^^^^^^^
+TypeError: add() takes 2 positional arguments but 3 were given
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

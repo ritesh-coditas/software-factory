@@ -1,0 +1,20 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p98\tests\test_a.py", line 7, in test_x
+    self.assertMultiLineEqual("line one\nline two\nline three", "line one\nline 2\nline three")
+AssertionError: 'line one\nline two\nline three' != 'line one\nline 2\nline three'
+  line one
+- line two
+?      ^^^
++ line 2
+?      ^
+  line three
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

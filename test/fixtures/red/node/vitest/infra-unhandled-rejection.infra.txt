@@ -1,0 +1,34 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-infra-unhandled-rejection
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+     Errors  1 error
+   Start at  14:06:46
+   Duration  477ms (import 42%, transform 40%, worker 11%, tests 6%, environment 1%)
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+Error: rejected and nobody awaited
+ ❯ test/a.test.js:2:35
+      1| import { test, expect } from "vitest";
+      2| test("ok", () => { Promise.reject(new Error("rejected and nobody await…
+       |                                   ^
+      3|
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20
+ ❯ runWithCancel ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3397:10
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3381:20
+ ❯ runWithTimeout ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3339:10
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3989:64
+
+This error originated in "test/a.test.js" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+

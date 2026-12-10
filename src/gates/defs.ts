@@ -14,6 +14,8 @@ export const GateDefSchema = z
     name: z.string().min(1),
     kind: GateKindSchema.default("command"),
     cmd: z.string().min(1).optional(),
+    /** Directory (relative to the gate cwd, forward slashes, must stay inside it) to run `cmd` in: a monorepo package root. */
+    cwd: z.string().min(1).optional(),
     phase: GatePhaseSchema,
     timeoutMs: z.number().int().positive().default(300_000),
     /** A failing required gate disqualifies a candidate (unless it was already broken on the base). */
@@ -37,7 +39,8 @@ export function defineGate(input: GateDefInput): GateDef {
 export type BaselineStatus = "pass" | "fail" | "timeout" | "not_run";
 
 /** Injectable shell runner. Sync (like `runShell`) or async. May throw; callers must tolerate it. */
-export type ShellRunner = (cmd: string, cwd: string, timeoutMs: number) => ShellResult | Promise<ShellResult>;
+/** `env` = per-repo environment (venv, cache dirs); runners that do not support it ignore it. */
+export type ShellRunner = (cmd: string, cwd: string, timeoutMs: number, env?: Record<string, string>) => ShellResult | Promise<ShellResult>;
 
 /**
  * True when this result must count against the candidate: a REQUIRED gate that failed/errored and was NOT

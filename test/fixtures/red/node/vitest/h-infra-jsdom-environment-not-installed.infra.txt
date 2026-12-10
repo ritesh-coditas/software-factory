@@ -1,0 +1,40 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-h-infra-jsdom-environment-not-installed
+
+
+ Test Files  no tests
+      Tests  no tests
+     Errors  1 error
+   Start at  14:16:34
+   Duration  770ms
+
+ MISSING DEPENDENCY  Cannot find dependency 'jsdom'
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯⎯⎯ Unhandled Error ⎯⎯⎯⎯⎯⎯⎯
+Error: [vitest-pool]: Failed to start forks worker for test files C:/work/rc/vitest-h-infra-jsdom-environment-not-installed/test/a.test.js.
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:6039:94
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:105:5
+ ❯ Pool.schedule ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:6039:5
+
+Caused by: Error: Cannot find package 'jsdom' imported from C:\repo\node_modules\vitest\dist\chunks\index.C7Nn66Gy.js
+ ❯ Object.getPackageJSONURL node:internal/modules/package_json_reader:316:9
+ ❯ packageResolve node:internal/modules/esm/resolve:768:81
+ ❯ moduleResolve node:internal/modules/esm/resolve:858:18
+ ❯ defaultResolve node:internal/modules/esm/resolve:990:11
+ ❯ #cachedDefaultResolve node:internal/modules/esm/loader:757:20
+ ❯ ModuleLoader.resolve node:internal/modules/esm/loader:734:38
+ ❯ ModuleLoader.getModuleJobForImport node:internal/modules/esm/loader:317:38
+ ❯ onImport.tracePromise.__proto__ node:internal/modules/esm/loader:685:36
+ ❯ TracingChannel.tracePromise node:diagnostics_channel:350:14
+ ❯ ModuleLoader.import node:internal/modules/esm/loader:684:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+Serialized Error: { code: 'ERR_MODULE_NOT_FOUND' }
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+

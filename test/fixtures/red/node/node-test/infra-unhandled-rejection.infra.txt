@@ -1,0 +1,18 @@
+# exit: 1
+✔ ok (2.1254ms)
+ℹ Error: Test "ok" at test\a.test.js:3:1 generated asynchronous activity after the test ended. This activity created the error "Error: rejected and nobody awaited" and would have caused the test to fail, but instead triggered an unhandledRejection event.
+✖ test\a.test.js (170.8491ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 200.7086
+
+✖ failing tests:
+
+test at test\a.test.js:1:1
+✖ test\a.test.js (170.8491ms)
+  'test failed'

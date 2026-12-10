@@ -1,0 +1,23 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+tmp_path = WindowsPath('C:/Users/<user>/AppData/Local/Temp/pytest-of-<user>/pytest-200/test_x0')
+
+    def test_x(tmp_path):
+        p = tmp_path / "f.txt"
+        p.write_text("abc")
+>       assert p.read_text() == "abd"
+E       AssertionError: assert 'abc' == 'abd'
+E         
+E         - abd
+E         + abc
+
+tests\test_a.py:4: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - AssertionError: assert 'abc' == 'abd'
+  
+  - abd
+  + abc
+1 failed in 0.22s

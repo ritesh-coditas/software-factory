@@ -1,0 +1,7 @@
+# exit: 1
+
+> p@1.0.0 pretest
+> nonexistent-pre-step-xyz
+
+'nonexistent-pre-step-xyz' is not recognized as an internal or external command,
+operable program or batch file.

@@ -1,0 +1,15 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_clamp __________________________________
+
+    def test_clamp():
+>       assert clamp(9, 0, 3) == 9
+E       assert 3 == 9
+E        +  where 3 = clamp(9, 0, 3)
+
+tests\test_b.py:5: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_b.py::test_clamp - assert 3 == 9
+ +  where 3 = clamp(9, 0, 3)
+1 failed in 0.11s

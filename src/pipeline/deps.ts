@@ -68,7 +68,7 @@ function realWorker(models: ReturnType<typeof loadModelsConfig>, defaultAgentDir
     const model = resolveModel(rt, ref);
     if (!model) return failedWorker(task.id, ref, "model_not_found", `model ${ref.provider}/${ref.id} is not defined in the models config (check provider and id)`);
     const { runWorker } = await import("../worker/run.ts");
-    return runWorker({ task, model, modelRuntime: rt.runtime, agentDir, ...(opts.transcriptPath ? { transcriptPath: opts.transcriptPath } : {}), ...(opts.thinkingLevel ? { thinkingLevel: opts.thinkingLevel } : {}) });
+    return runWorker({ task, model, modelRuntime: rt.runtime, agentDir, ...(opts.transcriptPath ? { transcriptPath: opts.transcriptPath } : {}), ...(opts.thinkingLevel ? { thinkingLevel: opts.thinkingLevel } : {}), ...(opts.extraEnv ? { extraEnv: opts.extraEnv } : {}) });
   };
 }
 

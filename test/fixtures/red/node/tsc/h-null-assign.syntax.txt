@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(1,14): error TS2322: Type 'null' is not assignable to type 'string'.

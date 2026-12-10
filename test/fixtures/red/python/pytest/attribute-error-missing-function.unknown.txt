@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________________ test_mul ___________________________________
+
+    def test_mul():
+>       assert calc.mul(2, 3) == 6
+E       AttributeError: module 'calc' has no attribute 'mul'
+
+tests\test_a.py:5: AttributeError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_mul - AttributeError: module 'calc' has no attribute 'mul'
+1 failed in 0.31s

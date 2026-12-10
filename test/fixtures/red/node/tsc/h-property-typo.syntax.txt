@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(1,24): error TS2551: Property 'lenght' does not exist on type '"abc"'. Did you mean 'length'?

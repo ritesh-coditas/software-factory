@@ -1,0 +1,27 @@
+# exit: 1
+file:///C:/work/rc/node-test-import-source-throws-at-import/src/bad.js:1
+throw new Error("module under test explodes on load");
+      ^
+
+Error: module under test explodes on load
+    at file:///C:/work/rc/node-test-import-source-throws-at-import/src/bad.js:1:7
+    at ModuleJob.run (node:internal/modules/esm/module_job:377:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:691:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.11.0
+✖ test\a.test.js (180.2508ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 219.6249
+
+✖ failing tests:
+
+test at test\a.test.js:1:1
+✖ test\a.test.js (180.2508ms)
+  'test failed'

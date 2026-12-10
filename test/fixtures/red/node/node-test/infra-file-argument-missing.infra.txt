@@ -1,0 +1,2 @@
+# exit: 1
+Could not find 'test/nope.test.js'

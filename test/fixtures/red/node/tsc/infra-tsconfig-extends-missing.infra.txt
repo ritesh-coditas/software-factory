@@ -1,0 +1,2 @@
+# exit: 1
+error TS5083: Cannot read file 'C:/work/rc/tsc-infra-tsconfig-extends-missing/missing-base.json'.

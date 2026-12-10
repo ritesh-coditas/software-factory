@@ -1,0 +1,2 @@
+# exit: 1
+JUNIT report written to C:/work/rc/vitest-assert-equal-junit-reporter/.vitest/junit/output.xml

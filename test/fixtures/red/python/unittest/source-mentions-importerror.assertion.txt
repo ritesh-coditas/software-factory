@@ -1,0 +1,14 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_guard (tests.test_a.T.test_guard)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p114\tests\test_a.py", line 12, in test_guard
+    self.assertIsNone(json)
+AssertionError: <module 'json' from 'C:\\Program Files\\Python311\\Lib\\json\\__init__.py'> is not None
+
+----------------------------------------------------------------------
+Ran 1 test in 0.010s
+
+FAILED (failures=1)

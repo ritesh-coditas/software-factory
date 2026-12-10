@@ -1,0 +1,21 @@
+# exit: 1
+E
+======================================================================
+ERROR: tests.test_a (unittest.loader._FailedTest.tests.test_a)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests.test_a
+Traceback (most recent call last):
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 419, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 362, in _get_module_from_name
+    __import__(name)
+  File "<TMP>\p120\tests\test_a.py", line 2, in <module>
+    from pkg.shapes import area
+ModuleNotFoundError: No module named 'pkg.shapes'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

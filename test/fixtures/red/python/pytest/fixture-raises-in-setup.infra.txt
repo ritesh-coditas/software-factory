@@ -1,0 +1,14 @@
+# exit: 1
+E                                                                        [100%]
+=================================== ERRORS ====================================
+__________________________ ERROR at setup of test_a ___________________________
+
+    @pytest.fixture
+    def db():
+>       raise RuntimeError("database is not reachable")
+E       RuntimeError: database is not reachable
+
+conftest.py:6: RuntimeError
+=========================== short test summary info ===========================
+ERROR tests/test_a.py::test_a - RuntimeError: database is not reachable
+1 error in 0.18s

@@ -186,6 +186,20 @@ export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return out;
 }
 
+/** Non-secret env names a per-repo environment may set even though `scrubEnv` strips the `NPM_` family (cache locations only). */
+const EXTRA_ENV_ALLOW = /^npm_config_(cache|store_dir)$/i;
+
+/**
+ * Scrub a per-repo environment (venv vars, cache dirs) before it is layered over the already-scrubbed process env.
+ * Same secret rules as `scrubEnv`, plus a tiny allowlist for package-manager cache locations.
+ */
+export function scrubExtraEnv(extra: Record<string, string> | undefined): NodeJS.ProcessEnv {
+  if (!extra) return {};
+  const out: NodeJS.ProcessEnv = scrubEnv(extra);
+  for (const [k, v] of Object.entries(extra)) if (EXTRA_ENV_ALLOW.test(k)) out[k] = v;
+  return out;
+}
+
 /* ------------------------------------------------------------------ */
 /* The pi extension                                                    */
 /* ------------------------------------------------------------------ */

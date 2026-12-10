@@ -1,0 +1,7 @@
+# exit: 4
+ImportError while loading conftest '<TMP>\p54\conftest.py'.
+C:\Program Files\Python311\Lib\ast.py:50: in parse
+    return compile(source, filename, mode, flags,
+E     File "<TMP>\p54\conftest.py", line 3
+E       @pytest.fixture
+E   IndentationError: unexpected indent

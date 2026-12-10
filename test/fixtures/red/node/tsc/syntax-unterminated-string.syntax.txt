@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(1,32): error TS1002: Unterminated string literal.

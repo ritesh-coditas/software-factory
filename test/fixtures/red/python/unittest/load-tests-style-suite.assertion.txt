@@ -1,0 +1,17 @@
+# exit: 1
+F.
+======================================================================
+FAIL: test_a (tests.test_a.A.test_a)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p117\tests\test_a.py", line 6, in test_a
+    self.assertEqual("a".upper(), "B")
+AssertionError: 'A' != 'B'
+- A
++ B
+
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+FAILED (failures=1)

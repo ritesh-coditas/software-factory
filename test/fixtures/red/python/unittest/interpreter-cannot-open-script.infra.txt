@@ -1,0 +1,2 @@
+# exit: 2
+python: can't open file '<TMP>\\p143\\tests\\test_missing.py': [Errno 2] No such file or directory

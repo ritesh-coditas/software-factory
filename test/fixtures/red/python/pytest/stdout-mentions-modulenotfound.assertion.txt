@@ -1,0 +1,16 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_noisy __________________________________
+
+    def test_noisy():
+        print("probe: ModuleNotFoundError: No module named 'x' (expected, optional)")
+>       assert 1 == 2
+E       assert 1 == 2
+
+tests\test_a.py:3: AssertionError
+---------------------------- Captured stdout call -----------------------------
+probe: ModuleNotFoundError: No module named 'x' (expected, optional)
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_noisy - assert 1 == 2
+1 failed in 0.14s

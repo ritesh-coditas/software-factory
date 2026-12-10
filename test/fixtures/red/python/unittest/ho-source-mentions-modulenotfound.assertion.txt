@@ -1,0 +1,17 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p203\tests\test_a.py", line 9, in test_x
+    self.assertEqual(msg, "")
+AssertionError: "ModuleNotFoundError: No module named 'x'" != ''
+- ModuleNotFoundError: No module named 'x'
++ 
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

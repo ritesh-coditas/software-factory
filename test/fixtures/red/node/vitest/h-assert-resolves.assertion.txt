@@ -1,0 +1,32 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-h-assert-resolves
+
+ ❯ test/a.test.js (1 test | 1 failed) 23ms
+   × r 20ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  14:15:35
+   Duration  565ms (import 44%, tests 26%, transform 15%, worker 14%, environment 1%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > r
+AssertionError: expected 41 to be 42 // Object.is equality
+
+- Expected
++ Received
+
+- 42
++ 41
+
+ ❯ test/a.test.js:2:58
+      1| import { test, expect } from "vitest";
+      2| test("r", async () => { await expect(Promise.resolve(41)).resolves.toB…
+       |                                                          ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

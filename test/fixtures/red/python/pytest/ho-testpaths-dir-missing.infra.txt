@@ -1,0 +1,9 @@
+# exit: 5
+
+============================== warnings summary ===============================
+..\..\..\..\Roaming\Python\Python311\site-packages\_pytest\config\__init__.py:1500
+  C:\Users\<user>\AppData\Roaming\Python\Python311\site-packages\_pytest\config\__init__.py:1500: PytestConfigWarning: No files were found in testpaths; consider removing or adjusting your testpaths configuration. Searching recursively from the current directory instead.
+    self.args, self.args_source = self._decide_args(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 warning in 0.01s

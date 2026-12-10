@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_a ____________________________________
+
+    def test_a():
+>       assert False
+E       assert False
+
+tests\test_a.py:2: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_a - assert False
+1 failed in 0.47s

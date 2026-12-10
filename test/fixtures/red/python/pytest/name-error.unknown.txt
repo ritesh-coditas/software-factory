@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+    def test_x():
+>       assert undefined_helper(3) == 3
+E       NameError: name 'undefined_helper' is not defined
+
+tests\test_a.py:2: NameError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - NameError: name 'undefined_helper' is not defined
+1 failed in 0.25s

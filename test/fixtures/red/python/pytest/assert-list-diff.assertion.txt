@@ -1,0 +1,35 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_lists __________________________________
+
+    def test_lists():
+>       assert [1, 2, 3, 4] == [1, 2, 4, 3]
+E       assert [1, 2, 3, 4] == [1, 2, 4, 3]
+E         
+E         At index 2 diff: 3 != 4
+E         
+E         Full diff:
+E           [
+E               1,
+E               2,
+E         +     3,
+E               4,
+E         -     3,
+E           ]
+
+tests\test_a.py:2: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_lists - assert [1, 2, 3, 4] == [1, 2, 4, 3]
+  
+  At index 2 diff: 3 != 4
+  
+  Full diff:
+    [
+        1,
+        2,
+  +     3,
+        4,
+  -     3,
+    ]
+1 failed in 0.54s

@@ -5,8 +5,9 @@ import { isBlockingFailure, runGates } from "../gates/index.ts";
 import { ReceiptSchema, ReviewVerdictSchema, SpecSchema, type GateResult, type Receipt, type RepoConfig, type ReviewVerdict, type Spec, type WorkOrder } from "../schemas/index.ts";
 import { commitAll, deliveryBranchName, headSha, leftovers, listWorktrees, mergeBaseIsUpToDate, rebaseOnto, refreshRepoCache } from "../vcs/index.ts";
 import { tryGit } from "../vcs/util.ts";
-import { baselineFor, integrationGateDefs } from "./gatedefs.ts";
-import { cachePathFor, ensureIntegration, modelsUsed, pinBase, totalUsage } from "./common.ts";
+import { gitDiffStat } from "../gates/diffSize.ts";
+import { baselineFor, flakyFor, integrationGateDefs } from "./gatedefs.ts";
+import { cachePathFor, ensureIntegration, modelsUsed, pinBase, repoShell, totalUsage } from "./common.ts";
 import { redactSecrets, renderReceiptMarkdown, type ReceiptAttempt, type ReceiptReviewCheck } from "./receipt.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type BaseArtifact, type IntegrationArtifact, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
 
@@ -128,10 +129,11 @@ async function deliver(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Pro
 
   // 2) re-prove on the rebased head. A blocking failure is an escalation, never a silent pass.
   const gates = await runGates({
-    defs: integrationGateDefs(repo, { cmd: acceptance.cmd }, "delivery"),
+    defs: integrationGateDefs(repo, { cmd: acceptance.cmd, cwd: acceptance.cwd, extra: acceptance.extra }, "delivery", gitDiffStat(integ.path, tip).paths),
     cwd: integ.path,
     baseline: baselineFor(repo),
-    run: deps.shell,
+    run: repoShell(deps, repo),
+    ctx: { flakyByGate: flakyFor(repo) },
     phase: "delivery",
   });
   const blocking = gates.filter(isBlockingFailure).map((g) => g.name);
@@ -172,6 +174,7 @@ async function deliver(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Pro
 
   const attempts: ReceiptAttempt[] = deps.store.listAttempts(wo.id).map((a) => ({ label: `${a.taskId}/${a.candidateId}`, model: a.model, status: a.status, tokensIn: a.tokensIn, tokensOut: a.tokensOut, usd: a.usd }));
   const md = renderReceiptMarkdown(receipt, {
+    repoConfig: repo,
     spec,
     review,
     reviewChecks: extractChecks(reviewArt?.body),

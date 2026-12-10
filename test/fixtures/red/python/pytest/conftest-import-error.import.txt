@@ -1,0 +1,5 @@
+# exit: 4
+ImportError while loading conftest '<TMP>\p39\conftest.py'.
+conftest.py:1: in <module>
+    import fixtures_that_do_not_exist
+E   ModuleNotFoundError: No module named 'fixtures_that_do_not_exist'

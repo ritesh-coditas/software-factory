@@ -1,5 +1,7 @@
 import path from "node:path";
 import { listWorktrees } from "../vcs/worktree.ts";
+import type { ShellRunner } from "../gates/defs.ts";
+import { linkEnvIntoWorktree } from "../onboard/env/index.ts";
 import { createWorktree, ensureRepoCache, refreshRepoCache, type WorktreeRef } from "../vcs/index.ts";
 import type { RepoConfig, WorkOrder } from "../schemas/index.ts";
 import type { Attempt } from "../store/index.ts";
@@ -26,6 +28,18 @@ export function pinBase(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Ba
   return body;
 }
 
+/** Shell runner that carries the repo's prepared dependency environment (venv, cache dirs). Identity when the repo has none. */
+export function repoShell(deps: PipelineDeps, repo: RepoConfig): ShellRunner {
+  const vars = repo.env?.vars;
+  if (!vars || Object.keys(vars).length === 0) return deps.shell;
+  return (cmd, cwd, timeoutMs) => deps.shell(cmd, cwd, timeoutMs, vars);
+}
+
+/** Link the repo's prepared dependencies (node_modules) into a fresh worktree. Idempotent; never replaces existing paths. */
+export function linkRepoEnv(worktree: string, repo: RepoConfig): void {
+  if (repo.env && repo.env.links.length > 0) linkEnvIntoWorktree(worktree, repo.env);
+}
+
 export interface Integration {
   path: string;
   branch: string;
@@ -37,8 +51,12 @@ export interface Integration {
 export function ensureIntegration(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Integration {
   const base = pinBase(deps, wo, repo);
   const existing = listWorktrees(base.cache).find((w) => w.branch === `factory/${wo.id}/${INTEGRATION_TASK}/${INTEGRATION_CAND}`);
-  if (existing) return { path: existing.path, branch: existing.branch!, baseSha: base.baseSha, cache: base.cache };
+  if (existing) {
+    linkRepoEnv(existing.path, repo);
+    return { path: existing.path, branch: existing.branch!, baseSha: base.baseSha, cache: base.cache };
+  }
   const ref: WorktreeRef = createWorktree({ cache: base.cache, workRoot: deps.paths.workRoot, woId: wo.id, taskId: INTEGRATION_TASK, candId: INTEGRATION_CAND, baseRef: base.baseSha });
+  linkRepoEnv(ref.path, repo);
   return { path: ref.path, branch: ref.branch, baseSha: base.baseSha, cache: base.cache };
 }
 

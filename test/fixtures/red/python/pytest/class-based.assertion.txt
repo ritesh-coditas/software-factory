@@ -1,0 +1,17 @@
+# exit: 1
+.F                                                                       [100%]
+================================== FAILURES ===================================
+______________________________ TestAdd.test_neg _______________________________
+
+self = <test_a.TestAdd object at 0x000001FF05DFB510>
+
+    def test_neg(self):
+>       assert add(-1, -2) == -2
+E       assert -3 == -2
+E        +  where -3 = add(-1, -2)
+
+tests\test_a.py:9: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::TestAdd::test_neg - assert -3 == -2
+ +  where -3 = add(-1, -2)
+1 failed, 1 passed in 0.47s

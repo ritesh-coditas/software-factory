@@ -1,0 +1,2 @@
+# exit: 1
+error TS5058: The specified path does not exist: 'C:/work/rc/tsc-infra-project-flag-missing/nope/tsconfig.json'.

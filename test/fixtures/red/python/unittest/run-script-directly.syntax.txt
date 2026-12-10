@@ -1,0 +1,5 @@
+# exit: 1
+  File "<TMP>\p133\tests\test_a.py", line 4
+    def test_x(self)
+                    ^
+SyntaxError: expected ':'

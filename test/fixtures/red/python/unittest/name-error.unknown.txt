@@ -1,0 +1,15 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p152\tests\test_a.py", line 7, in test_x
+    self.assertEqual(undefined_helper(3), 3)
+                     ^^^^^^^^^^^^^^^^
+NameError: name 'undefined_helper' is not defined
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (errors=1)

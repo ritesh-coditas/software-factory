@@ -1,0 +1,41 @@
+# exit: 1
+✖ rm (5.9654ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 767.6497
+
+✖ failing tests:
+
+test at test\a.test.js:3:1
+✖ rm (5.9654ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    Comparison {
+  +   message: 'one'
+  -   message: 'two'
+    }
+  
+      at async TestContext.<anonymous> (file:///C:/work/rc/node-test-h-assert-rejects-message/test/a.test.js:3:26)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: one
+        at assert.rejects.message (file:///C:/work/rc/node-test-h-assert-rejects-message/test/a.test.js:3:67)
+        at waitForActual (node:assert:632:21)
+        at strict.rejects (node:assert:769:31)
+        at TestContext.<anonymous> (file:///C:/work/rc/node-test-h-assert-rejects-message/test/a.test.js:3:39)
+        at Test.runInAsyncScope (node:async_hooks:214:14)
+        at Test.run (node:internal/test_runner/test:1106:25)
+        at Test.start (node:internal/test_runner/test:1003:17)
+        at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17),
+    expected: { message: 'two' },
+    operator: 'rejects',
+    diff: 'simple'
+  }

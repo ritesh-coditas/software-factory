@@ -1,0 +1,2 @@
+# exit: 2
+error TS18003: No inputs were found in config file 'C:/work/rc/tsc-infra-tsconfig-no-inputs/tsconfig.json'. Specified 'include' paths were '["nothing-here"]' and 'exclude' paths were '[]'.

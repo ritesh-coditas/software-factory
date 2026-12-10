@@ -1,0 +1,6 @@
+# exit: 1
+npm error code EJSONPARSE
+npm error JSON.parse Invalid package.json: JSONParseError: Expected property name or '}' in JSON at position 2 (line 1 column 3) while parsing "{ not json"
+npm error JSON.parse Failed to parse JSON data.
+npm error JSON.parse Note: package.json must be actual JSON, not just JavaScript.
+npm error A complete log of this run can be found in: C:\work\rc\npm-cache\_logs\2026-12-10T08_51_18_882Z-debug-0.log

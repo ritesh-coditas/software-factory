@@ -1,0 +1,16 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p105\tests\test_a.py", line 11, in test_x
+    m.assert_called_once()
+  File "C:\Program Files\Python311\Lib\unittest\mock.py", line 918, in assert_called_once
+    raise AssertionError(msg)
+AssertionError: Expected 'mock' to have been called once. Called 0 times.
+
+----------------------------------------------------------------------
+Ran 1 test in 0.004s
+
+FAILED (failures=1)

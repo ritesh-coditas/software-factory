@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________________ test_big ___________________________________
+
+    def test_big():
+>       x = [0] * (10 ** 13)
+E       MemoryError
+
+tests\test_a.py:2: MemoryError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_big - MemoryError
+1 failed in 0.53s

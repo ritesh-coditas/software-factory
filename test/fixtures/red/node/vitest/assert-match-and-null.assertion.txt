@@ -1,0 +1,52 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-assert-match-and-null
+
+ ❯ test/a.test.js (2 tests | 2 failed) 19ms
+   × m 13ms
+   × n 3ms
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  14:05:24
+   Duration  530ms (import 36%, transform 34%, tests 17%, worker 12%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > m
+AssertionError: expected 'abc' to match /xyz/
+
+- Expected:
+/xyz/
+
++ Received:
+"abc"
+
+ ❯ test/a.test.js:2:33
+      1| import { test, expect } from "vitest";
+      2| test("m", () => { expect("abc").toMatch(/xyz/); });
+       |                                 ^
+      3| test("n", () => { expect({}).toBeNull(); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/a.test.js > n
+AssertionError: expected {} to be null
+
+- Expected:
+null
+
++ Received:
+{}
+
+ ❯ test/a.test.js:3:30
+      1| import { test, expect } from "vitest";
+      2| test("m", () => { expect("abc").toMatch(/xyz/); });
+      3| test("n", () => { expect({}).toBeNull(); });
+       |                              ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

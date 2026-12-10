@@ -1,0 +1,41 @@
+# exit: 1
+sF                                                                       [100%]
+================================== FAILURES ===================================
+__________________________________ test_sync __________________________________
+
+    def test_sync():
+>       assert [] == [1]
+E       assert [] == [1]
+E         
+E         Right contains one more item: 1
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     1,
+E         - ]
+
+tests\test_a.py:6: AssertionError
+============================== warnings summary ===============================
+tests/test_a.py::test_async_unmarked
+  C:\Users\<user>\AppData\Roaming\Python\Python311\site-packages\_pytest\python.py:148: PytestUnhandledCoroutineWarning: async def functions are not natively supported and have been skipped.
+  You need to install a suitable plugin for your async framework, for example:
+    - anyio
+    - pytest-asyncio
+    - pytest-tornasync
+    - pytest-trio
+    - pytest-twisted
+    warnings.warn(PytestUnhandledCoroutineWarning(msg.format(nodeid)))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_sync - assert [] == [1]
+  
+  Right contains one more item: 1
+  
+  Full diff:
+  + []
+  - [
+  -     1,
+  - ]
+1 failed, 1 skipped, 1 warning in 0.20s

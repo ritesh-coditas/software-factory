@@ -1,0 +1,36 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-h-assert-describe-strict-equal
+
+ ❯ test/a.test.js (1 test | 1 failed) 29ms
+   ❯ outer (1)
+     ❯ inner (1)
+       × keeps shape 25ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  14:15:25
+   Duration  874ms (import 44%, tests 27%, worker 15%, transform 13%, environment 1%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > outer > inner > keeps shape
+AssertionError: expected { a: undefined, b: 1 } to strictly equal { b: 1 }
+
+- Expected
++ Received
+
+  {
++   "a": undefined,
+    "b": 1,
+  }
+
+ ❯ test/a.test.js:2:110
+      1| import { describe, it, expect } from "vitest";
+      2| describe("outer", () => { describe("inner", () => { it("keeps shape", …
+       |                                                                                                              ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

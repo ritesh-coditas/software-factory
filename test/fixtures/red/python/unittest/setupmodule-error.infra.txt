@@ -1,0 +1,14 @@
+# exit: 1
+E
+======================================================================
+ERROR: setUpModule (tests.test_a)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p139\tests\test_a.py", line 5, in setUpModule
+    raise RuntimeError("module fixture failed")
+RuntimeError: module fixture failed
+
+----------------------------------------------------------------------
+Ran 0 tests in 0.001s
+
+FAILED (errors=1)

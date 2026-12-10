@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+    def test_x():
+>       assert add(1, 2, 3) == 6
+E       TypeError: add() takes 2 positional arguments but 3 were given
+
+tests\test_a.py:5: TypeError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - TypeError: add() takes 2 positional arguments but 3 were given
+1 failed in 0.19s

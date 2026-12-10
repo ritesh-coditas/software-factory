@@ -1,0 +1,5 @@
+# exit: 4
+ImportError while loading conftest '<TMP>\p172\conftest.py'.
+conftest.py:1: in <module>
+    from calc import absent_name
+E   ImportError: cannot import name 'absent_name' from 'calc' (<TMP>\p172\calc.py)

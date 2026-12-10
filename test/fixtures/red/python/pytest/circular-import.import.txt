@@ -1,0 +1,20 @@
+# exit: 2
+
+=================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_a.py _______________________
+ImportError while importing test module '<TMP>\p37\tests\test_a.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+C:\Program Files\Python311\Lib\importlib\__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+tests\test_a.py:1: in <module>
+    from a import fa
+a.py:1: in <module>
+    from b import fb
+b.py:1: in <module>
+    from a import fa
+E   ImportError: cannot import name 'fa' from partially initialized module 'a' (most likely due to a circular import) (<TMP>\p37\a.py)
+=========================== short test summary info ===========================
+ERROR tests/test_a.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.42s

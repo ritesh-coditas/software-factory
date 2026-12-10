@@ -1,0 +1,33 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-h-assert-test-each
+
+ ❯ test/a.test.js (3 tests | 1 failed) 24ms
+   × add(2, 2) 16ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed (3)
+   Start at  14:15:39
+   Duration  698ms (import 44%, transform 24%, tests 19%, worker 12%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > add(2, 2)
+AssertionError: expected 4 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ test/a.test.js:3:97
+      1| import { test, expect } from "vitest";
+      2| import { add } from "../src/math.js";
+      3| test.each([[1, 1, 2], [2, 2, 5], [3, 3, 6]])("add(%i, %i)", (a, b, wan…
+       |                                                                                                 ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

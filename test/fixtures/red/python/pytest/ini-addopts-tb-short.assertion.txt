@@ -1,0 +1,21 @@
+# exit: 1
+============================= test session starts =============================
+platform win32 -- Python 3.11.9, pytest-8.3.4, pluggy-1.6.0
+rootdir: <TMP>\p32
+configfile: pytest.ini
+testpaths: tests
+plugins: anyio-4.12.1, cov-7.1.0
+collected 1 item
+
+tests\test_a.py F                                                        [100%]
+
+================================== FAILURES ===================================
+__________________________________ test_div ___________________________________
+tests\test_a.py:5: in test_div
+    assert div(7, 2) == 3
+E   assert 3.5 == 3
+E    +  where 3.5 = div(7, 2)
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_div - assert 3.5 == 3
+ +  where 3.5 = div(7, 2)
+============================== 1 failed in 0.13s ==============================

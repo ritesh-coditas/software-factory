@@ -1,0 +1,32 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-assert-truthy
+
+ ❯ test/a.test.js (1 test | 1 failed) 17ms
+   × t 12ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  14:05:17
+   Duration  604ms (import 38%, transform 37%, tests 13%, worker 11%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > t
+AssertionError: expected +0 to be truthy
+
+- Expected:
+true
+
++ Received:
+0
+
+ ❯ test/a.test.js:2:29
+      1| import { test, expect } from "vitest";
+      2| test("t", () => { expect(0).toBeTruthy(); });
+       |                             ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

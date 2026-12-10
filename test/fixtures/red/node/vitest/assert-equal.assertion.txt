@@ -1,0 +1,33 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-assert-equal
+
+ ❯ test/a.test.js (1 test | 1 failed) 17ms
+   × add 15ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  14:04:24
+   Duration  558ms (import 39%, transform 38%, tests 13%, worker 9%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > add
+AssertionError: expected 3 to be 4 // Object.is equality
+
+- Expected
++ Received
+
+- 4
++ 3
+
+ ❯ test/a.test.js:3:39
+      1| import { test, expect } from "vitest";
+      2| import { add } from "../src/math.js";
+      3| test("add", () => { expect(add(1, 2)).toBe(4); });
+       |                                       ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

@@ -1,0 +1,2 @@
+# exit: 1
+C:\Program Files\Python311\python.exe: can't find '__main__' module in '<TMP>\\p211\\tests'

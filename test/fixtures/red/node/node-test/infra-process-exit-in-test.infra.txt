@@ -1,0 +1,16 @@
+# exit: 1
+✖ test\a.test.js (130.6579ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 160.0883
+
+✖ failing tests:
+
+test at test\a.test.js:1:1
+✖ test\a.test.js (130.6579ms)
+  'test failed'

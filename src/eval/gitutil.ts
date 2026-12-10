@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { scrubEnv } from "../worker/guard.ts";
+import { scrubEnv, scrubExtraEnv } from "../worker/guard.ts";
 
 /** Run git and return stdout. Throws with stderr in the message on failure. */
 export function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): string {
@@ -110,7 +110,7 @@ export function runShell(cmd: string, cwd: string, timeoutMs: number, extraEnv?:
     encoding: "utf8",
     timeout: timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...scrubEnv(process.env), ...(extraEnv ? scrubEnv(extraEnv) : {}), CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
+    env: { ...scrubEnv(process.env), ...scrubExtraEnv(extraEnv), CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;

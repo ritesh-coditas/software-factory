@@ -1,4 +1,4 @@
-import type { GateResult, Receipt, ReviewVerdict, Spec } from "../schemas/index.ts";
+import type { GateResult, Receipt, RepoConfig, ReviewVerdict, Spec } from "../schemas/index.ts";
 
 /**
  * Human-readable PR receipt (gstack-style): what was asked, what proves it, what it cost, how to merge.
@@ -96,6 +96,11 @@ export interface ReceiptExtra {
   attemptsSummary?: ReceiptAttempt[];
   warnings?: string[];
   humanNextSteps: string[];
+  /**
+   * The onboarded repo config (only the parts the receipt shows): baseline status per command, quarantined flaky tests, monorepo
+   * packages and toolchain versions. Without it the receipt still lists baselineBroken gates, just without their baseline status.
+   */
+  repoConfig?: Pick<RepoConfig, "commands"> & Partial<Pick<RepoConfig, "packages" | "toolchain">>;
 }
 
 function cell(s: string): string {
@@ -115,8 +120,48 @@ function fmtUsd(usd: number): string {
 }
 
 function gateRow(g: GateResult): string {
-  const flags = [g.baselineBroken ? "baselineBroken (already failing on base)" : ""].filter(Boolean).join("; ");
+  const flags = [g.baselineBroken ? "baselineBroken (not blamed: pre-existing / quarantined flaky)" : ""].filter(Boolean).join("; ");
   return `| ${cell(g.name)} | ${g.required ? "yes" : "no"} | ${g.status} | ${fmtDuration(g.durationMs)} | ${flags || "no"} |`;
+}
+
+/** Look up the onboarding baseline of a gate by name (`test`, `typecheck@packages/api`). */
+function configFor(repo: ReceiptExtra["repoConfig"], gate: string): { baseline: string; flaky: string[]; runs?: string[] } | undefined {
+  if (!repo) return undefined;
+  const at = gate.indexOf("@");
+  const cmd = (at < 0 ? gate : gate.slice(0, at)) as "build" | "typecheck" | "lint" | "test";
+  const c = at < 0 ? repo.commands[cmd] : repo.packages?.find((p) => p.root === gate.slice(at + 1))?.commands[cmd];
+  return c ? { baseline: c.baseline, flaky: c.flaky ?? [], runs: c.baselineRuns } : undefined;
+}
+
+function notBlamedSection(gates: GateResult[], repo: ReceiptExtra["repoConfig"]): string[] {
+  const L: string[] = [];
+  const broken = gates.filter((g) => g.baselineBroken);
+  const flakyRows: string[] = [];
+  const addFlaky = (gate: string, c: { flaky?: string[]; baselineRuns?: string[] } | undefined) => {
+    if (!c?.flaky?.length) return;
+    flakyRows.push(`- \`${gate}\`: ${c.flaky.map((t) => `\`${redactSecrets(t)}\``).join(", ")}${c.baselineRuns?.length ? ` (baseline runs: ${c.baselineRuns.join(", ")})` : ""}`);
+  };
+  addFlaky("test", repo?.commands.test);
+  for (const p of repo?.packages ?? []) addFlaky(`test@${p.root}`, p.commands.test);
+  const tools = (repo?.toolchain?.tools ?? []).filter((t) => t.found);
+  if (broken.length === 0 && flakyRows.length === 0 && tools.length === 0) return L;
+
+  L.push("## Pre-existing / not blamed", "");
+  if (broken.length > 0) {
+    L.push("These gates failed on this change but are NOT counted against it (they were already failing on the untouched base, or only quarantined flaky tests failed). Do not read a red gate here as caused by the change, nor a pass as a fix.", "");
+    L.push("| Gate | Status now | Baseline on base | Why |", "| --- | --- | --- | --- |");
+    for (const g of broken) {
+      const c = configFor(repo, g.name);
+      const why = g.detail ? cell(redactSecrets(g.detail)) : "already failing on base";
+      L.push(`| ${cell(g.name)} | ${g.status} | ${c ? `${c.baseline}${c.runs?.length ? ` (${c.runs.join(", ")})` : ""}` : "unknown (repo config not provided)"} | ${why} |`);
+    }
+    L.push("");
+  }
+  if (flakyRows.length > 0) {
+    L.push("Quarantined flaky tests (failed in some but not all repeated baseline runs; excluded from blame, reported here):", "", ...flakyRows, "");
+  }
+  if (tools.length > 0) L.push(`Toolchain on the host at onboarding: ${tools.map((t) => `${t.name}${t.version ? ` (${redactSecrets(t.version)})` : ""}`).join("; ")}`, "");
+  return L;
 }
 
 export function renderReceiptMarkdown(r: Receipt, extra: ReceiptExtra): string {
@@ -155,6 +200,9 @@ export function renderReceiptMarkdown(r: Receipt, extra: ReceiptExtra): string {
       }
     }
   } else push("_No gates were run._", "");
+
+  // Pre-existing / not blamed
+  push(...notBlamedSection(r.gates, extra.repoConfig));
 
   // Review
   const review = extra.review ?? r.review;

@@ -1,0 +1,14 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_a (tests.test_a.T.test_a)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p107\tests\test_a.py", line 7, in test_a
+    self.assertEqual(1, 2)
+AssertionError: 1 != 2
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

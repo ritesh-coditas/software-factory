@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________________ test_lazy __________________________________
+
+    def test_lazy():
+>       from featurelib import thing
+E       ModuleNotFoundError: No module named 'featurelib'
+
+tests\test_a.py:2: ModuleNotFoundError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_lazy - ModuleNotFoundError: No module named 'featurelib'
+1 failed in 0.14s

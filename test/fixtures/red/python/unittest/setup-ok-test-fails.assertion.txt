@@ -1,0 +1,14 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_len (tests.test_a.T.test_len)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p116\tests\test_a.py", line 9, in test_len
+    self.assertEqual(len(self.items), 3)
+AssertionError: 2 != 3
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

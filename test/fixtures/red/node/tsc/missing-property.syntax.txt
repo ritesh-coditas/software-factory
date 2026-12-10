@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(2,36): error TS2339: Property 'email' does not exist on type 'User'.

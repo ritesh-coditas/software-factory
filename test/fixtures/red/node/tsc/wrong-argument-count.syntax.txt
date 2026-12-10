@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(2,28): error TS2554: Expected 2 arguments, but got 3.

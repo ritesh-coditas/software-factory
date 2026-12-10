@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(1,19): error TS2307: Cannot find module './does-not-exist.js' or its corresponding type declarations.

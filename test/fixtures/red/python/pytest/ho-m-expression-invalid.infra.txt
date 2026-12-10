@@ -1,0 +1,5 @@
+# exit: 4
+
+no tests ran in 0.02s
+ERROR: Wrong expression passed to '-m': bad ( expr: at column 11: expected =; got end of input
+

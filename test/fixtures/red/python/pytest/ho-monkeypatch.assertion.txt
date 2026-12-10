@@ -1,0 +1,22 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001F5C6BA6E50>
+
+    def test_x(monkeypatch):
+        monkeypatch.setenv("MODE", "dev")
+>       assert os.environ["MODE"] == "prod"
+E       AssertionError: assert 'dev' == 'prod'
+E         
+E         - prod
+E         + dev
+
+tests\test_a.py:6: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - AssertionError: assert 'dev' == 'prod'
+  
+  - prod
+  + dev
+1 failed in 0.20s

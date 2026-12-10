@@ -1,0 +1,23 @@
+# exit: 1
+============================= test session starts =============================
+platform win32 -- Python 3.11.9, pytest-8.3.4, pluggy-1.6.0 -- C:\Program Files\Python311\python.exe
+cachedir: .pytest_cache
+rootdir: <TMP>\p22
+plugins: anyio-4.12.1, cov-7.1.0
+collecting ... collected 1 item
+
+tests/test_a.py::test_add FAILED                                         [100%]
+
+================================== FAILURES ===================================
+__________________________________ test_add ___________________________________
+
+    def test_add():
+>       assert add(2, 2) == 5
+E       assert 4 == 5
+E        +  where 4 = add(2, 2)
+
+tests\test_a.py:5: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_add - assert 4 == 5
+ +  where 4 = add(2, 2)
+============================== 1 failed in 0.19s ==============================

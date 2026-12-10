@@ -1,0 +1,2 @@
+# exit: 1
+error TS5023: Unknown compiler option '--bogus-flag'.

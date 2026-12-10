@@ -1,0 +1,35 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+________________________ test_compile_rejects_garbage _________________________
+
+    def test_compile_rejects_garbage():
+        with pytest.raises(SyntaxError):
+            compile("x = (", "<s>", "exec")
+>       assert [1] == [2]
+E       assert [1] == [2]
+E         
+E         At index 0 diff: 1 != 2
+E         
+E         Full diff:
+E           [
+E         -     2,
+E         ?     ^
+E         +     1,
+E         ?     ^
+E           ]
+
+tests\test_a.py:7: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_compile_rejects_garbage - assert [1] == [2]
+  
+  At index 0 diff: 1 != 2
+  
+  Full diff:
+    [
+  -     2,
+  ?     ^
+  +     1,
+  ?     ^
+    ]
+1 failed in 0.15s

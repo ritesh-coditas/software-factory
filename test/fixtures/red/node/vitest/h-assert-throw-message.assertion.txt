@@ -1,0 +1,29 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-h-assert-throw-message
+
+ ❯ test/a.test.js (1 test | 1 failed) 25ms
+   × m 21ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  14:15:47
+   Duration  641ms (import 44%, tests 26%, worker 15%, transform 14%, environment 1%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > m
+AssertionError: expected [Function] to throw error including 'expected message' but got 'actual message'
+
+Expected: "expected message"
+Received: "actual message"
+
+ ❯ test/a.test.js:2:72
+      1| import { test, expect } from "vitest";
+      2| test("m", () => { expect(() => { throw new Error("actual message"); })…
+       |                                                                        ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

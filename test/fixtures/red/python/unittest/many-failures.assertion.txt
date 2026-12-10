@@ -1,0 +1,86 @@
+# exit: 1
+FFFFFFFFFF
+======================================================================
+FAIL: test_case_0 (tests.test_a.T.test_case_0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p115\tests\test_a.py", line 6, in test_case_0
+    self.assertEqual(0, 1)
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_case_1 (tests.test_a.T.test_case_1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p115\tests\test_a.py", line 9, in test_case_1
+    self.assertEqual(1, 2)
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_case_2 (tests.test_a.T.test_case_2)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p115\tests\test_a.py", line 12, in test_case_2
+    self.assertEqual(2, 3)
+AssertionError: 2 != 3
+
+======================================================================
+FAIL: test_case_3 (tests.test_a.T.test_case_3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p115\tests\test_a.py", line 15, in test_case_3
+    self.assertEqual(3, 4)
+AssertionError: 3 != 4
+
+======================================================================
+FAIL: test_case_4 (tests.test_a.T.test_case_4)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p115\tests\test_a.py", line 18, in test_case_4
+    self.assertEqual(4, 5)
+AssertionError: 4 != 5
+
+======================================================================
+FAIL: test_case_5 (tests.test_a.T.test_case_5)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p115\tests\test_a.py", line 21, in test_case_5
+    self.assertEqual(5, 6)
+AssertionError: 5 != 6
+
+======================================================================
+FAIL: test_case_6 (tests.test_a.T.test_case_6)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p115\tests\test_a.py", line 24, in test_case_6
+    self.assertEqual(6, 7)
+AssertionError: 6 != 7
+
+======================================================================
+FAIL: test_case_7 (tests.test_a.T.test_case_7)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p115\tests\test_a.py", line 27, in test_case_7
+    self.assertEqual(7, 8)
+AssertionError: 7 != 8
+
+======================================================================
+FAIL: test_case_8 (tests.test_a.T.test_case_8)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p115\tests\test_a.py", line 30, in test_case_8
+    self.assertEqual(8, 9)
+AssertionError: 8 != 9
+
+======================================================================
+FAIL: test_case_9 (tests.test_a.T.test_case_9)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p115\tests\test_a.py", line 33, in test_case_9
+    self.assertEqual(9, 10)
+AssertionError: 9 != 10
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.007s
+
+FAILED (failures=10)

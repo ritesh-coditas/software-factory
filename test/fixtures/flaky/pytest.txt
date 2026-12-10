@@ -1,0 +1,42 @@
+.FFFF.                                                                   [100%]
+================================== FAILURES ===================================
+___________________________ test_subtracts_wrongly ____________________________
+
+    def test_subtracts_wrongly():
+>       assert 5 - 3 == 3
+E       assert (5 - 3) == 3
+
+test_calc.py:7: AssertionError
+______________________ TestGroup.test_multiplies_wrongly ______________________
+
+self = <test_calc.TestGroup object at 0x0000024F5B72B110>
+
+    def test_multiplies_wrongly(self):
+>       assert 2 * 2 == 5
+E       assert (2 * 2) == 5
+
+test_calc.py:11: AssertionError
+_______________________________ TestU.test_bad ________________________________
+
+self = <test_calc.TestU testMethod=test_bad>
+
+    def test_bad(self):
+>       self.assertEqual(2, 3)
+E       AssertionError: 2 != 3
+
+test_calc.py:17: AssertionError
+_______________________________ TestU.test_err ________________________________
+
+self = <test_calc.TestU testMethod=test_err>
+
+    def test_err(self):
+>       raise ValueError("boom")
+E       ValueError: boom
+
+test_calc.py:19: ValueError
+=========================== short test summary info ===========================
+FAILED test_calc.py::test_subtracts_wrongly - assert (5 - 3) == 3
+FAILED test_calc.py::TestGroup::test_multiplies_wrongly - assert (2 * 2) == 5
+FAILED test_calc.py::TestU::test_bad - AssertionError: 2 != 3
+FAILED test_calc.py::TestU::test_err - ValueError: boom
+4 failed, 2 passed in 0.22s

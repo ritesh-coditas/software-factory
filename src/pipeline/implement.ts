@@ -8,10 +8,10 @@ import { PlanSchema, planOrder, type GateResult, type Plan, type Task } from "..
 import { branchName, changedFiles, commitAll, createWorktree, diffStat, headSha, listWorktrees, removeWorktree } from "../vcs/index.ts";
 import { IDENTITY_ENV, rmDir, samePath, tryGit } from "../vcs/util.ts";
 import type { WorkerResult, WorkerTask } from "../worker/types.ts";
-import { clip, ensureIntegration, lastEvent, type Integration } from "./common.ts";
+import { clip, ensureIntegration, lastEvent, linkRepoEnv, repoShell, type Integration } from "./common.ts";
 import { coderForCandidate, resolveRoles, thinkingFor, type ResolvedRoles } from "./config.ts";
 import { buildContextPack } from "./context.ts";
-import { baselineFor, taskGateDefs } from "./gatedefs.ts";
+import { baselineFor, flakyFor, taskGateDefs } from "./gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type BaseArtifact, type ImplementationLedger, type LedgerEntry, type ModelRef, type PipelineDeps, type Stage, type StageContext, type StageResult } from "./types.ts";
 
 /**
@@ -334,6 +334,7 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     scrubStale(integ.cache, deps.paths.workRoot, wo.id, w.id, candId);
     const wt = createWorktree({ cache: integ.cache, workRoot: deps.paths.workRoot, woId: wo.id, taskId: w.id, candId, baseRef: integ.branch });
     out.wtPath = wt.path;
+    linkRepoEnv(wt.path, u.repo);
     baseSha = wt.baseSha;
   } catch (e) {
     out.errored = true;
@@ -367,7 +368,7 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     let current = model;
     let retries = 0;
     for (;;) {
-      result = await withTimeout(deps.worker(task, current, { agentDir: deps.paths.agentDir, transcriptPath, ...(thinkingFor(deps.config, "coder") ? { thinkingLevel: thinkingFor(deps.config, "coder") } : {}) }), task.budget.timeoutMs + WORKER_TIMEOUT_GRACE_MS, "worker");
+      result = await withTimeout(deps.worker(task, current, { agentDir: deps.paths.agentDir, transcriptPath, ...(u.repo.env?.vars && Object.keys(u.repo.env.vars).length > 0 ? { extraEnv: u.repo.env.vars } : {}), ...(thinkingFor(deps.config, "coder") ? { thinkingLevel: thinkingFor(deps.config, "coder") } : {}) }), task.budget.timeoutMs + WORKER_TIMEOUT_GRACE_MS, "worker");
       acc.tokensIn += result.metrics?.tokensIn ?? 0;
       acc.tokensOut += result.metrics?.tokensOut ?? 0;
       acc.costUsd += result.metrics?.costUsd ?? 0;
@@ -439,14 +440,14 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   if (out.changed.length > 0) {
     try {
       const gates = await runGates({
-        defs: taskGateDefs(u.repo, { cmd: acceptance.cmd }),
+        defs: taskGateDefs(u.repo, { cmd: acceptance.cmd, cwd: acceptance.cwd, extra: acceptance.extra }, out.changed),
         cwd: out.wtPath,
         baseline: baselineFor(u.repo),
-        run: deps.shell,
-        ctx: { baseRef: baseSha, whitelist: w.whitelist, acceptanceTests: acceptance.files, protectedGlobs: [...DEFAULT_PROTECTED_GLOBS], limits: deps.config.diffLimits },
+        run: repoShell(deps, u.repo),
+        ctx: { baseRef: baseSha, whitelist: w.whitelist, acceptanceTests: acceptance.files, protectedGlobs: [...DEFAULT_PROTECTED_GLOBS], limits: deps.config.diffLimits, flakyByGate: flakyFor(u.repo) },
       });
       // The last unit must leave the acceptance tests green (integration requires it): a red acceptance gate disqualifies here.
-      out.gates = w.final ? gates.map((g) => (g.name === "acceptance" && !g.required ? { ...g, required: true } : g)) : gates;
+      out.gates = w.final ? gates.map((g) => ((g.name === "acceptance" || g.name.startsWith("acceptance@")) && !g.required ? { ...g, required: true } : g)) : gates;
     } catch (e) {
       out.errored = true;
       fail(`gates crashed: ${(e as Error).message}`);

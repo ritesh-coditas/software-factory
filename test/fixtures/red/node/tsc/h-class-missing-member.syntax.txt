@@ -1,0 +1,3 @@
+# exit: 1
+src/a.ts(2,14): error TS2420: Class 'Sq' incorrectly implements interface 'Shape'.
+  Property 'area' is missing in type 'Sq' but required in type 'Shape'.

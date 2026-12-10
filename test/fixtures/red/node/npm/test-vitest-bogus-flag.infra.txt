@@ -1,0 +1,19 @@
+# exit: 1
+
+> p@1.0.0 test
+> vitest run --bogus-flag
+
+file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:405
+          throw new CACError(`Unknown option \`${name.length > 1 ? `--${name}` : `-${name}`}\``);
+                ^
+
+CACError: Unknown option `--bogusFlag`
+    at Command.checkUnknownOptions (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:405:17)
+    at CAC.runMatchedCommand (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:605:13)
+    at CAC.parse (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:546:12)
+    at file:///C:/repo/node_modules/vitest/dist/cli.js:10:13
+    at ModuleJob.run (node:internal/modules/esm/module_job:377:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:691:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.11.0

@@ -1,0 +1,15 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_x (tests.test_a.T.test_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p154\tests\test_a.py", line 7, in test_x
+    self.assertEqual({"a": 1}["b"], 2)
+                     ~~~~~~~~^^^^^
+KeyError: 'b'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

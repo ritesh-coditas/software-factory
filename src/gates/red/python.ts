@@ -1,9 +1,41 @@
 import type { Det } from "./types.ts";
 
-/** pytest / unittest signals. */
+/**
+ * Environment-level exceptions: the test never got a fair run (out of memory, network down). Line-anchored on purpose: the same words also
+ * appear in echoed source lines (`with pytest.raises(TimeoutError):`) and in captured stdout, which must NOT count.
+ */
+const ENV_EXC = "MemoryError|ConnectionRefusedError|ConnectionResetError|ConnectionAbortedError|gaierror|TimeoutError";
+
+/**
+ * pytest / unittest signals, calibrated on real captured output (test/fixtures/red/python, scripts/red-capture/python.mjs).
+ * Exception names are anchored to the start of a line (optionally behind pytest's `E   ` prefix) so that echoed test source and
+ * captured stdout that merely mention `ImportError` do not turn an assertion failure into an import failure.
+ */
 export const PYTHON_DETECTORS: Det[] = [
-  { kind: "infra", label: "interpreter/runner missing", re: /(?:python3?|py): can't open file|No module named '?_?pytest'?|Could not find '/ },
-  { kind: "import", label: "python module not found", re: /ModuleNotFoundError/ },
+  // ---- infra: runner/interpreter/config/environment, tests did not get a fair run -----------------------------------------------------
+  { kind: "infra", label: "interpreter/runner missing", re: /(?:python3?|py)(?:\.exe)?: can't (?:open file|find '__main__' module)|No module named '?_?pytest'?|Could not find '/ },
+  { kind: "infra", label: "command-line usage error", re: /^.*: error: (?:argument \S+|unrecognized arguments|the following arguments are required)/m },
+  { kind: "infra", label: "pytest crashed while configuring", re: /_pytest[\\/]config[\\/]__init__\.py", line \d+, in console_main/ },
+  { kind: "infra", label: "pytest plugin not importable", re: /Error importing plugin/ },
+  { kind: "infra", label: "pytest config error", re: /no section header defined|Missing required plugins|Check your '--rootdir' option|'minversion' requires pytest|No files were found in testpaths|not found in `markers` configuration option/ },
+  { kind: "infra", label: "pytest fixture/setup/teardown error", re: /^_+ ERROR at (?:setup|teardown) of /m },
+  { kind: "infra", label: "nothing selected", re: /^\d+ deselected in [\d.]+s\s*$/m },
+  { kind: "infra", label: "unittest fixture error (setUp/tearDown/setUpClass/setUpModule)", re: /^ERROR: (?:setUpClass|tearDownClass|setUpModule|tearDownModule) \(|, in (?:setUp|tearDown|setUpClass|tearDownClass|setUpModule|tearDownModule|asyncSetUp|asyncTearDown)\s*$/m },
+  { kind: "infra", label: "unittest cannot find the requested test", re: /_FailedTest[^\n]*\n-+\nAttributeError:/ },
+  { kind: "infra", label: "unittest start directory", re: /^ImportError: Start directory is not importable/m },
+  { kind: "infra", label: "environment exception", re: new RegExp(`^(?:E\\s+)?(?:[\\w.]+\\.)?(?:${ENV_EXC})\\b`, "m") },
+
+  // ---- import: a module or name could not be loaded, collection failed, the test never ran ---------------------------------------------
+  { kind: "import", label: "python module not found", re: /^(?:E\s+)?(?:\w+\.)*ModuleNotFoundError\b/m },
+  { kind: "import", label: "python import error", re: /^(?:E\s+)?(?:\w+\.)*ImportError\b/m },
   { kind: "import", label: "collection error", re: /ERROR collecting|errors? during collection/i },
+
+  // ---- assertion: the test body ran and an expectation failed ----------------------------------------------------------------------------
   { kind: "assertion", label: "pytest assert", re: /^\s*E\s+assert\b/m },
+  { kind: "assertion", label: "pytest assert (summary / --tb=line / --tb=no)", re: /^FAILED \S+ - assert\b|^.+:\d+: assert\b/m },
+  { kind: "assertion", label: "pytest.fail / DID NOT RAISE", re: /^(?:E\s+|FAILED \S+ - |.+:\d+:\s+)Failed: /m },
+  { kind: "assertion", label: "xfail(strict) passed", re: /\[XPASS\(strict\)\]/ },
+  { kind: "assertion", label: "doctest mismatch", re: /\bDocTestFailure\b/ },
+  { kind: "assertion", label: "unittest FAIL", re: /^FAIL: \S+ \(|^FAILED \([^)]*failures=\d+/m },
+  { kind: "assertion", label: "unittest unexpected success", re: /^UNEXPECTED SUCCESS: |unexpected successes=\d+/m },
 ];

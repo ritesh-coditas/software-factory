@@ -1,0 +1,24 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+________________________________ test_greeting ________________________________
+
+    def test_greeting():
+        greeting = "Hello, wrold! This is a rather long greeting string"
+>       assert greeting == "Hello, world! This is a rather long greeting string"
+E       AssertionError: assert 'Hello, wrold...eeting string' == 'Hello, world...eeting string'
+E         
+E         - Hello, world! This is a rather long greeting string
+E         ?          -
+E         + Hello, wrold! This is a rather long greeting string
+E         ?         +
+
+tests\test_a.py:3: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_greeting - AssertionError: assert 'Hello, wrold...eeting string' == 'Hello, world...eeting string'
+  
+  - Hello, world! This is a rather long greeting string
+  ?          -
+  + Hello, wrold! This is a rather long greeting string
+  ?         +
+1 failed in 0.88s

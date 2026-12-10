@@ -1,0 +1,53 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-assert-mixed-pass-fail
+
+ ❯ test/a.test.js (4 tests | 2 failed) 25ms
+   × broken 14ms
+   × also broken 2ms
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 2 passed (4)
+   Start at  14:05:03
+   Duration  738ms (transform 41%, import 37%, tests 14%, worker 8%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > broken
+AssertionError: expected 4 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ test/a.test.js:5:42
+      3| test("adds", () => { expect(add(1, 1)).toBe(2); });
+      4| test("doubles", () => { expect(double(2)).toBe(4); });
+      5| test("broken", () => { expect(add(2, 2)).toBe(5); });
+       |                                          ^
+      6| test("also broken", () => { expect(double(3)).toBe(7); });
+      7|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/a.test.js > also broken
+AssertionError: expected 6 to be 7 // Object.is equality
+
+- Expected
++ Received
+
+- 7
++ 6
+
+ ❯ test/a.test.js:6:47
+      4| test("doubles", () => { expect(double(2)).toBe(4); });
+      5| test("broken", () => { expect(add(2, 2)).toBe(5); });
+      6| test("also broken", () => { expect(double(3)).toBe(7); });
+       |                                               ^
+      7|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

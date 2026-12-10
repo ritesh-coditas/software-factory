@@ -1,0 +1,7 @@
+# exit: 1
+X
+
+Failed tests:
+
+✖ test\a.test.js (965.1536ms)
+  'test failed'

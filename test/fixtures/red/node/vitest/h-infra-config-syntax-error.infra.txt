@@ -1,0 +1,29 @@
+# exit: 1
+failed to load config from C:\work\rc\vitest-h-infra-config-syntax-error\vitest.config.mjs
+
+⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯⎯
+Error: Build failed with 1 error:
+
+[PARSE_ERROR] Expected `}` but found `EOF`
+   ╭─[ vitest.config.mjs:2:2 ]
+   │
+ 2 │ 
+   │  │ 
+   │  ╰─ `}` expected
+───╯
+
+    at aggregateBindingErrorsIntoJsError (file:///C:/repo/node_modules/rolldown/dist/shared/error-DOmpHbYe.mjs:110:18)
+    at unwrapBindingResult (file:///C:/repo/node_modules/rolldown/dist/shared/error-DOmpHbYe.mjs:78:128)
+    at #build (file:///C:/repo/node_modules/rolldown/dist/shared/rolldown-JuyotaBO.mjs:121:26)
+    at async bundleConfigFile (file:///C:/repo/node_modules/vite/dist/node/chunks/node.js:38778:12)
+    at async bundleAndLoadConfigFile (file:///C:/repo/node_modules/vite/dist/node/chunks/node.js:38674:18)
+    at async loadConfigFromFile (file:///C:/repo/node_modules/vite/dist/node/chunks/node.js:38635:42)
+    at async resolveConfig (file:///C:/repo/node_modules/vite/dist/node/chunks/node.js:38234:22)
+    at async resolveConfig (file:///C:/repo/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:9429:25)
+    at async createVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14221:17)
+    at async prepareVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14908:14) {
+  errors: [Getter/Setter]
+}
+
+
+

@@ -1,0 +1,3 @@
+# exit: 1
+src/a.ts(1,14): error TS2451: Cannot redeclare block-scoped variable 'a'.
+src/a.ts(2,14): error TS2451: Cannot redeclare block-scoped variable 'a'.

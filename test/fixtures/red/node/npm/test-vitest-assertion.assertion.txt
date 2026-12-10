@@ -1,0 +1,37 @@
+# exit: 1
+
+> p@1.0.0 test
+> vitest run
+
+
+ RUN  v5.1.2 C:/work/rc/npm-test-vitest-assertion
+
+ ❯ test/a.test.js (1 test | 1 failed) 33ms
+   × add 27ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  14:08:59
+   Duration  821ms (transform 40%, import 38%, tests 13%, worker 8%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > add
+AssertionError: expected 3 to be 4 // Object.is equality
+
+- Expected
++ Received
+
+- 4
++ 3
+
+ ❯ test/a.test.js:3:39
+      1| import { test, expect } from "vitest";
+      2| import { add } from "../src/math.js";
+      3| test("add", () => { expect(add(1, 2)).toBe(4); });
+       |                                       ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

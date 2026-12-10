@@ -1,0 +1,28 @@
+# exit: 1
+TAP version 13
+# Subtest: risky
+not ok 1 - risky
+  ---
+  duration_ms: 3.1073
+  type: 'test'
+  location: 'C:\\work\\rc\\node-test-h-assert-tap-thrown-error\\test\\a.test.js:4:1'
+  failureType: 'testCodeFailure'
+  error: 'not implemented'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    risky (file:///C:/work/rc/node-test-h-assert-tap-thrown-error/src/risky.js:1:33)
+    TestContext.<anonymous> (file:///C:/work/rc/node-test-h-assert-tap-thrown-error/test/a.test.js:4:23)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.start (node:internal/test_runner/test:1003:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 435.5462

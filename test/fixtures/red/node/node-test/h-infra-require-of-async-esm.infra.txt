@@ -1,0 +1,37 @@
+# exit: 1
+node:internal/modules/esm/module_job:510
+      throw new ERR_REQUIRE_ASYNC_MODULE(filename, parentFilename);
+      ^
+
+Error [ERR_REQUIRE_ASYNC_MODULE]: require() cannot be used on an ESM graph with top-level await. Use import() instead. To see where the top-level await comes from, use --experimental-print-required-tla.
+  From C:\work\rc\node-test-h-infra-require-of-async-esm\test\a.test.js 
+  Requiring C:\work\rc\node-test-h-infra-require-of-async-esm\src\tla.mjs 
+    at ModuleJobSync.runSync (node:internal/modules/esm/module_job:510:13)
+    at ModuleLoader.importSyncForRequire (node:internal/modules/esm/loader:449:47)
+    at loadESMFromCJS (node:internal/modules/cjs/loader:1577:24)
+    at Module._compile (node:internal/modules/cjs/loader:1742:5)
+    at Object..js (node:internal/modules/cjs/loader:1893:10)
+    at Module.load (node:internal/modules/cjs/loader:1480:32)
+    at Module._load (node:internal/modules/cjs/loader:1299:12)
+    at TracingChannel.traceSync (node:diagnostics_channel:328:14)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:244:24)
+    at Module.require (node:internal/modules/cjs/loader:1503:12) {
+  code: 'ERR_REQUIRE_ASYNC_MODULE'
+}
+
+Node.js v24.11.0
+✖ test\a.test.js (410.3165ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 470.7172
+
+✖ failing tests:
+
+test at test\a.test.js:1:1
+✖ test\a.test.js (410.3165ms)
+  'test failed'

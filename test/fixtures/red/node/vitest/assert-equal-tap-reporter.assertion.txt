@@ -1,0 +1,15 @@
+# exit: 1
+TAP version 13
+1..1
+not ok 1 - test/a.test.js # time=17.91ms {
+    1..1
+    not ok 1 - t # time=14.67ms
+        ---
+        error:
+            name: "AssertionError"
+            message: "expected 2 to be 3 // Object.is equality"
+        at: "C:/work/rc/vitest-assert-equal-tap-reporter/test/a.test.js:2:33"
+        actual: "2"
+        expected: "3"
+        ...
+}

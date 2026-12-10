@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(1,7): error TS6133: 'unused' is declared but its value is never read.

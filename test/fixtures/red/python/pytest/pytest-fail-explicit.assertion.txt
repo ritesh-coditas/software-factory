@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+________________________________ test_not_done ________________________________
+
+    def test_not_done():
+>       pytest.fail("feature not implemented yet")
+E       Failed: feature not implemented yet
+
+tests\test_a.py:5: Failed
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_not_done - Failed: feature not implemented yet
+1 failed in 0.51s

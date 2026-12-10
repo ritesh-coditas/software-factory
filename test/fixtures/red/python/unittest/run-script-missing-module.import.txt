@@ -1,0 +1,5 @@
+# exit: 1
+Traceback (most recent call last):
+  File "<TMP>\p127\tests\test_a.py", line 2, in <module>
+    import nothing_installed_here
+ModuleNotFoundError: No module named 'nothing_installed_here'

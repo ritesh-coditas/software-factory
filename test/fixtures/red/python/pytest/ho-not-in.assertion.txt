@@ -1,0 +1,21 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+    def test_x():
+>       assert "a" not in "banana"
+E       AssertionError: assert 'a' not in 'banana'
+E         
+E         'a' is contained here:
+E           banana
+E         ?  +
+
+tests\test_a.py:2: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - AssertionError: assert 'a' not in 'banana'
+  
+  'a' is contained here:
+    banana
+  ?  +
+1 failed in 0.25s

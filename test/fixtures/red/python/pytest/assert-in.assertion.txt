@@ -1,0 +1,14 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_in ___________________________________
+
+    def test_in():
+        names = ["ann", "bob"]
+>       assert "carol" in names
+E       AssertionError: assert 'carol' in ['ann', 'bob']
+
+tests\test_a.py:3: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_in - AssertionError: assert 'carol' in ['ann', 'bob']
+1 failed in 0.77s

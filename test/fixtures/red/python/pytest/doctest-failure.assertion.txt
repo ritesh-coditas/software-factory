@@ -1,0 +1,16 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_____________________________ [doctest] calc.add ______________________________
+002 Add two numbers.
+003 
+004     >>> add(1, 2)
+Expected:
+    4
+Got:
+    3
+
+<TMP>\p27\calc.py:4: DocTestFailure
+=========================== short test summary info ===========================
+FAILED calc.py::calc.add
+1 failed in 0.04s

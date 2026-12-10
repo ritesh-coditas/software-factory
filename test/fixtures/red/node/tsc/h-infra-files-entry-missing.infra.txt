@@ -1,0 +1,4 @@
+# exit: 2
+error TS6053: File 'C:/work/rc/tsc-h-infra-files-entry-missing/src/nope.ts' not found.
+  The file is in the program because:
+    Part of 'files' list in tsconfig.json

@@ -117,7 +117,7 @@ export interface LlmClient {
 /* ------------------------------------------------------------------ */
 
 /** Runs one coding-agent task in `task.cwd`. Default impl wraps runWorker(); tests inject a fake that writes files. */
-export type WorkerRunner = (task: WorkerTask, model: ModelRef, opts: { agentDir: string; transcriptPath?: string; thinkingLevel?: ThinkingLevel }) => Promise<WorkerResult>;
+export type WorkerRunner = (task: WorkerTask, model: ModelRef, opts: { agentDir: string; transcriptPath?: string; thinkingLevel?: ThinkingLevel; extraEnv?: Record<string, string> }) => Promise<WorkerResult>;
 
 /* ------------------------------------------------------------------ */
 /* Paths + deps                                                        */
@@ -215,6 +215,10 @@ export interface AcceptanceTestsArtifact {
   files: string[];
   /** Command that runs exactly these tests (testTargeted template filled, or the full suite). */
   cmd: string;
+  /** Directory (relative to the worktree root) `cmd` runs in; set for a test file inside a monorepo package. */
+  cwd?: string;
+  /** Further runs when the acceptance files span several packages (each with its own cwd). */
+  extra?: Array<{ cmd: string; cwd?: string }>;
   specVersion: number;
   /** Commit on the integration branch that contains the tests. */
   commitSha: string;

@@ -1,0 +1,16 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+    def test_x():
+        items = [1, 2]
+>       assert len(items) == 0
+E       assert 2 == 0
+E        +  where 2 = len([1, 2])
+
+tests\test_a.py:3: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - assert 2 == 0
+ +  where 2 = len([1, 2])
+1 failed in 0.16s

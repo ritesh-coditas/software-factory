@@ -1,0 +1,15 @@
+# exit: 1
+E                                                                        [100%]
+=================================== ERRORS ====================================
+__________________________ ERROR at setup of test_a ___________________________
+
+function = <function test_a at 0x000001A5C7D77100>
+
+    def setup_function(function):
+>       raise ValueError("setup exploded")
+E       ValueError: setup exploded
+
+tests\test_a.py:2: ValueError
+=========================== short test summary info ===========================
+ERROR tests/test_a.py::test_a - ValueError: setup exploded
+1 error in 0.12s

@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai/compat";
 import { classifyError } from "../models/failure.ts";
-import { createFactoryGuard, newGuardState, scrubEnv, type GuardOptions } from "./guard.ts";
+import { createFactoryGuard, newGuardState, scrubEnv, scrubExtraEnv, type GuardOptions } from "./guard.ts";
 import { buildSystemPrompt, buildUserPrompt } from "./prompt.ts";
 import { matchesAny } from "./scope.ts";
 import type { FailureReason, WorkerResult, WorkerStatus, WorkerTask } from "./types.ts";
@@ -26,6 +26,8 @@ export interface RunWorkerOptions {
   /** Isolated pi config dir. Never the user's ~/.pi so personal extensions/settings cannot leak in. */
   agentDir: string;
   thinkingLevel?: ThinkingLevelName;
+  /** Per-repo environment (venv, cache dirs) layered over the scrubbed bash env. Scrubbed again here: secrets never get through. */
+  extraEnv?: Record<string, string>;
   guard?: Partial<GuardOptions>;
   /** Revert (git checkout / delete) any change outside the whitelist after the run. Default true. */
   revertScopeViolations?: boolean;
@@ -60,7 +62,7 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   // Replace the built-in bash with one whose child environment has secrets stripped.
   const bash = createBashToolDefinition(task.cwd, {
     exposeSessionEnvironment: false,
-    spawnHook: (ctx) => ({ ...ctx, env: scrubEnv(ctx.env) }),
+    spawnHook: (ctx) => ({ ...ctx, env: { ...scrubEnv(ctx.env), ...scrubExtraEnv(opts.extraEnv) } }),
   });
 
   const { session } = await createAgentSession({

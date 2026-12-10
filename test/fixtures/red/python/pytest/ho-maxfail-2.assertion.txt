@@ -1,0 +1,22 @@
+# exit: 1
+FF
+================================== FAILURES ===================================
+___________________________________ test_a ____________________________________
+
+    def test_a():
+>       assert 0
+E       assert 0
+
+tests\test_a.py:2: AssertionError
+___________________________________ test_b ____________________________________
+
+    def test_b():
+>       assert 0
+E       assert 0
+
+tests\test_a.py:6: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_a - assert 0
+FAILED tests/test_a.py::test_b - assert 0
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 2 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+2 failed in 0.31s

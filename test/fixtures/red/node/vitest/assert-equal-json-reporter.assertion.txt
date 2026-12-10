@@ -1,0 +1,2 @@
+# exit: 1
+JSON report written to C:/work/rc/vitest-assert-equal-json-reporter/.vitest/json/output.json

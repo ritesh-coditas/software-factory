@@ -1,0 +1,35 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_sorted _________________________________
+
+data = [3, 1, 2]
+
+    def test_sorted(data):
+>       assert data == sorted(data)
+E       assert [3, 1, 2] == [1, 2, 3]
+E         
+E         At index 0 diff: 3 != 1
+E         
+E         Full diff:
+E           [
+E         +     3,
+E               1,
+E               2,
+E         -     3,
+E           ]
+
+tests\test_a.py:2: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_sorted - assert [3, 1, 2] == [1, 2, 3]
+  
+  At index 0 diff: 3 != 1
+  
+  Full diff:
+    [
+  +     3,
+        1,
+        2,
+  -     3,
+    ]
+1 failed in 0.20s

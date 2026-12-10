@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(2,26): error TS2341: Property 'secret' is private and only accessible within class 'C'.

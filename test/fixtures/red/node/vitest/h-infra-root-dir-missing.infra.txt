@@ -1,0 +1,14 @@
+# exit: 1
+
+⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯⎯
+Error: Root path does not exist or is not a directory: C:/work/rc/vitest-h-infra-root-dir-missing/nope
+    at resolveTestConfig (file:///C:/repo/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:8928:80)
+    at resolveConfig (file:///C:/repo/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:9430:21)
+    at async createVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14221:17)
+    at async prepareVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14908:14)
+    at async startVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14826:14)
+    at async start (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:2387:15)
+    at async CAC.run (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:2363:2)
+
+
+

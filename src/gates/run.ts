@@ -1,6 +1,9 @@
+import path from "node:path";
 import { runShell } from "../eval/gitutil.ts";
 import type { GateResult } from "../schemas/index.ts";
 import { type BaselineStatus, type GateDef, type ShellRunner, isBlockingFailure } from "./defs.ts";
+import { extractFailedTests, matchesFlaky } from "../onboard/flaky.ts";
+import { isInsideDir } from "./packages.ts";
 import { type DiffInfo, type DiffLimits, type DiffStat, DEFAULT_DIFF_LIMITS, checkDiffSize, gitDiffStat } from "./diffSize.ts";
 import { checkRedOnBase } from "./red.ts";
 import { checkScope } from "./scopeGate.ts";
@@ -26,6 +29,13 @@ export interface GateContext {
   diff?: DiffStat;
   limits?: DiffLimits;
   baseRef?: string;
+  /**
+   * Quarantined flaky test ids (from onboarding's repeated baseline), applied to every command gate. A command gate that fails now
+   * with ONLY quarantined tests failing is not blamed on the candidate (reported with `baselineBroken: true` + an explanation).
+   */
+  flakyTests?: string[];
+  /** Same, per gate name (e.g. `test@packages/a` -> its own flaky list). Merged with `flakyTests`. */
+  flakyByGate?: Record<string, string[]>;
 }
 
 export interface RunGatesOptions {
@@ -45,6 +55,12 @@ const BROKEN = new Set<BaselineStatus>(["fail", "timeout"]);
 
 function base(def: GateDef): Pick<GateResult, "name" | "required"> {
   return { name: def.name, required: def.required };
+}
+
+/** Directory a command gate runs in: `opts.cwd`, or `opts.cwd/def.cwd` for a package-scoped gate. undefined = the def's cwd escapes the worktree. */
+function gateCwd(def: GateDef, opts: RunGatesOptions): string | undefined {
+  if (!def.cwd) return opts.cwd;
+  return isInsideDir(def.cwd) ? path.join(opts.cwd, def.cwd) : undefined;
 }
 
 async function runOne(def: GateDef, opts: RunGatesOptions, diffCache: { v?: DiffInfo }): Promise<GateResult> {
@@ -68,15 +84,19 @@ async function runOne(def: GateDef, opts: RunGatesOptions, diffCache: { v?: Diff
     }
     case "red_on_base": {
       if (!def.cmd) return fin({ status: "error", detail: "red_on_base gate has no cmd" });
-      const r = await checkRedOnBase({ run: opts.run, cmd: def.cmd, cwd: opts.cwd, timeoutMs: def.timeoutMs });
+      const dir = gateCwd(def, opts);
+      if (!dir) return fin({ status: "error", detail: `gate cwd "${def.cwd}" escapes the worktree` });
+      const r = await checkRedOnBase({ run: opts.run, cmd: def.cmd, cwd: dir, timeoutMs: def.timeoutMs });
       return fin({ status: r.ok ? "pass" : "fail", exitCode: r.exitCode, outputTail: boundTail(r.outputTail), detail: r.detail });
     }
     case "command": {
       if (!def.cmd) return fin({ status: "error", detail: "command gate has no cmd" });
+      const dir = gateCwd(def, opts);
+      if (!dir) return fin({ status: "error", detail: `gate cwd "${def.cwd}" escapes the worktree` });
       const run = opts.run ?? runShell;
       let res;
       try {
-        res = await run(def.cmd, opts.cwd, def.timeoutMs);
+        res = await run(def.cmd, dir, def.timeoutMs);
       } catch (e) {
         return markBaseline(def, opts, fin({ status: "error", exitCode: null, detail: `runner threw: ${(e as Error).message}` }));
       }
@@ -84,11 +104,34 @@ async function runOne(def: GateDef, opts: RunGatesOptions, diffCache: { v?: Diff
       if (res.timedOut) return markBaseline(def, opts, fin({ ...common, status: "error", detail: `timed out after ${def.timeoutMs}ms` }));
       if (res.code === 0) return fin({ ...common, status: "pass" });
       if (res.code === null) return markBaseline(def, opts, fin({ ...common, status: "error", detail: "terminated without an exit code (signal / killed)" }));
-      return markBaseline(def, opts, fin({ ...common, status: "fail", detail: `exit code ${res.code}` }));
+      return markBaseline(def, opts, flakyExclusion(def, ctx, res.tail, fin({ ...common, status: "fail", detail: `exit code ${res.code}` })));
     }
     default:
       return fin({ status: "error", detail: `unsupported gate kind "${String(def.kind)}"` });
   }
+}
+
+/**
+ * Flaky quarantine ("blame exclusion"). A command gate that fails now has its failing test ids parsed from the output tail and compared
+ * with the quarantined flaky tests for this gate:
+ *  - every failing test is quarantined      -> flagged `baselineBroken: true` ("only quarantined flaky tests failed; not blamed"): the
+ *    existing ranking / isBlockingFailure already treat that as non-blaming;
+ *  - some are quarantined, some are not     -> stays a normal failure (a regression); the detail lists both groups;
+ *  - nothing parseable, no flaky list, or the output tail may be truncated -> untouched (unknown is never excused).
+ */
+function flakyExclusion(def: GateDef, ctx: GateContext, tail: string, r: GateResult): GateResult {
+  const flaky = [...(ctx.flakyByGate?.[def.name] ?? []), ...(ctx.flakyTests ?? [])];
+  if (flaky.length === 0) return r;
+  const failing = extractFailedTests(tail);
+  if (failing.length === 0) return r;
+  const quarantined = failing.filter((t) => matchesFlaky(t, flaky));
+  if (quarantined.length === 0) return r;
+  const fresh = failing.filter((t) => !quarantined.includes(t));
+  const list = (xs: string[]) => xs.slice(0, 8).join(", ") + (xs.length > 8 ? `, +${xs.length - 8} more` : "");
+  if (fresh.length > 0) return { ...r, detail: `${r.detail ?? ""}; failing tests: ${list(fresh)} (not known flaky: regression); ${list(quarantined)} (quarantined flaky)`.replace(/^; /, "") };
+  // The tail holds only the last ~6000 chars: with a full-size tail, earlier failures may have been cut off, so do not excuse the gate.
+  if (tail.length >= 5900) return { ...r, detail: `${r.detail ?? ""}; parsed failures are all quarantined flaky tests (${list(quarantined)}) but the output was truncated, so earlier failures cannot be ruled out`.replace(/^; /, "") };
+  return { ...r, baselineBroken: true, detail: `${r.detail ?? ""}; only quarantined flaky tests failed (${list(quarantined)}); not blamed on the candidate`.replace(/^; /, "") };
 }
 
 /**

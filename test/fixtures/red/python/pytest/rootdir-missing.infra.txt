@@ -1,0 +1,3 @@
+# exit: 4
+ERROR: Directory '<TMP>\p65\does_not_exist_dir' not found. Check your '--rootdir' option.
+

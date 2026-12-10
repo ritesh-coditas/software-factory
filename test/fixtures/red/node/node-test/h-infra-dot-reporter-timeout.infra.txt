@@ -1,0 +1,7 @@
+# exit: 1
+X
+
+Failed tests:
+
+✖ slow (116.3164ms)
+  'test timed out after 100ms'

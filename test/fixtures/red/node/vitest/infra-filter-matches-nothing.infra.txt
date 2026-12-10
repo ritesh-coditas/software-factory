@@ -1,0 +1,10 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-infra-filter-matches-nothing
+
+No test files found, exiting with code 1
+
+filter: test/nope.test.js
+include: **/*.{test,spec}.?(c|m)[jt]s?(x)
+exclude:  **/node_modules/**, **/.git/**
+

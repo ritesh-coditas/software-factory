@@ -1,0 +1,32 @@
+# exit: 1
+node:internal/modules/esm/assert:88
+        throw new ERR_IMPORT_ATTRIBUTE_MISSING(url, 'type', validType);
+              ^
+
+TypeError [ERR_IMPORT_ATTRIBUTE_MISSING]: Module "file:///C:/work/rc/node-test-h-import-json-without-attribute/data.json" needs an import attribute of "type: json"
+    at validateAttributes (node:internal/modules/esm/assert:88:15)
+    at defaultLoad (node:internal/modules/esm/load:104:3)
+    at ModuleLoader.load (node:internal/modules/esm/loader:841:12)
+    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:612:31)
+    at #createModuleJob (node:internal/modules/esm/loader:643:36)
+    at #getJobFromResolveResult (node:internal/modules/esm/loader:353:34)
+    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:318:41) {
+  code: 'ERR_IMPORT_ATTRIBUTE_MISSING'
+}
+
+Node.js v24.11.0
+✖ test\a.test.js (392.3357ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 450.2042
+
+✖ failing tests:
+
+test at test\a.test.js:1:1
+✖ test\a.test.js (392.3357ms)
+  'test failed'

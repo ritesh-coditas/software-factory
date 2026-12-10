@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_raises _________________________________
+
+    def test_raises():
+>       with pytest.raises(ValueError):
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests\test_a.py:6: Failed
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_raises - Failed: DID NOT RAISE <class 'ValueError'>
+1 failed in 0.49s

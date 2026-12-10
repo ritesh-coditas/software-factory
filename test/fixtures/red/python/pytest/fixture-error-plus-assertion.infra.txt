@@ -1,0 +1,23 @@
+# exit: 1
+FE                                                                       [100%]
+=================================== ERRORS ====================================
+_____________________ ERROR at setup of test_uses_broken ______________________
+
+    @pytest.fixture
+    def broken():
+>       raise RuntimeError("fixture failed")
+E       RuntimeError: fixture failed
+
+conftest.py:6: RuntimeError
+================================== FAILURES ===================================
+________________________________ test_asserts _________________________________
+
+    def test_asserts():
+>       assert 1 == 2
+E       assert 1 == 2
+
+tests\test_a.py:2: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_asserts - assert 1 == 2
+ERROR tests/test_a.py::test_uses_broken - RuntimeError: fixture failed
+1 failed, 1 error in 0.15s

@@ -1,0 +1,26 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-assert-missing-export-called
+
+ ❯ test/a.test.js (1 test | 1 failed) 11ms
+   × triple 8ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  14:05:41
+   Duration  630ms (import 41%, transform 40%, worker 11%, tests 8%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > triple
+TypeError: triple is not a function
+ ❯ test/a.test.js:3:31
+      1| import { test, expect } from "vitest";
+      2| import { triple } from "../src/math.js";
+      3| test("triple", () => { expect(triple(2)).toBe(6); });
+       |                               ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

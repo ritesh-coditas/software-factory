@@ -1,0 +1,14 @@
+# exit: 1
+.E
+======================================================================
+ERROR: tearDownClass (tests.test_a.T)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p212\tests\test_a.py", line 7, in tearDownClass
+    raise RuntimeError("cleanup failed")
+RuntimeError: cleanup failed
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

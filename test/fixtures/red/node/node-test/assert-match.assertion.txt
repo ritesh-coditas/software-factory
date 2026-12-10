@@ -1,0 +1,31 @@
+# exit: 1
+✖ m (2.8722ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 206.7871
+
+✖ failing tests:
+
+test at test\a.test.js:3:1
+✖ m (2.8722ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /xyz/. Input:
+  
+  'abc'
+  
+      at TestContext.<anonymous> (file:///C:/work/rc/node-test-assert-match/test/a.test.js:3:26)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'abc',
+    expected: /xyz/,
+    operator: 'match',
+    diff: 'simple'
+  }

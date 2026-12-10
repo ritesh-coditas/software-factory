@@ -1,0 +1,22 @@
+# exit: 1
+FE
+======================================================================
+ERROR: test_b (tests.test_a.B.test_b)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p148\tests\test_a.py", line 11, in setUp
+    raise RuntimeError("fixture failed")
+RuntimeError: fixture failed
+
+======================================================================
+FAIL: test_fail (tests.test_a.A.test_fail)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p148\tests\test_a.py", line 6, in test_fail
+    self.assertEqual(1, 2)
+AssertionError: 1 != 2
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+FAILED (failures=1, errors=1)

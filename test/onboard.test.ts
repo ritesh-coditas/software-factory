@@ -237,6 +237,8 @@ describe("baseline with injected runner", () => {
         [/^npm run build$/, { code: 0, tail: big }],
       ],
       (c) =>
+        // the dependency install runs in a factory-owned deps dir (not the snapshot): only the baseline commands are checked here
+        !/^npm ci/.test(c.cmd) &&
         seen.push({
           cmd: c.cmd,
           cwdExists: fs.existsSync(c.cwd),
@@ -244,11 +246,13 @@ describe("baseline with injected runner", () => {
           hasPkg: fs.existsSync(path.join(c.cwd, "package.json")),
         }),
     );
-    const c = await onboardRepo({ sourcePath: dir, dataDir: data, runBaseline: true, approveHostExec: true, run, timeouts: { test: 1234, lint: 777 } });
+    const c = await onboardRepo({ sourcePath: dir, dataDir: data, runBaseline: true, approveHostExec: true, baselineRuns: 1, run, timeouts: { test: 1234, lint: 777 } });
 
-    expect(calls.map((x) => x.cmd)).toEqual(["npm ci", "npm run build", "npm run typecheck", "npm run lint", "npm test"]);
+    // the node env provider installs into a factory-owned dir with cache flags, so only the prefix is pinned
+    expect(calls.map((x) => x.cmd.replace(/^npm ci .*/, "npm ci"))).toEqual(["npm ci", "npm run build", "npm run typecheck", "npm run lint", "npm test"]);
     expect(seen.every((s) => s.cwdExists && s.commits === 1 && s.hasPkg)).toBe(true);
-    expect(calls.every((x) => x.cwd.startsWith(path.join(data, "tmp")))).toBe(true);
+    expect(calls.filter((x) => !/^npm ci/.test(x.cmd)).every((x) => x.cwd.startsWith(path.join(data, "tmp")))).toBe(true);
+    expect(calls.filter((x) => /^npm ci/.test(x.cmd)).every((x) => x.cwd.startsWith(path.join(data, "repos")))).toBe(true);
     expect(calls.find((x) => x.cmd === "npm test")?.timeoutMs).toBe(1234);
 
     expect(c.commands.build?.baseline).toBe("pass");
@@ -266,12 +270,14 @@ describe("baseline with injected runner", () => {
 
   it("setup failure: commands are not_run and the failure is stated", async () => {
     const { dir } = fullRepo();
-    const { run, calls } = fakeRun([[/^npm ci$/, { code: 1, tail: "ENOTFOUND registry" }]]);
-    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, run });
-    expect(calls.map((x) => x.cmd)).toEqual(["npm ci"]);
+    const { run, calls } = fakeRun([[/^npm ci/, { code: 1, tail: "ENOTFOUND registry" }]]);
+    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, baselineRuns: 1, run });
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((x) => /^npm ci/.test(x.cmd))).toBe(true); // install only (the provider may retry once with --ignore-scripts); no build/test ran
     expect(c.commands.test?.baseline).toBe("not_run");
     expect(c.commands.build?.baseline).toBe("not_run");
-    expect(c.warnings.some((w) => /setup `npm ci` failed.*NOT run.*ENOTFOUND/.test(w))).toBe(true);
+    expect(c.warnings.some((w) => /ENOTFOUND/.test(w))).toBe(true);
+    expect(c.warnings.some((w) => /NOT run/.test(w))).toBe(true);
   });
 
   it("a runner that throws is recorded as a failure, not a crash", async () => {
@@ -291,7 +297,7 @@ describe("baseline with injected runner", () => {
   it("async runners are supported; baseline not requested leaves not_run and says so", async () => {
     const { dir } = client(files({ "package.json": NODE_TEST_PKG, "test/a.test.js": PASSING }));
     const calls: string[] = [];
-    const c1 = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, run: async (cmd) => (calls.push(cmd), ok("async ok")) });
+    const c1 = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, baselineRuns: 1, run: async (cmd) => (calls.push(cmd), ok("async ok")) });
     expect(c1.commands.test).toMatchObject({ baseline: "pass", baselineTail: "async ok" });
     const c2 = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), run: async (cmd) => (calls.push(`unexpected ${cmd}`), ok()) });
     expect(calls).toEqual(["npm test"]);
@@ -307,7 +313,7 @@ describe("baseline with injected runner", () => {
     const data = dataDir();
     const seenMarker: string[] = [];
     const { run, calls } = fakeRun([], (c) => seenMarker.push(fs.readFileSync(path.join(c.cwd, "node_modules", "left", "marker.txt"), "utf8")));
-    const c = await onboardRepo({ sourcePath: dir, dataDir: data, runBaseline: true, approveHostExec: true, linkDeps: true, run });
+    const c = await onboardRepo({ sourcePath: dir, dataDir: data, runBaseline: true, approveHostExec: true, linkDeps: true, baselineRuns: 1, run });
     expect(c.linkDeps).toBe(true);
     expect(calls.map((x) => x.cmd)).not.toContain("npm ci");
     expect(seenMarker.length).toBe(4);
@@ -322,8 +328,26 @@ describe("baseline with injected runner", () => {
     const { run, calls } = fakeRun();
     const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, linkDeps: true, run });
     expect(c.linkDeps).toBe(false);
-    expect(calls[0]?.cmd).toBe("npm ci");
+    expect(calls[0]?.cmd).toMatch(/^npm ci/);
     expect(c.warnings.some((w) => /no node_modules/.test(w))).toBe(true);
+  });
+});
+
+describe("baseline repeats", () => {
+  it("runs the test command three times by default; a test that flips is quarantined, not blamed", async () => {
+    const { dir } = client(files({ "package.json": NODE_TEST_PKG, "test/a.test.js": PASSING }));
+    let n = 0;
+    const calls: string[] = [];
+    const run: CommandRunner = (cmd) => {
+      calls.push(cmd);
+      n += 1;
+      return n === 2 ? { code: 1, timedOut: false, tail: "not ok 1 - flips sometimes\n", ms: 1 } : { code: 0, timedOut: false, tail: "ok 1 - flips sometimes\n", ms: 1 };
+    };
+    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, run });
+    expect(calls.filter((x) => x === "npm test")).toHaveLength(3);
+    expect(c.commands.test?.baselineRuns).toEqual(["pass", "fail", "pass"]);
+    expect(c.commands.test?.flaky).toEqual(["flips sometimes"]);
+    expect(c.warnings.some((w) => /flaky tests quarantined/.test(w))).toBe(true);
   });
 });
 

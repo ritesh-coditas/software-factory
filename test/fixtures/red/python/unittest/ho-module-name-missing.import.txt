@@ -1,0 +1,17 @@
+# exit: 1
+E
+======================================================================
+ERROR: no_such_test_module (unittest.loader._FailedTest.no_such_test_module)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: no_such_test_module
+Traceback (most recent call last):
+  File "C:\Program Files\Python311\Lib\unittest\loader.py", line 162, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'no_such_test_module'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

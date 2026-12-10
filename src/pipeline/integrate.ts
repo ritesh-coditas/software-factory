@@ -1,10 +1,11 @@
 import { isBlockingFailure } from "../gates/defs.ts";
+import { gitDiffStat } from "../gates/diffSize.ts";
 import { boundTail, runGates } from "../gates/run.ts";
 import type { GateResult } from "../schemas/index.ts";
 import { commitAll, headSha } from "../vcs/hygiene.ts";
 import { tryGit } from "../vcs/util.ts";
-import { clip, ensureIntegration } from "./common.ts";
-import { baselineFor, integrationGateDefs } from "./gatedefs.ts";
+import { clip, ensureIntegration, repoShell } from "./common.ts";
+import { baselineFor, flakyFor, integrationGateDefs } from "./gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type ImplementationLedger, type IntegrationArtifact, type Stage, type StageResult } from "./types.ts";
 
 /** Pseudo gate: the committed acceptance test files are byte-identical to the ones that were red on base. */
@@ -61,11 +62,11 @@ export const integrateStage: Stage = async ({ deps, wo, repo }): Promise<StageRe
     gates.push(pseudo(GATE_HEAD_ADVANCED, beyond !== undefined && beyond > 0, beyond ? undefined : `integration HEAD ${head.slice(0, 8)} has no commit beyond the acceptance tests: nothing was implemented`));
 
     const ran = await runGates({
-      defs: integrationGateDefs(repo, { cmd: acc.cmd }),
+      defs: integrationGateDefs(repo, { cmd: acc.cmd, cwd: acc.cwd, extra: acc.extra }, "integration", gitDiffStat(integ.path, integ.baseSha).paths),
       cwd: integ.path,
       baseline: baselineFor(repo),
-      run: deps.shell,
-      ctx: { baseRef: integ.baseSha },
+      run: repoShell(deps, repo),
+      ctx: { baseRef: integ.baseSha, flakyByGate: flakyFor(repo) },
       phase: "integration",
     });
     gates.push(...ran.map((g) => ({ ...g, ...(g.outputTail ? { outputTail: boundTail(g.outputTail) } : {}), ...(g.detail ? { detail: clip(g.detail, 1000) } : {}) })));

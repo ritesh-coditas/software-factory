@@ -1,0 +1,25 @@
+# exit: 1
+test_x (tests.test_a.T.test_x) ... 
+  test_x (tests.test_a.T.test_x) (n=1) ... FAIL
+  test_x (tests.test_a.T.test_x) (n=2) ... FAIL
+
+======================================================================
+FAIL: test_x (tests.test_a.T.test_x) (n=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p200\tests\test_a.py", line 9, in test_x
+    self.assertEqual(add(n, n), n * 3)
+AssertionError: 2 != 3
+
+======================================================================
+FAIL: test_x (tests.test_a.T.test_x) (n=2)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p200\tests\test_a.py", line 9, in test_x
+    self.assertEqual(add(n, n), n * 3)
+AssertionError: 4 != 6
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (failures=2)

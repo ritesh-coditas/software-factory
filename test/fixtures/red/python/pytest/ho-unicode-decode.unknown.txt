@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+    def test_x():
+>       assert b"\xff\xfe".decode("utf-8") == ""
+E       UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
+
+tests\test_a.py:2: UnicodeDecodeError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
+1 failed in 0.29s

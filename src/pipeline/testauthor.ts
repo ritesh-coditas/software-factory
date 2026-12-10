@@ -7,10 +7,10 @@ import { checkScope, normalizeRepoPath } from "../gates/scopeGate.ts";
 import { SpecSchema, type RepoConfig, type Spec } from "../schemas/index.ts";
 import { commitAll, headSha, leftovers } from "../vcs/hygiene.ts";
 import { tryGit } from "../vcs/util.ts";
-import { clip, ensureIntegration, lastEvent, recordUsage, type Integration } from "./common.ts";
+import { clip, ensureIntegration, lastEvent, recordUsage, repoShell, type Integration } from "./common.ts";
 import { maxTokensFor, resolveRoles } from "./config.ts";
 import { buildContextPack } from "./context.ts";
-import { acceptanceCmd } from "./gatedefs.ts";
+import { acceptanceCmdFor } from "./gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
 
 /** Artifact kind: one entry per test-author attempt (files, command, output tail, red class), used for retry prompts and audit. */
@@ -362,7 +362,7 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
     if (!specArt) return escalate("test author: no spec artifact for this work order");
     const spec = specArt.body;
 
-    if (acceptanceCmd(repo, ["probe.test"]) === undefined) return escalate("repo has no test command");
+    if (acceptanceCmdFor(repo, ["probe.test"]) === undefined) return escalate("repo has no test command");
 
     const roles = resolveRoles(deps.models, deps.config).testAuthor;
     if (roles.length === 0) return escalate("test author model failed: no test_author model configured");
@@ -421,17 +421,31 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       fs.writeFileSync(abs, f.content);
     }
-    const cmd = acceptanceCmd(repo, paths)!;
+    const plan = acceptanceCmdFor(repo, paths);
+    if (!plan) return escalate("repo has no test command for the authored test files");
+    const cmd = plan.cmd;
     const keep = new Set(paths);
     // The first run must be red for the right reason; further runs on the same unchanged base must agree with it (flake check).
-    const red = await checkRedStable({
-      run: deps.shell,
+    // Files spanning several monorepo packages give one run per package; every one of them must be red for the right reason.
+    let red = await checkRedStable({
+      run: repoShell(deps, repo),
       cmd,
-      cwd: integ.path,
+      cwd: path.join(integ.path, plan.cwd ?? ""),
       timeoutMs: repo.commands.test?.timeoutMs,
       runs: deps.config.testAuthor.redRuns,
       between: () => dropRunSideEffects(integ, keep),
     });
+    for (const extra of red.ok ? (plan.extra ?? []) : []) {
+      red = await checkRedStable({
+        run: repoShell(deps, repo),
+        cmd: extra.cmd,
+        cwd: path.join(integ.path, extra.cwd ?? ""),
+        timeoutMs: repo.commands.test?.timeoutMs,
+        runs: deps.config.testAuthor.redRuns,
+        between: () => dropRunSideEffects(integ, keep),
+      });
+      if (!red.ok) break;
+    }
     if (!red.ok) {
       resetToBase(integ);
       const prefix = red.flaky ? "" : `${REJECTION_PREFIX.red} `;
@@ -442,7 +456,7 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
     dropRunSideEffects(integ, keep);
     const commitSha = commitAll(integ.path, `factory: acceptance tests for ${wo.id}`) ?? headSha(integ.path);
     putAttempt({ files, cmd, outputTail: red.outputTail, redClass: red.reason });
-    const body: AcceptanceTestsArtifact = { files: paths, cmd, specVersion: specArt.version, commitSha, redEvidence: red.outputTail };
+    const body: AcceptanceTestsArtifact = { files: paths, cmd, ...(plan.cwd ? { cwd: plan.cwd } : {}), ...(plan.extra && plan.extra.length > 0 ? { extra: plan.extra } : {}), specVersion: specArt.version, commitSha, redEvidence: red.outputTail };
     deps.store.putArtifact(wo.id, ARTIFACT.acceptanceTests, body);
     return { type: "tests_authored", payload: { testFiles: paths }, actor: "model", usage };
   } catch (e) {

@@ -1,0 +1,13 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________________________________ test_x ____________________________________
+
+    def test_x():
+>       assert [][0] == 1
+E       IndexError: list index out of range
+
+tests\test_a.py:2: IndexError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_x - IndexError: list index out of range
+1 failed in 0.31s

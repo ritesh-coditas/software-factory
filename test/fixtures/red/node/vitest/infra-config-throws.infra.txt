@@ -1,0 +1,18 @@
+# exit: 1
+failed to load config from C:\work\rc\vitest-infra-config-throws\vitest.config.mjs
+
+⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯⎯
+Error: config exploded
+    at file:///C:/repo/node_modules/.vite-temp/vitest.config.mjs.timestamp-1796891790253-03b59a4d181bc8.mjs:2:7
+    at ModuleJob.run (node:internal/modules/esm/module_job:377:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:691:26)
+    at async loadConfigFromBundledFile (file:///C:/repo/node_modules/vite/dist/node/chunks/node.js:38829:12)
+    at async bundleAndLoadConfigFile (file:///C:/repo/node_modules/vite/dist/node/chunks/node.js:38675:21)
+    at async loadConfigFromFile (file:///C:/repo/node_modules/vite/dist/node/chunks/node.js:38635:42)
+    at async resolveConfig (file:///C:/repo/node_modules/vite/dist/node/chunks/node.js:38234:22)
+    at async resolveConfig (file:///C:/repo/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:9429:25)
+    at async createVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14221:17)
+    at async prepareVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14908:14)
+
+
+
