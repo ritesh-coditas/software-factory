@@ -7,6 +7,7 @@ import { assertHostExecApproved, loadRepoConfig } from "../onboard/index.ts";
 import { openStore } from "../store/index.ts";
 import type { WorkerResult } from "../worker/types.ts";
 import { loadPipelineConfig } from "./config.ts";
+import { computeStamp } from "./stamp.ts";
 import type { LlmClient, ModelRef, Paths, PipelineDeps, WorkerRunner } from "./types.ts";
 
 /** Repo root (this file lives in <root>/src/pipeline). */
@@ -108,6 +109,7 @@ export async function buildDeps(o: BuildDepsOptions): Promise<PipelineDeps> {
     shell: runShell,
     now: () => new Date(),
     log: (msg) => console.error(msg),
+    stamp: computeStamp(config, config.roles),
     loadRepo: (repoId) => loadApprovedRepo(paths.dataDir, repoId),
   };
 }

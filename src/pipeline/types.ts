@@ -143,6 +143,8 @@ export interface PipelineDeps {
   shell: ShellRunner;
   now: () => Date;
   log: (msg: string) => void;
+  /** When set, stamped into every recorded attempt (`detail.stamp`) so results trace back to config + prompts. */
+  stamp?: { configHash: string; promptHash: string };
   /** Loads the onboarded repo config (default: loadRepoConfig(dataDir, repoId)). Throws if the repo is not onboarded. */
   loadRepo: (repoId: string) => RepoConfig;
 }

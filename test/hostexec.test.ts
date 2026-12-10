@@ -17,7 +17,9 @@ import {
 } from "../src/onboard/index.ts";
 import { loadApprovedRepo } from "../src/pipeline/deps.ts";
 import { RepoConfigSchema } from "../src/schemas/index.ts";
+import { runWorkOrder } from "../src/pipeline/orchestrator.ts";
 import { buildRepo } from "./eval-fixture.ts";
+import { fakeWorker, makeFixture } from "./helpers/pipelineFixture.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory hostexec test "));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -95,6 +97,25 @@ describe("every path that runs client code refuses an unapproved repo", () => {
     revokeHostExec(data, "p2", "dana");
     expect(() => loadApprovedRepo(data, "p2")).toThrow(HostExecRefused);
     expect(() => loadApprovedRepo(data, "nope")).toThrow(/not onboarded/);
+  });
+
+  it("path 2b - a work order on an unapproved repo escalates at its first stage; no stage, model or worker ever runs", async () => {
+    const worker = fakeWorker(() => null);
+    const f = await makeFixture({ worker });
+    try {
+      f.deps.loadRepo = (id) => loadApprovedRepo(f.dataDir, id);
+      const wo = f.newWorkOrder();
+      const r = await runWorkOrder(f.deps, wo.id, { owner: "t" });
+      expect(r.stoppedBecause).toBe("escalated");
+      const now = f.store.getWorkOrder(wo.id)!;
+      expect(now.escalationReason).toMatch(/refusing to run work orders.*host-execution approval/);
+      expect(f.store.listAttempts(wo.id)).toHaveLength(0);
+      expect(worker.calls).toHaveLength(0);
+      approveHostExec(f.dataDir, "client", "tester");
+      expect(loadApprovedRepo(f.dataDir, "client").hostExec?.by).toBe("tester");
+    } finally {
+      f.cleanup();
+    }
   });
 
   it("path 3 - eval mining: refused without the flag, before any git or shell work", async () => {

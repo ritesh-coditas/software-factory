@@ -423,6 +423,7 @@ function recordRound(u: UnitCtx, w: WorkUnit, round: number, outcomes: Outcome[]
           workerStatus: o.workerStatus,
           failure: o.failure,
           reasons: r.reasons,
+          ...(u.deps.stamp ? { stamp: u.deps.stamp } : {}),
           ...(o.candId === winnerId ? {} : mergeError && !r.disqualified ? { mergeError } : {}),
         },
       });

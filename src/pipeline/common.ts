@@ -46,7 +46,8 @@ export function ensureIntegration(deps: PipelineDeps, wo: WorkOrder, repo: RepoC
 export function recordUsage(deps: PipelineDeps, woId: string, stage: string, model: ModelRef | string, usage: Usage, status: Attempt["status"] = "passed", detail?: unknown): void {
   const name = typeof model === "string" ? model : `${model.provider}/${model.id}`;
   const n = deps.store.listAttempts(woId, { taskId: stage }).length + 1;
-  deps.store.recordAttempt({ woId, taskId: stage, candidateId: `m${n}`, model: name, status, tokensIn: usage.tokensIn, tokensOut: usage.tokensOut, usd: usage.usd, detail });
+  const stamped = deps.stamp ? { ...(detail && typeof detail === "object" && !Array.isArray(detail) ? (detail as Record<string, unknown>) : detail === undefined ? {} : { value: detail }), stamp: deps.stamp } : detail;
+  deps.store.recordAttempt({ woId, taskId: stage, candidateId: `m${n}`, model: name, status, tokensIn: usage.tokensIn, tokensOut: usage.tokensOut, usd: usage.usd, detail: stamped });
 }
 
 export function totalUsage(deps: PipelineDeps, woId: string): Usage {

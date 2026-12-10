@@ -9,6 +9,11 @@ import { loadCases, saveCases } from "./eval/cases.ts";
 import { collectCases, listCandidates, MINE_DEFAULTS } from "./eval/mine.ts";
 import { renderEvalMarkdown, summarizeEval } from "./eval/report.ts";
 import { DEFAULT_EVAL_BUDGET, runEval, type EvalRecord } from "./eval/run.ts";
+import { loadPipelineRecords, writePipelineReport } from "./eval/pipeline-report.ts";
+import { fromWorkerRecord, runPipelineEval, type PipelineEvalRecord } from "./eval/pipeline.ts";
+import { createTokenBucket } from "./eval/limiter.ts";
+import { renderScreenSheet, screenCase } from "./eval/review.ts";
+import { freezeHeldout, loadCasesGuarded, splitCases } from "./eval/split.ts";
 import { runProbe, type ProbeRecord } from "./spike/probe.ts";
 import { renderMarkdown, shortlist, summarize } from "./spike/report.ts";
 
@@ -26,6 +31,20 @@ M1 eval (replay mined fix commits on any local git repo):
   npm run eval:collect -- --repo <path> [options]     mine + validate cases -> .factory-evals/<repo>.cases.jsonl
   npm run eval:run -- --cases <file...> [options]     run models over the cases with runWorker(), ground-truth judged
   npm run eval:report -- <runDir>                     rebuild eval report.md from results.jsonl
+
+M7 pipeline eval (E0: arm A worker-only, B full pipeline, C oracle tests; judged by withheld tests):
+  npm run eval:split -- --cases a.jsonl,b.jsonl --seed <s> --dev-out FILE --heldout-out FILE [--heldout-fraction 0.4]
+                                                      deterministic split; the held-out file is frozen with a .sha256 sidecar
+  npm run eval:screen -- --cases a.jsonl [--out sheet.md]      sufficiency screen (reads git only; flags unstated test names)
+  npm run eval:pipeline -- --cases <dev.jsonl> --approve-host-exec [options]
+  npm run eval:pipeline-report -- <runDir> [--arm-a <eval:run results.jsonl>]
+
+eval:pipeline options:
+  --arms B,C (B)  --repeats N (1)  --case id1,id2  --out DIR  --config FILE  --pipeline FILE
+  --rate-per-min N (20)  global provider rate limiter; concurrency is always 1
+  --test-timeout-min N (5)  --keep  keep per-run snapshots
+  --approve-host-exec                  REQUIRED: the factory and the judge run repo code on this host (no sandbox)
+  --final                              allow the frozen held-out file (M12 only; never while tuning)
 
 eval:collect options:
   --limit N (10)  --scan N (400 commits)  --since "6 months ago"  --ref HEAD
@@ -69,6 +88,14 @@ async function main() {
       return evalRun(rest);
     case "eval:report":
       return evalReport(rest);
+    case "eval:split":
+      return evalSplit(rest);
+    case "eval:screen":
+      return evalScreen(rest);
+    case "eval:pipeline":
+      return evalPipeline(rest);
+    case "eval:pipeline-report":
+      return evalPipelineReport(rest);
     default:
       console.log(USAGE);
       process.exit(cmd ? 1 : 0);
@@ -269,6 +296,103 @@ async function evalRun(argv: string[]) {
   });
   writeEvalReport(outDir, out.records, out.skipped, { date: new Date().toISOString(), cases: cases.map((c) => c.id).join(", ") });
   console.log(`\nreport: ${path.join(outDir, "report.md")}`);
+}
+
+function evalSplit(argv: string[]) {
+  const { values } = parseArgs({ args: argv, options: { cases: { type: "string" }, seed: { type: "string" }, "dev-out": { type: "string" }, "heldout-out": { type: "string" }, "heldout-fraction": { type: "string" } } });
+  if (!values.cases || !values.seed || !values["dev-out"] || !values["heldout-out"]) {
+    console.log(USAGE);
+    process.exit(1);
+  }
+  const cases = loadCases(...values.cases.split(",").map((f) => path.resolve(f.trim())));
+  const { dev, heldout } = splitCases(cases, { heldoutFraction: Number(values["heldout-fraction"] ?? 0.4), seed: values.seed });
+  const frozen = freezeHeldout(path.resolve(values["heldout-out"]), heldout);
+  saveCases(path.resolve(values["dev-out"]), dev);
+  console.log(`dev: ${dev.length} case(s) -> ${values["dev-out"]}
+held-out: ${heldout.length} case(s) -> ${frozen.file}
+sha256: ${frozen.sha256} (${frozen.hashFile})
+The held-out file is frozen: eval:pipeline refuses it unless --final.`);
+}
+
+function evalScreen(argv: string[]) {
+  const { values } = parseArgs({ args: argv, options: { cases: { type: "string" }, out: { type: "string" } } });
+  if (!values.cases) {
+    console.log(USAGE);
+    process.exit(1);
+  }
+  const cases = loadCases(...values.cases.split(",").map((f) => path.resolve(f.trim())));
+  const findings = cases.map((c) => screenCase(c));
+  const sheet = renderScreenSheet(cases, findings);
+  if (values.out) fs.writeFileSync(path.resolve(values.out), sheet);
+  console.log(sheet);
+}
+
+async function evalPipeline(argv: string[]) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      cases: { type: "string" },
+      arms: { type: "string" },
+      repeats: { type: "string" },
+      case: { type: "string" },
+      out: { type: "string" },
+      config: { type: "string" },
+      pipeline: { type: "string" },
+      "rate-per-min": { type: "string" },
+      "test-timeout-min": { type: "string" },
+      keep: { type: "boolean", default: false },
+      "approve-host-exec": { type: "boolean", default: false },
+      final: { type: "boolean", default: false },
+    },
+  });
+  if (!values.cases) {
+    console.log(USAGE);
+    process.exit(1);
+  }
+  const arms = (values.arms ?? "B").split(",").map((a) => a.trim().toUpperCase());
+  if (!arms.length || arms.some((a) => a !== "B" && a !== "C")) throw new Error("--arms takes B and/or C (arm A is `eval:run`; pass its results.jsonl to eval:pipeline-report --arm-a)");
+  let cases = loadCasesGuarded(values.cases.split(",").map((f) => path.resolve(f.trim())), { allowHeldout: values.final });
+  const only = values.case?.split(",").map((s) => s.trim()).filter(Boolean);
+  if (only?.length) cases = cases.filter((c) => only.some((o) => c.id.includes(o)));
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const outDir = path.resolve(values.out ?? path.join(ROOT, ".factory-runs", `pipeline-${stamp}`));
+  const { buildDeps } = await import("./pipeline/deps.ts");
+  const deps = await buildDeps({ dataDir: path.join(outDir, "data"), ...(values.config ? { modelsFile: path.resolve(values.config) } : {}), ...(values.pipeline ? { pipelineFile: path.resolve(values.pipeline) } : {}) });
+  const limiter = createTokenBucket({ perMinute: Number(values["rate-per-min"] ?? 20), burst: 1 });
+  console.log(`${cases.length} case(s) x arms ${arms.join(",")} x ${values.repeats ?? 1} repeat(s), concurrency 1, <= ${values["rate-per-min"] ?? 20} model calls/min; stamp ${deps.stamp?.configHash}/${deps.stamp?.promptHash}`);
+  const out = await runPipelineEval({
+    cases,
+    arms: arms as Array<"B" | "C">,
+    repeats: Number(values.repeats ?? 1),
+    outDir,
+    deps,
+    approveHostExec: values["approve-host-exec"],
+    limiter,
+    testTimeoutMs: Number(values["test-timeout-min"] ?? 5) * 60_000,
+    keepWork: values.keep,
+    onProgress: (l) => console.log(l),
+  });
+  console.log(`
+valid runs: ${Math.round(out.validRate * 100)}%
+report: ${writePipelineReport(outDir, out.records, { date: new Date().toISOString() })}`);
+  deps.store.close();
+}
+
+function evalPipelineReport(argv: string[]) {
+  const { values, positionals } = parseArgs({ args: argv, options: { "arm-a": { type: "string" } }, allowPositionals: true });
+  const dir = positionals[0];
+  if (!dir) {
+    console.log(USAGE);
+    process.exit(1);
+  }
+  const d = path.resolve(dir);
+  const records: PipelineEvalRecord[] = loadPipelineRecords(path.join(d, "pipeline-results.jsonl"));
+  if (values["arm-a"]) {
+    const a = fs.readFileSync(path.resolve(values["arm-a"]), "utf8").split("\n").filter(Boolean).map((l) => fromWorkerRecord(JSON.parse(l) as EvalRecord));
+    records.push(...a);
+  }
+  const file = writePipelineReport(d, records, { date: new Date().toISOString() });
+  console.log(fs.readFileSync(file, "utf8"));
 }
 
 function evalReport(argv: string[]) {

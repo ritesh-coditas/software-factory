@@ -66,7 +66,7 @@ describe("pipeline full stack (real pi worker + real HTTP, scripted model)", () 
     const before = fingerprintRepo(client);
     const dataDir = path.join(root, "data");
     fs.mkdirSync(dataDir, { recursive: true });
-    await onboardRepo({ sourcePath: client, repoId: "client", dataDir });
+    await onboardRepo({ sourcePath: client, repoId: "client", dataDir, approveHostExec: true });
 
     const modelsFile = path.join(root, "models.json");
     fs.writeFileSync(

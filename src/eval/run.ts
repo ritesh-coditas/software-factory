@@ -173,6 +173,24 @@ async function runOne(a: {
   return { caseId: c.id, repoName: c.repoName, model: key, family: cand.family, rep, result, outcome };
 }
 
+export interface GroundTruth {
+  testsPass: boolean;
+  timedOut: boolean;
+  /** Whole-suite regression check; undefined = not enforced for this case (or the targeted tests already failed). */
+  fullPass?: boolean;
+  tail: string;
+}
+
+/** Apply the withheld tests (from the real fix commit) onto `cwd`, run them, then the regression suite. Shared by arm A and the pipeline arms. */
+export function runGroundTruth(c: EvalCase, cwd: string, timeoutMs: number): GroundTruth {
+  writeFilesFromCommit(c.repoPath, c.fixSha, c.hiddenTests.map((t) => t.path), cwd);
+  const t = runShell(renderTestCmd(c.testCmd, c.runnableTests), cwd, timeoutMs);
+  const testsPass = t.code === 0;
+  let fullPass: boolean | undefined;
+  if (testsPass && c.fullCmd && c.fullOkAtFix) fullPass = runShell(c.fullCmd, cwd, timeoutMs).code === 0;
+  return { testsPass, timedOut: t.timedOut, fullPass, tail: t.tail };
+}
+
 /** Ground-truth verdict: apply the withheld tests, run them, then the regression suite. The model's own claims are ignored. */
 export function judge(c: EvalCase, cwd: string, result: WorkerResult, runDir: string, timeoutMs: number): EvalOutcome {
   // keep the produced patch for human review (before hidden tests are added)
@@ -186,11 +204,9 @@ export function judge(c: EvalCase, cwd: string, result: WorkerResult, runDir: st
     /* patch capture is best-effort */
   }
 
-  writeFilesFromCommit(c.repoPath, c.fixSha, c.hiddenTests.map((t) => t.path), cwd);
-  const t = runShell(renderTestCmd(c.testCmd, c.runnableTests), cwd, timeoutMs);
-  const testsPass = t.code === 0;
-  let fullPass: boolean | undefined;
-  if (testsPass && c.fullCmd && c.fullOkAtFix) fullPass = runShell(c.fullCmd, cwd, timeoutMs).code === 0;
+  const gt = runGroundTruth(c, cwd, timeoutMs);
+  const { testsPass, fullPass } = gt;
+  const t = { timedOut: gt.timedOut, tail: gt.tail };
 
   const submitted = result.status === "submitted";
   const reasons: string[] = [];
