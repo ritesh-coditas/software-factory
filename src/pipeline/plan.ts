@@ -84,7 +84,21 @@ export function planExtraIssues(plan: Plan, tree: BaseTree, lockedTests: string[
   return issues;
 }
 
-/** Normalise a valid plan: trimmed/deduped globs, sorted unique deps/covers, tasks in dependency order. */
+/** Rewrite whitelist entries that name an existing directory (no wildcard) as `dir/**`. Everything else is kept as is. */
+export function expandDirWhitelists(plan: Plan, tree: BaseTree): Plan {
+  return {
+    ...plan,
+    tasks: plan.tasks.map((t) => ({
+      ...t,
+      filesWhitelist: t.filesWhitelist.map((raw) => {
+        const g = normGlob(raw).replace(/\/+$/, "");
+        return g && !hasWildcard(g) && !tree.files.has(g) && tree.dirs.has(g) ? `${g}/**` : raw;
+      }),
+    })),
+  };
+}
+
+/** Normalise a valid plan:trimmed/deduped globs, sorted unique deps/covers, tasks in dependency order. */
 export function normalisePlan(plan: Plan): Plan {
   const uniq = (xs: string[]) => [...new Set(xs)];
   const tasks = plan.tasks.map((t) => ({
@@ -159,10 +173,12 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   recordUsage(deps, wo.id, "plan", res.model, res.usage, res.ok ? "passed" : "failed");
   if (!res.ok) return { type: "escalate", payload: { reason: `planner model failed: ${res.error.kind}: ${clip(res.error.message, 300)}` }, usage: res.usage };
 
-  const plan = res.value;
-  const issues = validatePlan(plan, { acIds: spec.acceptance.map((a) => a.id) }).map((i) => (i.taskId ? `${i.taskId}: ${i.message}` : i.message));
+  const tree = readBaseTree(base.cache, base.baseSha);
+  // A bare directory in a whitelist has one obvious meaning; fixing it here saves a whole planner round trip.
+  const plan = expandDirWhitelists(res.value, tree);
+  const issues = validatePlan(plan,{ acIds: spec.acceptance.map((a) => a.id) }).map((i) => (i.taskId ? `${i.taskId}: ${i.message}` : i.message));
   // Extra checks need a sane graph only for naming; they never throw.
-  issues.push(...planExtraIssues(plan, readBaseTree(base.cache, base.baseSha), lockedTests));
+  issues.push(...planExtraIssues(plan, tree, lockedTests));
 
   if (issues.length > 0) {
     deps.store.putArtifact(wo.id, PLAN_REJECTED, plan);

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { listWorktrees } from "../vcs/worktree.ts";
-import { createWorktree, ensureRepoCache, refreshRepoCache, type WorktreeRef } from "../vcs/index.ts";
+import { createWorktree, ensureRepoCache, refreshRepoCache, type LinkSpec, type WorktreeRef } from "../vcs/index.ts";
 import type { RepoConfig, WorkOrder } from "../schemas/index.ts";
 import type { Attempt } from "../store/index.ts";
 import { addUsage, ARTIFACT, ZERO_USAGE, type BaseArtifact, type ModelRef, type PipelineDeps, type Usage } from "./types.ts";
@@ -33,12 +33,25 @@ export interface Integration {
   cache: string;
 }
 
+/** Which ignored directories of the client checkout every factory worktree of this repo gets linked in (undefined = none). */
+export function linkSpecFor(repo: RepoConfig): LinkSpec | undefined {
+  const paths = [...(repo.linkDeps ? ["node_modules"] : []), ...(repo.linkPaths ?? [])];
+  return paths.length > 0 ? { sourceRoot: repo.sourcePath, paths } : undefined;
+}
+
+/** Say (once per worktree) when a requested dependency link could not be made: gates would otherwise fail confusingly. */
+export function reportLinks(deps: PipelineDeps, wo: WorkOrder, ref: WorktreeRef): void {
+  for (const s of ref.linkSkipped ?? []) deps.log(`${wo.id}: dependency link "${s.path}" not made in ${ref.branch}: ${s.reason}`);
+}
+
 /** The work order's integration worktree (branch `factory/<wo>/integration/main`, based on the pinned base). Idempotent. */
 export function ensureIntegration(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Integration {
   const base = pinBase(deps, wo, repo);
   const existing = listWorktrees(base.cache).find((w) => w.branch === `factory/${wo.id}/${INTEGRATION_TASK}/${INTEGRATION_CAND}`);
   if (existing) return { path: existing.path, branch: existing.branch!, baseSha: base.baseSha, cache: base.cache };
-  const ref: WorktreeRef = createWorktree({ cache: base.cache, workRoot: deps.paths.workRoot, woId: wo.id, taskId: INTEGRATION_TASK, candId: INTEGRATION_CAND, baseRef: base.baseSha });
+  const links = linkSpecFor(repo);
+  const ref: WorktreeRef = createWorktree({ cache: base.cache, workRoot: deps.paths.workRoot, woId: wo.id, taskId: INTEGRATION_TASK, candId: INTEGRATION_CAND, baseRef: base.baseSha, ...(links ? { links } : {}) });
+  reportLinks(deps, wo, ref);
   return { path: ref.path, branch: ref.branch, baseSha: base.baseSha, cache: base.cache };
 }
 

@@ -46,7 +46,9 @@ Rules:
 - Assert the behaviour the SPEC asks for, using concrete inputs and exact expected outputs. Do not assert today's wrong behaviour.
 - The tests must FAIL right now on the current code with an ASSERTION failure (expected X, got Y). They must not fail because of a syntax error, a missing file, or a bad import.
 - Import code under test from modules that ALREADY EXIST, with their real relative paths and export names from the repository context. Never import modules that do not exist yet. Do not create or edit source files.
-- Create NEW test files only. Never reuse the name of an existing file. Put them in the existing test directory.
+- Create NEW test files only. Never reuse the name of an existing file. Put them in the existing test directory, with the same folder and file-name suffix as the example tests, so the command below actually runs them.
+- Assert ONLY what the criterion says. Never forbid or require anything about unrelated existing code (other links, other screens, other routes): a correct change must be able to pass your tests without breaking today's working behaviour.
+- Prefer calling real functions over regex checks on source text. If you must read a source file as text, match only the one element the criterion names (for example the line with the button's label), never every string in the file.
 - No network, no randomness, no sleeping, no secrets.`;
 
 const ModelOutput = (maxFiles: number) =>

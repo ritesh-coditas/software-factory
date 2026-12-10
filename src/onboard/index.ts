@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { listCommittedFiles, runShell, snapshotRepo, type ShellResult } from "../eval/gitutil.ts";
 import { RepoConfigSchema, type CommandCfg, type RepoConfig } from "../schemas/index.ts";
+import { detachLinks, linkPaths as linkIntoWorktree, linkProblem, normalizeLinkPath } from "../vcs/index.ts";
 import { detectStack } from "./detect.ts";
 import { buildRepoMap } from "./map.ts";
 import { assertRepoId, saveRepoConfig } from "./store.ts";
@@ -41,6 +42,16 @@ export interface OnboardOptions {
    * (fast/offline, but the deps come from the client's working tree and may not match the committed lockfile). Default false.
    */
   linkDeps?: boolean;
+  /**
+   * Extra directories of the client checkout to link into every factory worktree (and the baseline snapshot), repo-relative,
+   * e.g. generated code that is gitignored. Must exist, be directories and hold no tracked files.
+   */
+  linkPaths?: string[];
+  /**
+   * Replace a detected command: a string sets it, null removes the gate. Overridden commands start as baseline "not_run".
+   * Use when the detected command is wrong for a headless worktree (e.g. a test script that also launches e2e/GUI runs).
+   */
+  commands?: Partial<Record<"build" | "typecheck" | "lint" | "test", string | null>>;
   timeouts?: Partial<OnboardTimeouts>;
   run?: CommandRunner;
   /** File count above which a "huge repo" warning is emitted. Default 20000. */
@@ -55,18 +66,6 @@ async function exec(run: CommandRunner, cmd: string, cwd: string, timeoutMs: num
     return await run(cmd, cwd, timeoutMs);
   } catch (e) {
     return { code: 1, timedOut: false, tail: `runner threw: ${e instanceof Error ? e.message : String(e)}`, ms: 0 };
-  }
-}
-
-function removeLink(link: string): void {
-  try {
-    fs.unlinkSync(link);
-  } catch {
-    try {
-      fs.rmdirSync(link);
-    } catch {
-      /* best effort; the recursive rm below must never follow it, so the caller checks existence */
-    }
   }
 }
 
@@ -98,13 +97,46 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
   if (det.test) commands.test = cfg(det.test, timeouts.test);
   if (det.testTargeted) commands.testTargeted = det.testTargeted;
 
-  let linkDeps = false;
-  if (opts.runBaseline) {
-    const r = await runBaselineSuite({ src: src.sourcePath, sha: src.headSha, dataDir: opts.dataDir, setupCmd: det.setupCmd, commands, timeouts, run, wantLink: opts.linkDeps === true, warnings });
-    linkDeps = r.linkDeps;
-  } else if (Object.values(commands).some((c) => typeof c === "object")) {
-    warnings.push("baseline was not run; pre-existing failures are unknown until it is");
+  for (const name of ["build", "typecheck", "lint", "test"] as const) {
+    const o = opts.commands?.[name];
+    if (o === undefined) continue;
+    if (o === null) {
+      if (commands[name]) warnings.push(`${name} command "${commands[name]!.cmd}" was disabled at onboarding (no ${name} gate will run)`);
+      delete commands[name];
+      continue;
+    }
+    const cmd = o.trim();
+    if (!cmd || cmd.length > 500 || /[\r\n\0]/.test(cmd)) throw new Error(`onboard: invalid ${name} command (one line, 1-500 characters)`);
+    warnings.push(`${name} command overridden at onboarding: "${cmd}"${commands[name] ? ` (detected: "${commands[name]!.cmd}")` : " (none was detected)"}`);
+    commands[name] = cfg(cmd, timeouts[name]);
   }
+
+  const extraLinks: string[] = [];
+  for (const raw of opts.linkPaths ?? []) {
+    const p = normalizeLinkPath(raw);
+    if (!p) throw new Error(`onboard: link path "${raw}" is not a valid repo-relative directory`);
+    if (p === "node_modules") continue; // covered by linkDeps
+    const problem = linkProblem(src.sourcePath, p);
+    if (problem) throw new Error(`onboard: link path ${problem}`);
+    if (!extraLinks.includes(p)) extraLinks.push(p);
+  }
+
+  let linkDeps = false;
+  const nodeModules = path.join(src.sourcePath, "node_modules");
+  const hasNodeModules = fs.existsSync(nodeModules) && fs.statSync(nodeModules).isDirectory();
+  if (opts.runBaseline) {
+    const r = await runBaselineSuite({ src: src.sourcePath, sha: src.headSha, dataDir: opts.dataDir, setupCmd: det.setupCmd, commands, timeouts, run, wantLink: opts.linkDeps === true, extraLinks, warnings });
+    linkDeps = r.linkDeps;
+  } else {
+    if (opts.linkDeps === true) {
+      if (hasNodeModules) linkDeps = true;
+      else warnings.push("linkDeps requested but the client checkout has no node_modules; nothing to link (run the install in your checkout first, then onboard again)");
+    }
+    if (Object.values(commands).some((c) => typeof c === "object")) warnings.push("baseline was not run; pre-existing failures are unknown until it is");
+  }
+  if (linkDeps) warnings.push("node_modules is linked from the client checkout into every factory worktree (not installed from the lockfile); the factory never installs packages");
+  if (extraLinks.length > 0) warnings.push(`linked from the client checkout into every factory worktree: ${extraLinks.join(", ")}`);
+  if (det.setupCmd && !linkDeps && det.stack !== "unknown" && /node/.test(det.stack)) warnings.push("node project without linked dependencies: worktrees have no node_modules (the factory never runs the install), so build/typecheck/test gates will fail; onboard again with linkDeps after installing in your checkout");
 
   // ---- honest warnings
   if (map.fileCount === 0) warnings.push(`repository has no files at ${sha7} (empty tree)`);
@@ -129,6 +161,7 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
     stack: det.stack,
     ...(det.setupCmd ? { setupCmd: det.setupCmd } : {}),
     linkDeps,
+    linkPaths: extraLinks,
     commands,
     map,
     warnings,
@@ -147,6 +180,7 @@ interface BaselineArgs {
   timeouts: OnboardTimeouts;
   run: CommandRunner;
   wantLink: boolean;
+  extraLinks: string[];
   warnings: string[];
 }
 
@@ -169,6 +203,11 @@ async function runBaselineSuite(a: BaselineArgs): Promise<{ linkDeps: boolean }>
       } else a.warnings.push("linkDeps requested but the client checkout has no node_modules; falling back to the setup command");
     }
 
+    if (a.extraLinks.length > 0) {
+      const l = linkIntoWorktree(snap, { sourceRoot: a.src, paths: a.extraLinks });
+      for (const x of l.skipped) a.warnings.push(`baseline: could not link "${x.path}": ${x.reason}`);
+    }
+
     let setupFailed = false;
     if (a.setupCmd && !linked) {
       const r = await exec(a.run, a.setupCmd, snap, a.timeouts.setup);
@@ -188,7 +227,7 @@ async function runBaselineSuite(a: BaselineArgs): Promise<{ linkDeps: boolean }>
     }
     return { linkDeps: linked };
   } finally {
-    if (linked) removeLink(link);
+    detachLinks(snap); // unlink (never follow) every dependency link before anything is deleted
     try {
       // never recurse through a surviving link into the client's node_modules
       if (!linked || !fs.existsSync(link)) fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

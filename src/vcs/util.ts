@@ -73,6 +73,65 @@ export function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
+/** True for symlinks AND Windows junctions (lstat reports both as symbolic links). */
+export function isLink(p: string): boolean {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/** Remove a link itself, never what it points at. */
+export function unlinkLink(p: string): void {
+  try {
+    fs.unlinkSync(p);
+  } catch {
+    fs.rmdirSync(p); // a Windows junction can need rmdir; rmdir on a link removes only the link
+  }
+}
+
+/**
+ * Detach every symlink/junction under `root` (factory-made dependency links into the client checkout) WITHOUT following
+ * it, so a recursive delete of `root` can never reach the client's files. Does not descend into links, `.git`, or a real
+ * `node_modules`. Returns how many links were removed.
+ */
+export function detachLinks(root: string, maxDepth = 12): number {
+  let removed = 0;
+  const walk = (dir: string, depth: number): void => {
+    let names: string[];
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const full = path.join(dir, name);
+      let st: fs.Stats;
+      try {
+        st = fs.lstatSync(full);
+      } catch {
+        continue;
+      }
+      if (st.isSymbolicLink()) {
+        try {
+          unlinkLink(full);
+          removed++;
+        } catch {
+          /* leave it: rmDir below must then refuse (see rmDir) */
+        }
+      } else if (st.isDirectory() && depth < maxDepth && name !== ".git" && name !== "node_modules") walk(full, depth + 1);
+    }
+  };
+  if (isLink(root)) {
+    unlinkLink(root);
+    return 1;
+  }
+  if (fs.existsSync(root)) walk(root, 0);
+  return removed;
+}
+
 export function rmDir(dir: string): void {
+  detachLinks(dir);
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

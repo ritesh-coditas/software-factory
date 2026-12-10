@@ -75,14 +75,15 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
     sessionManager: SessionManager.inMemory(task.cwd),
     settingsManager: SettingsManager.inMemory({
       compaction: { enabled: false },
-      retry: { enabled: true, maxRetries: 2 },
+      retry: task.retry ? { enabled: true, maxRetries: task.retry.maxRetries, baseDelayMs: task.retry.baseDelayMs } : { enabled: true, maxRetries: 2 },
     }),
   });
 
   let transcript: fs.WriteStream | undefined;
   if (opts.transcriptPath) {
     fs.mkdirSync(path.dirname(opts.transcriptPath), { recursive: true });
-    transcript = fs.createWriteStream(opts.transcriptPath, { flags: "w" });
+    // Append: a re-run of the same candidate (after a provider error) continues the same transcript.
+    transcript = fs.createWriteStream(opts.transcriptPath, { flags: "a" });
   }
   const unsubscribe = session.subscribe((event: { type: string; [k: string]: unknown }) => {
     if (!transcript) return;

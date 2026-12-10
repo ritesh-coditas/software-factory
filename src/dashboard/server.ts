@@ -11,7 +11,7 @@ import { ARTIFACT, HUMAN_GATES, type PipelineDeps, type Usage } from "../pipelin
 import { WO_STATES, type EventType, type Plan, type ReviewVerdict, type Spec, type WorkOrder } from "../schemas/index.ts";
 import { InvalidPayload, NotFoundError, VersionConflict } from "../store/index.ts";
 import type { IntegrationArtifact } from "../pipeline/types.ts";
-import { listRepos } from "../onboard/index.ts";
+import { listRepos, loadRepoConfig, onboardRepo, resolveSource } from "../onboard/index.ts";
 import { resolveRoles, roleWarnings } from "../pipeline/config.ts";
 import { ActivityLog, LEVELS, SOURCES, watchStore, type Level, type Source } from "./activity.ts";
 import { renderPage } from "./page.ts";
@@ -462,6 +462,89 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     return manager.status();
   }
 
+  /* ------------------------------- onboarding ------------------------------- */
+
+  let onboarding = false;
+  const repoView = (r: ReturnType<typeof listRepos>[number]) => ({
+    repoId: r.repoId,
+    name: r.name,
+    sourcePath: r.sourcePath,
+    stack: r.stack,
+    defaultBranch: r.defaultBranch,
+    headSha: r.headSha,
+    onboardedAt: r.onboardedAt,
+    fileCount: r.map.fileCount,
+    linkDeps: r.linkDeps,
+    linkPaths: r.linkPaths,
+    commands: Object.fromEntries(Object.entries(r.commands).flatMap(([k, v]) => (typeof v === "object" ? [[k, { cmd: v.cmd, baseline: v.baseline }]] : [[k, { cmd: v, baseline: "n/a" }]]))),
+    warnings: r.warnings,
+  });
+
+  async function onboardFromDashboard(b: Body) {
+    let srcPath = optStr(b, "path", 1000);
+    const repoId = optStr(b, "repoId", 128);
+    const ref = optStr(b, "ref", 200);
+    if (!srcPath) throw new HttpError(400, '"path" is required');
+    srcPath = srcPath.replace(/^"(.*)"$/, "$1").trim(); // Windows "Copy as path" wraps the path in quotes
+    if (srcPath.includes("\0") || !path.isAbsolute(srcPath)) throw new HttpError(400, "path must be an absolute path to a local git repository");
+    for (const k of ["baseline", "linkDeps", "confirmRunClientCode"]) if (b[k] !== undefined && typeof b[k] !== "boolean") throw new HttpError(400, `"${k}" must be true or false`);
+    const baseline = b.baseline === true;
+    let linkPaths: string[] | undefined;
+    if (b.linkPaths !== undefined) {
+      if (!Array.isArray(b.linkPaths) || b.linkPaths.length > 20 || b.linkPaths.some((x) => typeof x !== "string" || x.length > 300)) throw new HttpError(400, '"linkPaths" must be a list of up to 20 short strings');
+      linkPaths = (b.linkPaths as string[]).map((x) => x.trim()).filter(Boolean);
+    }
+    let commands: Partial<Record<"build" | "typecheck" | "lint" | "test", string | null>> | undefined;
+    if (b.commands !== undefined) {
+      if (!b.commands || typeof b.commands !== "object" || Array.isArray(b.commands)) throw new HttpError(400, '"commands" must be an object');
+      commands = {};
+      for (const [k, v] of Object.entries(b.commands as Record<string, unknown>)) {
+        if (!["build", "typecheck", "lint", "test"].includes(k)) throw new HttpError(400, `unknown command "${k}" (build, typecheck, lint, test)`);
+        if (v === null || v === undefined || (typeof v === "string" && v.trim() === "")) continue; // blank = keep the detected one
+        if (typeof v !== "string" || v.length > 500 || /[\r\n\0]/.test(v)) throw new HttpError(400, `"${k}" command must be one line of at most 500 characters`);
+        commands[k as "build" | "typecheck" | "lint" | "test"] = v.trim() === "-" ? null : v.trim();
+      }
+    }
+    if (baseline && b.confirmRunClientCode !== true) throw new HttpError(400, "baseline executes the repo's own setup/build/test commands on this machine; send confirmRunClientCode: true to accept that");
+    if (onboarding) throw new HttpError(409, "another onboarding is still running");
+    onboarding = true;
+    const by = optStr(b, "by", 100) ?? actor;
+    try {
+      let resolvedPath: string;
+      try {
+        resolvedPath = resolveSource(srcPath, ref).sourcePath;
+      } catch (e) {
+        const m = e instanceof Error ? e.message : "";
+        if (/^onboard: /.test(m)) throw new HttpError(400, redactSecrets(m.replace(/^onboard: /, "")).slice(0, 300));
+        deps.log(`dashboard: onboard failed to resolve source: ${redactSecrets(m).slice(0, 300)}`);
+        throw new HttpError(400, "could not read that path as a git repository (check the path and the ref)");
+      }
+      if (repoId) {
+        let existing;
+        try {
+          existing = loadRepoConfig(deps.paths.dataDir, repoId);
+        } catch (e) {
+          if (/invalid repoId/.test(e instanceof Error ? e.message : "")) throw new HttpError(400, "invalid repo id (letters, digits, '.', '_', '-'; must start alphanumeric)");
+        }
+        const norm = (x: string) => (process.platform === "win32" ? path.resolve(x).toLowerCase() : path.resolve(x));
+        if (existing && norm(existing.sourcePath) !== norm(resolvedPath)) throw new HttpError(409, `repo id "${repoId}" already belongs to a different path`);
+      }
+      activity.append({ source: "action", msg: `onboarding ${path.basename(resolvedPath)} started by ${by}${baseline ? " (with baseline: runs the repo's own commands)" : ""}` });
+      let cfg;
+      try {
+        cfg = await onboardRepo({ sourcePath: srcPath, dataDir: deps.paths.dataDir, ...(repoId ? { repoId } : {}), ...(ref ? { ref } : {}), runBaseline: baseline, linkDeps: b.linkDeps === true, ...(linkPaths && linkPaths.length ? { linkPaths } : {}), ...(commands && Object.keys(commands).length ? { commands } : {}) });
+      } catch (e) {
+        const m = e instanceof Error ? e.message : String(e);
+        deps.log(`dashboard: onboarding failed: ${redactSecrets(m).slice(0, 300)}`);
+        throw new HttpError(400, /^onboard: |^invalid repoId/.test(m) ? redactSecrets(m.replace(/^onboard: /, "")).slice(0, 300) : "onboarding failed (see the activity log)");
+      }
+      activity.append({ source: "action", msg: `onboarded repo ${cfg.repoId} (${cfg.stack}, ${cfg.defaultBranch} @ ${cfg.headSha.slice(0, 8)}) by ${by}`, data: { repo: cfg.repoId, warnings: cfg.warnings.length } });
+      return { ok: true, repo: repoView(cfg) };
+    } finally {
+      onboarding = false;
+    }
+  }
+
   function createWorkOrder(b: Body) {
     const repo = optStr(b, "repo", 100);
     const title = optStr(b, "title", 200);
@@ -573,6 +656,10 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
         checkPostGuards(req);
         return sendJson(res, 201, createWorkOrder(await readBody(req)));
       }
+      if (b === "repos" && seg.length === 2) {
+        checkPostGuards(req);
+        return sendJson(res, 201, await onboardFromDashboard(await readBody(req)));
+      }
       if (b !== "work-orders" || !id || !action || seg.length !== 4) throw new HttpError(405, "method not allowed", { Allow: "GET" });
       if (!ACTIONS.has(action)) throw new HttpError(404, "unknown action");
       checkPostGuards(req);
@@ -592,7 +679,7 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     if (pathname === "/api/summary") return sendJson(res, 200, summary());
     if (pathname === "/api/work-orders") return sendJson(res, 200, store.listWorkOrders().map(listItem));
     if (pathname === "/api/runner") return sendJson(res, 200, manager.status());
-    if (pathname === "/api/repos") return sendJson(res, 200, listRepos(deps.paths.dataDir).map((r) => ({ repoId: r.repoId, stack: r.stack, defaultBranch: r.defaultBranch, headSha: r.headSha })));
+    if (pathname === "/api/repos") return sendJson(res, 200, listRepos(deps.paths.dataDir).map(repoView));
     if (pathname === "/api/roles") {
       const roles = resolveRoles(deps.models, deps.config);
       return sendJson(res, 200, { roles: Object.fromEntries(Object.entries(roles).map(([k, v]) => [k, (v as Array<{ provider: string; id: string }>).map((m) => `${m.provider}/${m.id}`)])), warnings: roleWarnings(deps.models, roles) });

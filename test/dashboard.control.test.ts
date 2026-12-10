@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { ActivityLog, watchStore } from "../src/dashboard/activity.ts";
 import { RunManager, type RunFn } from "../src/dashboard/runner.ts";
 import { startDashboard } from "../src/dashboard/server.ts";
-import { makeFixture, type Fixture } from "./helpers/pipelineFixture.ts";
+import { makeClientRepo, makeFixture, type Fixture } from "./helpers/pipelineFixture.ts";
 
 const SECRET = "sk-abcdef0123456789abcdef";
 let fx: Fixture;
@@ -163,6 +163,72 @@ describe("dashboard control endpoints", () => {
     running.push(d);
     return d;
   }
+
+  it("onboards a repo from the dashboard: validates input, guards baseline, refuses an id clash, lists it", async () => {
+    const d = await start({ actions: true, runner: async (_d, id) => ({ woId: id, stoppedBecause: "human_gate", state: "triage", steps: [] }) });
+    const other = makeClientRepo(fx.root, "second-client");
+    const quoted = `"${other}"`; // Windows "Copy as path" wraps the path in quotes
+    expect((await api(d.url, "/api/repos", { method: "POST", body: "{}" })).status).toBe(403); // no action header
+    expect((await api(d.url, "/api/repos", POST({}))).status).toBe(400); // no path
+    expect((await api(d.url, "/api/repos", POST({ path: "relative/dir" }))).status).toBe(400);
+    const missing = await api(d.url, "/api/repos", POST({ path: path.join(fx.root, "does-not-exist") }));
+    expect(missing.status).toBe(400);
+    expect(missing.json.error).toMatch(/not a directory/);
+    const plain = fs.mkdtempSync(path.join(os.tmpdir(), "not-git-"));
+    const notGit = await api(d.url, "/api/repos", POST({ path: plain }));
+    expect(notGit.status).toBe(400);
+    expect(notGit.json.error).toMatch(/not a git repository/);
+    fs.rmSync(plain, { recursive: true, force: true });
+    expect((await api(d.url, "/api/repos", POST({ path: other, repoId: "../evil" }))).status).toBe(400);
+    // baseline executes client code: needs the explicit confirmation flag
+    const noConfirm = await api(d.url, "/api/repos", POST({ path: other, baseline: true }));
+    expect(noConfirm.status).toBe(400);
+    expect(noConfirm.json.error).toMatch(/confirmRunClientCode/);
+
+    const ok = await api(d.url, "/api/repos", POST({ path: quoted, repoId: "second" }));
+    expect(ok.status).toBe(201);
+    expect(ok.json.repo.repoId).toBe("second");
+    expect(ok.json.repo.stack).toContain("node");
+    expect(ok.json.repo.commands.test.baseline).toBe("not_run"); // detection only: nothing executed
+    const repos = await api(d.url, "/api/repos");
+    expect(repos.json.map((r: any) => r.repoId)).toEqual(expect.arrayContaining(["client", "second"]));
+    // re-onboarding the same path under the same id refreshes it; a different path under that id is refused
+    expect((await api(d.url, "/api/repos", POST({ path: other, repoId: "second" }))).status).toBe(201);
+    expect((await api(d.url, "/api/repos", POST({ path: fx.clientPath, repoId: "second" }))).status).toBe(409);
+    // the new repo is immediately usable for a work order
+    expect((await api(d.url, "/api/work-orders", POST({ repo: "second", title: "t", intent: "i" }))).status).toBe(201);
+    const log = await api(d.url, "/api/log?source=action");
+    expect(log.json.entries.some((e: any) => /onboarded repo second/.test(e.msg))).toBe(true);
+  });
+
+  it("onboarding takes link paths and command overrides, and validates them", async () => {
+    const d = await start({ actions: true });
+    const repo = makeClientRepo(fx.root, "linked-client");
+    fs.mkdirSync(path.join(repo, "node_modules", "dep"), { recursive: true });
+    fs.mkdirSync(path.join(repo, "gen"), { recursive: true });
+    const base = { path: repo, repoId: "linked" };
+    expect((await api(d.url, "/api/repos", POST({ ...base, linkPaths: "gen" }))).status).toBe(400); // not a list
+    expect((await api(d.url, "/api/repos", POST({ ...base, commands: { deploy: "x" } }))).status).toBe(400); // unknown gate
+    expect((await api(d.url, "/api/repos", POST({ ...base, commands: { test: "a" + String.fromCharCode(10) + "b" } }))).status).toBe(400); // multi-line
+    const missing = await api(d.url, "/api/repos", POST({ ...base, linkPaths: ["nope"] }));
+    expect(missing.status).toBe(400);
+    expect(missing.json.error).toMatch(/does not exist/);
+    const escape = await api(d.url, "/api/repos", POST({ ...base, linkPaths: ["../x"] }));
+    expect(escape.status).toBe(400);
+    const ok = await api(d.url, "/api/repos", POST({ ...base, linkDeps: true, linkPaths: ["gen"], commands: { test: "npm run test:unit", build: "-", lint: "" } }));
+    expect(ok.status).toBe(201);
+    expect(ok.json.repo.linkDeps).toBe(true);
+    expect(ok.json.repo.linkPaths).toEqual(["gen"]);
+    expect(ok.json.repo.commands.test.cmd).toBe("npm run test:unit");
+    expect(ok.json.repo.commands.build).toBeUndefined(); // "-" disables the gate
+    const listed = await api(d.url, "/api/repos");
+    expect(listed.json.find((r: any) => r.repoId === "linked").linkPaths).toEqual(["gen"]);
+  });
+
+  it("refuses onboarding when the dashboard is read-only", async () => {
+    const d = await start({});
+    expect((await api(d.url, "/api/repos", POST({ path: fx.clientPath }))).status).toBe(405);
+  });
 
   it("creates a work order, validates input, and can queue it to run", async () => {
     const ran: string[] = [];

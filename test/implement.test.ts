@@ -189,7 +189,10 @@ describe("implementStage", () => {
     expect(ledgerOf(s)).toBeUndefined();
     expect(attempts(s).map((a) => a.status)).toEqual(["failed", "failed", "failed", "failed"]);
     expect(attempts(s).map((a) => (a.detail as { round: number }).round)).toEqual([0, 0, 1, 1]);
-    expect(branches(s).filter((b) => b.includes("/T1/"))).toEqual([]);
+    // only the best failed attempt's branch is kept, so a resume can continue from it
+    const carry = s.fx.store.getArtifact<Record<string, { branch?: string; changed: string[] }>>(s.wo.id, "implement_carry")!.body.T1!;
+    expect(branches(s).filter((b) => b.includes("/T1/"))).toEqual([carry.branch]);
+    expect(carry.changed).toEqual(["src/slug.js"]);
     expect(fs.existsSync(path.join(s.deps.paths.workRoot, s.wo.id, "T1", "u0r1c0"))).toBe(false);
   });
 
@@ -373,6 +376,49 @@ describe("implementStage", () => {
     expect((await s.run()).type).toBe("implementation_completed");
     expect(ledgerOf(s)!.entries[0]!.candidateId).toBe("u0r0c1");
     expect(attempts(s)[0]!.status).toBe("failed");
+  });
+
+  it("a failed round's changes are kept: the next round continues from them instead of starting over", async () => {
+    const STEP1 = "// step 1 done\n";
+    const startedWith: string[] = [];
+    const worker = fakeWorker((task) => {
+      const cur = fs.readFileSync(path.join(task.cwd, "src/slug.js"), "utf8");
+      startedWith.push(cur);
+      // first visit: half the job (still broken); a visit that finds step 1 finishes it
+      return { "src/slug.js": cur.startsWith(STEP1) ? SLUG_FIXED : STEP1 + SLUG_BROKEN };
+    });
+    const s = await setup(worker, { repoPatch: { build: { cmd: "node --check src/slug.js", timeoutMs: 60_000, baseline: "pass" } } });
+    const r = await s.run();
+    expect(r.type).toBe("implementation_completed");
+    expect(readInteg(s, "src/slug.js")).toBe(SLUG_FIXED);
+    // round 0: both candidates start from the integration head; round 1 starts from round 0's work
+    expect(startedWith[0]!.startsWith(STEP1)).toBe(false);
+    expect(startedWith[2]!.startsWith(STEP1)).toBe(true);
+    expect(worker.calls[2]!.task.goal).toContain("KEPT");
+    expect(worker.calls[2]!.task.goal).toContain("src/slug.js");
+    // carry state is cleared and its branch removed once the task succeeds
+    expect(s.fx.store.getArtifact<Record<string, unknown>>(s.wo.id, "implement_carry")!.body.T1).toBeUndefined();
+    expect(branches(s).filter((b) => b.includes("/T1/"))).toEqual([ledgerOf(s)!.entries[0]!.branch]);
+  });
+
+  it("after implementation_failed, the next run (resume) continues from the kept work and feedback", async () => {
+    const STEP1 = "// step 1 done\n";
+    let allowFinish = false;
+    const worker = fakeWorker((task) => {
+      const cur = fs.readFileSync(path.join(task.cwd, "src/slug.js"), "utf8");
+      return { "src/slug.js": allowFinish && cur.startsWith(STEP1) ? SLUG_FIXED : STEP1 + SLUG_BROKEN };
+    });
+    const s = await setup(worker, { repoPatch: { build: { cmd: "node --check src/slug.js", timeoutMs: 60_000, baseline: "pass" } } });
+    expect((await s.run()).type).toBe("implementation_failed");
+    const callsBefore = worker.calls.length;
+
+    allowFinish = true; // e.g. the human resumed after fixing the provider
+    const r = await s.run();
+    expect(r.type).toBe("implementation_completed");
+    expect(readInteg(s, "src/slug.js")).toBe(SLUG_FIXED);
+    const first = worker.calls[callsBefore]!.task;
+    expect(first.goal).toContain("KEPT");
+    expect(first.goal).toContain('gate "build"'); // the old feedback came along
   });
 
   it("missing preconditions escalate with a reason instead of throwing", async () => {

@@ -52,11 +52,19 @@ export interface GuardState {
   /** Set when the guard itself aborted the run. */
   abortReason?: FailureReason;
   nudges: number;
+  /** A successful edit/write happened at least once. */
+  edited: boolean;
+  /** The "stop exploring" nudge was sent. */
+  exploreNudged: boolean;
 }
 
 export function newGuardState(): GuardState {
-  return { turn: 0, tokens: 0, toolCalls: 0, toolErrors: 0, guardBlocks: 0, events: [], nudges: 0 };
+  return { turn: 0, tokens: 0, toolCalls: 0, toolErrors: 0, guardBlocks: 0, events: [], nudges: 0, edited: false, exploreNudged: false };
 }
+
+export const EXPLORE_NUDGE_TEXT =
+  "You have spent many turns reading without changing any file. Stop exploring now: make the code change with edit/write " +
+  "in your next turn, then run the tests. If the task cannot be done within the allowed files, call submit_result with status 'blocked' and say why.";
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-tested without a model)                          */
@@ -139,6 +147,7 @@ const BASH_DENY: Array<[string, RegExp]> = [
   ["network exfil tools", /\b(ssh|scp|sftp|nc|ncat|telnet|ftp)\b/i],
   ["pipe download to shell", /\b(curl|wget|iwr|Invoke-WebRequest)\b[^|]*\|\s*(ba|z|k)?sh\b/i],
   ["privilege escalation", /\b(sudo|su\s+-|runas)\b/i],
+  ["package install/remove (dependencies are shared with the client checkout)", /\b(npm|pnpm|yarn|bun)\s+(i|install|ci|add|remove|rm|uninstall|update|upgrade|link)\b/i],
   ["package publish/login", /\b(npm|pnpm|yarn)\s+(publish|login|adduser|token)\b/i],
   ["disk/system destructive", /\b(mkfs|dd\s+if=|shutdown|reboot|format\s+[a-z]:)\b|:\(\)\s*\{/i],
   ["env/secret dump", /\b(printenv)\b|(^|[;&|]\s*)env\s*($|[;&|])/i],
@@ -305,7 +314,10 @@ export function createFactoryGuard(
 
     /* --- shrink results, count errors, reset repeat window on mutation  */
     pi.on("tool_result", async (event) => {
-      if ((event.toolName === "edit" || event.toolName === "write") && !event.isError) repeats.reset();
+      if ((event.toolName === "edit" || event.toolName === "write") && !event.isError) {
+        repeats.reset();
+        state.edited = true;
+      }
 
       let changed = false;
       const content = (event.content ?? []).map((b) => {
@@ -334,10 +346,23 @@ export function createFactoryGuard(
 
     /* --- budgets ------------------------------------------------------ */
     pi.on("turn_end", async (event, ctx) => {
-      state.turn++;
-      const u = (event.message as { usage?: { input?: number; output?: number } } | undefined)?.usage;
+      const msg = event.message as { usage?: { input?: number; output?: number }; stopReason?: string; errorMessage?: string } | undefined;
+      const u = msg?.usage;
       state.tokens += (u?.input ?? 0) + (u?.output ?? 0);
+      // A provider error (429, 5xx, timeout) produced no work: it must not eat the turn budget. pi's own retry
+      // settings bound how many of these happen in a row.
+      if (msg?.stopReason === "error") {
+        log("provider_error_turn", (msg.errorMessage ?? "").slice(0, 120));
+        return undefined;
+      }
+      state.turn++;
       if (state.submitted) return undefined;
+      const nudgeAt = task.exploreNudgeAt ?? 0;
+      if (nudgeAt > 0 && !state.edited && !state.exploreNudged && state.turn >= nudgeAt) {
+        state.exploreNudged = true;
+        log("nudge_explore", `turn ${state.turn}`);
+        pi.sendMessage({ customType: "factory-explore-nudge", content: EXPLORE_NUDGE_TEXT, display: false }, { deliverAs: "steer" });
+      }
       if (state.turn >= task.budget.maxTurns) {
         log("abort_budget", `turns ${state.turn}`);
         state.abortReason = "budget_turns";

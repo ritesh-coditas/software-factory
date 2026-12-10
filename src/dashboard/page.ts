@@ -5,7 +5,7 @@
  * XSS rule: every piece of server data reaches the DOM through `textContent` (helper `h`). The page never uses an HTML
  * sink (no inner/outer HTML, no insertAdjacentHTML, no document.write, no eval), so a hostile work-order title is inert text.
  *
- * Theme rule: strictly monochrome (black / white / greys), light and dark via prefers-color-scheme. State is conveyed by
+ * Theme rule: strictly monochrome (black / white / greys), always the LIGHT scheme (no prefers-color-scheme switching). State is conveyed by
  * text, weight, border style (solid / dashed / double), inverted fills and glyphs - never by hue. test/dashboard.page.test.ts
  * scans the CSS for any non-grey colour.
  *
@@ -19,9 +19,8 @@ export const PAGE_TEMPLATE = String.raw`<!DOCTYPE html>
 <title>Software factory</title>
 <link rel="icon" href="data:,">
 <style nonce="%%NONCE%%">
-:root { color-scheme: light dark; --bg: #fff; --fg: #000; --mut: #595959; --bd: #8c8c8c; --bd2: #d9d9d9; --sel: #ebebeb; --pane: #f5f5f5; --dock: 32vh;
+:root { color-scheme: light; --bg: #fff; --fg: #000; --mut: #595959; --bd: #8c8c8c; --bd2: #d9d9d9; --sel: #ebebeb; --pane: #f5f5f5; --dock: 32vh;
   --mono: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0d0d0d; --fg: #f2f2f2; --mut: #a6a6a6; --bd: #787878; --bd2: #333; --sel: #242424; --pane: #161616; } }
 * { box-sizing: border-box; accent-color: var(--fg); }
 [hidden] { display: none !important; }
 ::selection { background: var(--fg); color: var(--bg); }
@@ -63,6 +62,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; } ul.plain li { padding: .15
 .need { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 .filters, .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .25rem 0; }
 .fld { display: inline-flex; gap: .3rem; align-items: center; }
+.grow { flex: 1 1 18rem; min-width: 0; }
+#obform { border: 1px dashed var(--fg); padding: .4rem .5rem; margin: .5rem 0; background: var(--pane); }
+#ob-res { margin-top: .4rem; }
+#replist td { overflow-wrap: anywhere; }
 .tw { max-height: 46vh; overflow: auto; border: 1px solid var(--bd2); }
 .scroll { max-height: 18rem; overflow: auto; }
 table { border-collapse: collapse; width: 100%; }
@@ -126,6 +129,29 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
 <div id="app">
   <div id="left">
     <section class="panel" aria-labelledby="h-needs"><h2 id="h-needs">Needs you</h2><ul id="needs" class="plain"></ul></section>
+    <details id="repos" class="panel" open>
+      <summary>Repos <span id="repocount" class="mut"></span></summary>
+      <div id="replist" class="mut">loading</div>
+      <form id="obform" class="ctl" autocomplete="off" hidden>
+        <h3>Onboard a repo</h3>
+        <div class="row"><label for="ob-path">Path</label><input id="ob-path" class="mono grow" type="text" maxlength="1000" placeholder="absolute path of a local git repo, e.g. C:/work/my-app" required></div>
+        <div class="row"><label for="ob-id">Repo id</label><input id="ob-id" type="text" maxlength="128" placeholder="optional"><label for="ob-ref">Ref</label><input id="ob-ref" type="text" maxlength="200" placeholder="optional, default: default branch tip"></div>
+        <div class="row"><label><input id="ob-link" type="checkbox" checked> link node_modules from the checkout (the factory never installs packages; without this build, typecheck and tests cannot run in a worktree)</label></div>
+        <div class="row"><label for="ob-paths">Also link</label><input id="ob-paths" class="mono grow" type="text" maxlength="600" placeholder="optional, comma separated folders without tracked files, e.g. src/main/db/generated"></div>
+        <details id="ob-adv"><summary>Override commands</summary>
+          <p class="mut">Blank keeps the detected command. Type - to disable that gate. Commands run headless inside a worktree: avoid ones that open a GUI or a browser (e2e).</p>
+          <div class="row"><label for="ob-c-build">build</label><input id="ob-c-build" class="mono grow" type="text" maxlength="500"></div>
+          <div class="row"><label for="ob-c-typecheck">typecheck</label><input id="ob-c-typecheck" class="mono grow" type="text" maxlength="500"></div>
+          <div class="row"><label for="ob-c-lint">lint</label><input id="ob-c-lint" class="mono grow" type="text" maxlength="500"></div>
+          <div class="row"><label for="ob-c-test">test</label><input id="ob-c-test" class="mono grow" type="text" maxlength="500"></div>
+        </details>
+        <div class="row"><label><input id="ob-base" type="checkbox"> run baseline</label></div>
+        <p id="ob-warn" class="bad" hidden>Baseline runs this repo's own setup, build and test commands on THIS machine. Only use it on a repo you trust. Clicking Onboard twice confirms.</p>
+        <div class="row"><button type="submit" id="ob-go">Onboard</button><span class="mut">Detection only by default: nothing of the repo is executed.</span></div>
+        <div id="ob-msg" role="status" aria-live="polite" class="bad"></div>
+      </form>
+      <div id="ob-res"></div>
+    </details>
     <details id="newwo" class="panel ctl" hidden>
       <summary>New work order</summary>
       <form id="nwform" autocomplete="off">
@@ -283,6 +309,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   /* ---- summary, runner, needs strip ---- */
   function applyMode() {
     for (const el of document.querySelectorAll('.ctl')) el.hidden = !S.actions;
+    if (S.rActions !== S.actions) { S.rActions = S.actions; renderRepos(); }
     $('romsg').hidden = S.actions;
     const m = $('mode'); m.textContent = S.actions ? 'controls enabled' : 'read-only'; m.className = 'tag' + (S.actions ? ' inv' : '');
   }
@@ -548,19 +575,79 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   }
 
   /* ---- new work order ---- */
-  async function loadRepos() {
-    const sel = clear($('nw-repo')), help = $('nw-help');
-    try {
-      const repos = await api('/api/repos');
-      if (!repos.length) { sel.append(h('option', { value: '' }, '(none registered)')); clear(help).append('Onboard one first: ', h('code', null, 'intent onboard <path>')); return; }
-      clear(help);
-      for (const r of repos) sel.append(h('option', { value: r.repoId }, r.repoId + ' (' + (r.stack || '?') + ', ' + (r.defaultBranch || '?') + ')'));
-    } catch (e) { sel.append(h('option', { value: '' }, '(unavailable)')); help.textContent = 'repos unavailable: ' + e.message; }
+  let REPOS = [];
+  function showRepo(r, title) {
+    const box = clear($('ob-res')), dl = h('dl', { class: 'kv' });
+    kv(dl, 'Repo', h('span', { class: 'mono' }, r.repoId));
+    kv(dl, 'Source', h('span', { class: 'mono' }, r.sourcePath));
+    kv(dl, 'Pinned', (r.defaultBranch || '?') + ' @ ' + String(r.headSha).slice(0, 12));
+    kv(dl, 'Stack', (r.stack || '?') + ', ' + num(r.fileCount) + ' files');
+    kv(dl, 'Linked deps', ((r.linkDeps ? ['node_modules'] : []).concat(r.linkPaths || [])).join(', ') || 'none (build/typecheck/test cannot run in worktrees)');
+    const cmds = Object.keys(r.commands || {});
+    kv(dl, 'Commands', cmds.length ? list(cmds.map((k) => k + ': ' + r.commands[k].cmd + ' (baseline ' + r.commands[k].baseline + ')')) : 'none detected');
+    box.append(h('h3', null, title || 'Repo ' + r.repoId), dl);
+    if ((r.warnings || []).length) box.append(h('h3', null, 'Warnings (' + r.warnings.length + ')'), list(r.warnings.map((x) => 'warning: ' + x)));
   }
+  function renderRepos() {
+    const box = clear($('replist'));
+    $('repocount').textContent = '(' + REPOS.length + ')';
+    if (!REPOS.length) { box.append(S.actions ? 'No repos yet. Onboard one below.' : 'No repos yet. Start the dashboard with --actions to onboard here, or run: intent onboard <path>'); return; }
+    box.append(h('div', { class: 'scroll' }, table(['Repo', 'Stack', 'Pinned', 'Test command', 'Warn', 'Source'], REPOS.map((r) => [
+      h('button', { type: 'button', class: 'link', on: { click: () => showRepo(r) } }, r.repoId),
+      r.stack || '?', (r.defaultBranch || '?') + ' @ ' + String(r.headSha).slice(0, 8),
+      h('span', { class: 'mono' }, r.commands && r.commands.test ? r.commands.test.cmd : '-'),
+      String((r.warnings || []).length), h('span', { class: 'mono' }, r.sourcePath)]))));
+  }
+  async function loadRepos() {
+    const sel = $('nw-repo'), prev = sel.value, help = $('nw-help');
+    clear(sel);
+    try {
+      REPOS = await api('/api/repos');
+      renderRepos();
+      if (!REPOS.length) { sel.append(h('option', { value: '' }, '(none registered)')); clear(help).append('Onboard one first in the Repos panel.'); return; }
+      clear(help);
+      for (const r of REPOS) sel.append(h('option', { value: r.repoId }, r.repoId + ' (' + (r.stack || '?') + ', ' + (r.defaultBranch || '?') + ')'));
+      if (prev && REPOS.some((r) => r.repoId === prev)) sel.value = prev;
+    } catch (e) {
+      REPOS = []; sel.append(h('option', { value: '' }, '(unavailable)')); help.textContent = 'repos unavailable: ' + e.message;
+      clear($('replist')).append('repos unavailable: ' + e.message);
+    }
+  }
+  async function runOnboard(body) {
+    const msg = $('ob-msg'), btn = $('ob-go');
+    btn.disabled = true; msg.textContent = body.baseline ? 'Onboarding and running the baseline (this can take several minutes)...' : 'Onboarding...';
+    try {
+      const r = await post('/api/repos', body);
+      msg.textContent = '';
+      notice('onboarded ' + r.repo.repoId);
+      showRepo(r.repo, 'Onboarded ' + r.repo.repoId);
+      $('ob-path').value = ''; $('ob-id').value = ''; $('ob-ref').value = ''; $('ob-base').checked = false; $('ob-paths').value = '';
+      for (const n of ['build', 'typecheck', 'lint', 'test']) $('ob-c-' + n).value = '';
+      syncBaseline();
+      await loadRepos();
+      $('nw-repo').value = r.repo.repoId;
+    } catch (e) { msg.textContent = 'onboard failed: ' + e.message; notice('onboard failed: ' + e.message, true); }
+    btn.disabled = false;
+  }
+  function onOnboard(ev) {
+    ev.preventDefault();
+    const msg = $('ob-msg'), p = $('ob-path').value.trim(), id = $('ob-id').value.trim(), ref = $('ob-ref').value.trim(), base = $('ob-base').checked;
+    if (!p) { msg.textContent = 'Enter the absolute path of a local git repository.'; return; }
+    const body = { path: p, baseline: base, linkDeps: $('ob-link').checked, confirmRunClientCode: base };
+    if (id) body.repoId = id;
+    if (ref) body.ref = ref;
+    const extra = $('ob-paths').value.split(',').map((x) => x.trim()).filter(Boolean);
+    if (extra.length) body.linkPaths = extra;
+    const cmds = {};
+    for (const n of ['build', 'typecheck', 'lint', 'test']) { const v = $('ob-c-' + n).value.trim(); if (v) cmds[n] = v; }
+    if (Object.keys(cmds).length) body.commands = cmds;
+    if (base) twoStep($('ob-go'), () => runOnboard(body)); else runOnboard(body);
+  }
+  function syncBaseline() { $('ob-warn').hidden = !$('ob-base').checked; }
   async function createWo(ev) {
     ev.preventDefault();
     const msg = $('nw-msg'), repo = $('nw-repo').value, title = $('nw-title').value.trim(), intent = $('nw-intent').value.trim(), ref = $('nw-ref').value.trim();
-    if (!repo) { msg.textContent = 'Choose a repo (onboard one with: intent onboard <path>).'; return; }
+    if (!repo) { msg.textContent = 'Choose a repo (onboard one in the Repos panel).'; return; }
     if (!title || !intent) { msg.textContent = 'Title and intent are required.'; return; }
     const body = { repo, title, intent, run: $('nw-run').checked }; if (ref) body.ref = ref;
     $('nw-go').disabled = true; msg.textContent = '';
@@ -709,6 +796,8 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   $('f-q').addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { $('f-q').value = ''; S.q = ''; renderList(); } });
   $('b-sort').addEventListener('click', () => { S.sort = S.sort === 'desc' ? 'asc' : 'desc'; renderList(); });
   $('nwform').addEventListener('submit', createWo);
+  $('obform').addEventListener('submit', onOnboard);
+  $('ob-base').addEventListener('change', syncBaseline);
   $('nw-intent').addEventListener('input', updCount); updCount();
   $('newwo').addEventListener('toggle', () => { if ($('newwo').open) loadRepos(); });
   $('p-config').addEventListener('toggle', () => { if ($('p-config').open) loadRoles(); });

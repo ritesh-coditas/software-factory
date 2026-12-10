@@ -22,7 +22,7 @@ import { cleanupWorkOrder } from "./vcs/worktree.ts";
 /* ------------------------------------------------------------------ */
 
 const LINES: Record<string, string> = {
-  onboard: "intent onboard <path> [--repo-id id] [--ref ref] [--baseline --yes-run-client-code] [--link-deps]",
+  onboard: "intent onboard <path> [--repo-id id] [--ref ref] [--link-deps] [--link-paths a,b] [--build-cmd c] [--typecheck-cmd c] [--lint-cmd c] [--test-cmd c] [--baseline --yes-run-client-code]",
   new: 'intent new --repo <id> --title <t> (--intent <text> | --intent-file <f>) [--ref <ticket-ref>]',
   run: "intent run <wo> [--max-steps N] [--stop-at <state>]",
   status: "intent status [<wo>] [--json]",
@@ -51,7 +51,9 @@ global:
   --by defaults to $USERNAME / $USER / "human".
 
 onboard only DETECTS the stack and commands; nothing of the client repo is executed unless you pass
---baseline together with --yes-run-client-code.
+--baseline together with --yes-run-client-code. --link-deps / --link-paths junction dependency folders of your
+checkout into every factory worktree (the factory never installs packages). --<gate>-cmd overrides a detected
+command ("-" disables that gate).
 exit codes: 0 ok, 1 runtime error / run stopped on escalation, 2 usage error.
 `;
 
@@ -193,7 +195,18 @@ function nextSteps(id: string, state: string, reason?: string | null): string[] 
 async function cmdOnboard(ctx: Ctx): Promise<number> {
   const { values, pos } = parse(
     ctx,
-    { "repo-id": { type: "string" }, ref: { type: "string" }, baseline: { type: "boolean" }, "yes-run-client-code": { type: "boolean" }, "link-deps": { type: "boolean" } },
+    {
+      "repo-id": { type: "string" },
+      ref: { type: "string" },
+      baseline: { type: "boolean" },
+      "yes-run-client-code": { type: "boolean" },
+      "link-deps": { type: "boolean" },
+      "link-paths": { type: "string" },
+      "build-cmd": { type: "string" },
+      "typecheck-cmd": { type: "string" },
+      "lint-cmd": { type: "string" },
+      "test-cmd": { type: "string" },
+    },
     { min: 1, max: 1, names: "<path>" },
   );
   if (values.baseline && !values["yes-run-client-code"]) {
@@ -213,11 +226,14 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
     ...(str(values.ref) ? { ref: str(values.ref)! } : {}),
     runBaseline: values.baseline === true,
     linkDeps: values["link-deps"] === true,
+    ...(str(values["link-paths"]) ? { linkPaths: str(values["link-paths"])!.split(",").map((x) => x.trim()).filter(Boolean) } : {}),
+    commands: Object.fromEntries((["build", "typecheck", "lint", "test"] as const).flatMap((n) => { const v = str(values[`${n}-cmd`]); return v === undefined ? [] : [[n, v.trim() === "-" ? null : v]]; })),
   });
   ctx.out(`onboarded repo: ${cfg.repoId}`);
   ctx.out(`source:  ${cfg.sourcePath}`);
   ctx.out(`branch:  ${cfg.defaultBranch} @ ${cfg.headSha.slice(0, 8)}`);
   ctx.out(`stack:   ${cfg.stack}`);
+  ctx.out(`links:   ${[...(cfg.linkDeps ? ["node_modules"] : []), ...cfg.linkPaths].join(", ") || "(none)"}`);
   ctx.out("commands:");
   const cmds = Object.entries(cfg.commands);
   if (cmds.length === 0) ctx.out("  (none detected)");

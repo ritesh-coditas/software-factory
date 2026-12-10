@@ -33,6 +33,18 @@ export interface WorkerTask {
   budget: WorkerBudget;
   /** Optional deterministic context pack prepended to the goal. */
   contextPack?: string;
+  /** Optional note on where this task sits in a larger plan (other tasks, which acceptance criteria it covers). */
+  planNote?: string;
+  /**
+   * In-session retry of a transient provider error (429 / 5xx / network) before the run gives up. The session keeps its
+   * context, so this is far cheaper than re-running the worker. Default: pi's default (2 retries, short delay).
+   */
+  retry?: { maxRetries: number; baseDelayMs: number };
+  /**
+   * Successful turns without any successful edit/write after which the worker is told once to stop exploring and start
+   * changing code. 0 or unset = never.
+   */
+  exploreNudgeAt?: number;
 }
 
 export type WorkerStatus =
@@ -71,6 +83,8 @@ export type GuardEventKind =
   | "elide_old_results"
   | "nudge_no_tools"
   | "nudge_no_submit"
+  | "nudge_explore" // many turns without any edit: told to start changing code
+  | "provider_error_turn" // a turn that ended in a provider error; not counted against the turn budget
   | "abort_stall"
   | "abort_budget"
   | "submit_invalid"

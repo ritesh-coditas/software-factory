@@ -55,9 +55,17 @@ describe("dashboard page: static security rules", () => {
 });
 
 describe("dashboard page: monochrome theme", () => {
-  it("supports light and dark schemes", () => {
-    expect(css).toContain("color-scheme: light dark");
-    expect(css).toContain("prefers-color-scheme: dark");
+  it("is light only: no dark scheme and no OS-driven switching", () => {
+    expect(css).toContain("color-scheme: light;");
+    expect(css).not.toContain("color-scheme: light dark");
+    expect(css).not.toContain("prefers-color-scheme");
+    expect(css).toContain("--bg: #fff;");
+  });
+
+  it("has the repo onboarding form wired to POST /api/repos", () => {
+    for (const id of ["obform", "ob-path", "ob-id", "ob-ref", "ob-link", "ob-paths", "ob-c-test", "ob-base", "ob-go", "replist"]) expect(page).toContain('id="' + id + '"');
+    expect(page).toContain("'/api/repos'");
+    expect(page).toContain("confirmRunClientCode");
   });
 
   it("uses only grey colours in the CSS", () => {

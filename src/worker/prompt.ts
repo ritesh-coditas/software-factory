@@ -17,7 +17,12 @@ export function buildUserPrompt(task: WorkerTask): string {
     `- You may only modify: ${task.filesWhitelist.join(", ") || "(nothing)"}`,
   );
   if (task.protectedFiles?.length) lines.push(`- Never modify: ${task.protectedFiles.join(", ")}`);
-  lines.push("- Work in the current directory. Run the tests before finishing.", "- End with submit_result.");
+  lines.push(
+    "- Work in the current directory. Run the tests before finishing.",
+    "- Do not spend many turns exploring: read the files you need, then start editing.",
+    "- End with submit_result.",
+  );
+  if (task.planNote) lines.push("# Plan", task.planNote.trim());
   if (task.contextPack) lines.push("# Context", task.contextPack.trim());
   return lines.join("\n");
 }

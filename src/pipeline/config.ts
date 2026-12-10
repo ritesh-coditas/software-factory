@@ -35,6 +35,14 @@ export const PipelineConfigSchema = z.object({
       transientRetries: z.number().int().min(0).max(5).default(2),
       /** Base wait before a transient retry (x attempt number). NIM free tier rate-limits per minute, hence the long default. */
       transientBackoffMs: z.number().int().min(0).default(20_000),
+      /**
+       * In-session retries of one model call after 429/5xx/network, with exponential backoff from providerRetryBaseMs.
+       * Cheap (the session keeps its context), so it comes before the whole-run retry above.
+       */
+      providerRetries: z.number().int().min(0).max(10).default(6),
+      providerRetryBaseMs: z.number().int().min(0).default(8_000),
+      /** Successful turns without any edit after which the worker is told once to start editing. 0 = never. */
+      exploreNudgeAt: z.number().int().min(0).default(12),
     })
     .default({}),
   /** Role -> models. When a role is omitted, `resolveRoles` derives it from models.json. */

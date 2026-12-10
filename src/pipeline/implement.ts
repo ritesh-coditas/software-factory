@@ -7,7 +7,7 @@ import { PlanSchema, planOrder, type GateResult, type Plan, type Task } from "..
 import { branchName, changedFiles, commitAll, createWorktree, diffStat, headSha, listWorktrees, removeWorktree } from "../vcs/index.ts";
 import { IDENTITY_ENV, rmDir, samePath, tryGit } from "../vcs/util.ts";
 import type { WorkerResult, WorkerTask } from "../worker/types.ts";
-import { clip, ensureIntegration, lastEvent, type Integration } from "./common.ts";
+import { clip, ensureIntegration, lastEvent, linkSpecFor, reportLinks, type Integration } from "./common.ts";
 import { coderForCandidate, resolveRoles, type ResolvedRoles } from "./config.ts";
 import { buildContextPack } from "./context.ts";
 import { baselineFor, taskGateDefs } from "./gatedefs.ts";
@@ -39,6 +39,8 @@ interface WorkUnit {
   id: string;
   goal: string;
   whitelist: string[];
+  /** Where this unit sits in the plan (shown to the worker so it does not try to do other tasks' work). */
+  planNote?: string;
 }
 
 interface Outcome {
@@ -58,7 +60,28 @@ interface Outcome {
   failure: string;
   /** infrastructure-level failure (worker threw / provider error) as opposed to a plain gate failure */
   errored: boolean;
+  /** Head of the candidate branch after its work was committed ("" when nothing was committed). */
+  headSha: string;
+  /** Files the worker read (from its transcript): handed to the next attempt so it does not re-explore. */
+  readFiles: string[];
 }
+
+/**
+ * Work carried from a failed attempt into the next one, so a failure continues where it stopped instead of starting
+ * over: the next round's worktree starts at `sha` (the failed attempt's commits on top of the integration head), and
+ * the files it read are pinned into the context. Persisted per task, so it also survives an escalation + resume.
+ */
+export interface CarryState {
+  /** Branch (in the cache clone) holding the partial work; absent when the attempt changed nothing. */
+  branch?: string;
+  sha?: string;
+  changed: string[];
+  readFiles: string[];
+  /** Gate feedback for the next attempt. */
+  feedback: string;
+}
+const CARRY_ARTIFACT = "implement_carry";
+type CarryMap = Record<string, CarryState>;
 
 type TaskResult = { ok: true; entry: LedgerEntry } | { ok: false; reason: string };
 
@@ -118,7 +141,8 @@ async function runImplement(ctx: StageContext): Promise<StageResult> {
   /* ---- phase A: first pass (every plan task not yet in the ledger) ---- */
   for (const task of order) {
     if (ledger.entries.some((e) => e.taskId === task.id)) continue;
-    const r = await implementUnit(unit, { id: task.id, goal: task.goal, whitelist: task.filesWhitelist });
+    const note = planNoteFor(order, task, acceptance);
+    const r = await implementUnit(unit, { id: task.id, goal: task.goal, whitelist: task.filesWhitelist, ...(note ? { planNote: note } : {}) });
     if (!r.ok) return { type: "implementation_failed", payload: { taskId: task.id, reason: r.reason } };
     upsert(r.entry);
   }
@@ -133,6 +157,33 @@ async function runImplement(ctx: StageContext): Promise<StageResult> {
   }
 
   return { type: "implementation_completed", payload: { tasks: plan.tasks.length } };
+}
+
+/**
+ * Tell the worker where its task sits in the plan. Without it a worker on task 1 of 3 reads ALL the acceptance tests,
+ * sees some need files outside its whitelist, and burns its budget on work that belongs to a later task.
+ * undefined for a single-task plan (nothing to add).
+ */
+export function planNoteFor(order: Task[], task: Task, acceptance: AcceptanceTestsArtifact): string | undefined {
+  if (order.length <= 1) return undefined;
+  const idx = order.findIndex((t) => t.id === task.id);
+  const lines = [`This is task ${task.id} (${idx + 1} of ${order.length}). Do ONLY this task; the others are done separately.`];
+  if (task.covers.length) lines.push(`It covers acceptance criteria: ${task.covers.join(", ")}.`);
+  lines.push(
+    `The acceptance tests (${acceptance.files.join(", ")}) check the whole plan. Tests that need another task's files may still fail after your change; that is expected. Make the parts this task owns pass and do not break anything else.`,
+    "Other tasks (not yours):",
+  );
+  for (const t of order) if (t.id !== task.id) lines.push(`- ${t.id}: ${clip(t.goal, 300)}`);
+  return lines.join("\n");
+}
+
+/** Extra guidance when the best candidate of a round changed nothing: the gate output alone ("no changes") says nothing. */
+function noChangeAdvice(o: { workerStatus: string; failure: string; changed: string[] }): string {
+  if (o.changed.length > 0) return "";
+  if (o.workerStatus === "timeout" || o.failure === "budget_turns" || o.failure === "budget_tokens")
+    return "Your previous attempt ran out of time or turns while still reading code and changed nothing. This time read only the few files you need (the context below lists the most relevant ones) and start editing within your first few turns.";
+  if (o.failure.startsWith("provider_")) return "Your previous attempt was cut off by a provider error before it changed anything. Start editing early.";
+  return "";
 }
 
 /* ------------------------------------------------------------------ */
@@ -203,13 +254,16 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
   const maxRound = deps.config.maxFixRounds;
   const run = nextRunNumber(deps, wo.id, w.id);
   const history: string[] = [];
-  let feedback = "";
+  // Continue from an earlier failed run of this task (escalation + resume, or a crash), when its work still applies.
+  let carry = loadCarry(u, w.id);
+  if (carry) deps.log(`implement ${w.id}: continuing from the previous attempt${carry.sha ? ` (${carry.changed.length} changed file(s) kept)` : " (no file changes; its notes are kept)"}`);
+  let feedback = carry?.feedback ?? "";
 
   for (let round = 0; round <= maxRound; round++) {
-    const goal = feedback ? `${w.goal}\n\nYour previous attempt failed the checks below and was discarded; you start from the current code again. Fix these problems:\n${feedback}` : w.goal;
+    const goal = goalWithFeedback(w.goal, feedback, carry);
     const outcomes: Outcome[] = [];
     // Sequential: deterministic, one worker at a time on a laptop; ranking does not depend on finish order anyway.
-    for (let k = 0; k < n; k++) outcomes.push(await runCandidate(u, w, goal, `u${run}r${round}c${k}`, k));
+    for (let k = 0; k < n; k++) outcomes.push(await runCandidate(u, w, goal, `u${run}r${round}c${k}`, k, carry));
 
     const ranked = rankCandidates(outcomes.map((o) => ({ id: o.candId, gates: o.gates, diff: o.diff, tokens: o.tokens })));
     const byId = new Map(outcomes.map((o) => [o.candId, o]));
@@ -223,24 +277,117 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
       else mergeError = `winner ${win.candId} could not be merged into ${u.integ.branch}: ${merged.error}`;
     }
 
-    recordRound(u, w, round, outcomes, ranked, entry?.candidateId, mergeError);
-    cleanupRound(u, outcomes, entry?.candidateId);
+    // The best candidate of a failed round is carried into the next one (its work, its reading, its feedback).
+    const best = byId.get(ranked[0]!.candidate.id)!;
+    const keep = !entry && !mergeError ? carryFrom(best) : undefined;
 
-    if (entry) return { ok: true, entry };
+    recordRound(u, w, round, outcomes, ranked, entry?.candidateId, mergeError);
+    cleanupRound(u, outcomes, entry?.candidateId, keep?.branch);
+
+    if (entry) {
+      dropCarry(u, w.id, carry);
+      return { ok: true, entry };
+    }
 
     for (const r of ranked) {
       const o = byId.get(r.candidate.id)!;
       history.push(`round ${round} ${o.candId} (${o.modelName}): ${r.reasons.join("; ") || mergeError || "disqualified"}`);
     }
+    feedback = clip([mergeError ?? "", gateFeedback(best.gates), noChangeAdvice(best)].filter(Boolean).join("\n"), 4000);
+    // A new carry with work replaces the old one; an attempt that changed nothing keeps the older work (and adds its reading).
+    const next: CarryState | undefined = keep?.branch
+      ? { ...keep, feedback }
+      : carry || keep
+        ? { ...(carry ?? {}), changed: carry?.changed ?? [], readFiles: mergeRead(keep?.readFiles ?? [], carry?.readFiles ?? []), feedback }
+        : undefined;
+    if (carry?.branch && next?.branch !== carry.branch) deleteBranch(u, carry.branch);
+    carry = next;
+    saveCarry(u, w.id, carry);
+
     // a provider/config failure on every candidate (bad key, unknown model, ...) will not be fixed by another round
     const abort = shouldAbortWorkOrder(outcomes.map((o) => classifyWorkerFailure({ status: o.workerStatus as never, failure: o.failure as never, scopeViolations: [], changedFiles: o.changed })));
     if (abort) return { ok: false, reason: clip(abort + ": " + history.join(" | "), 3000) };
-    // feedback for the next round comes from the BEST candidate of this round
-    const best = byId.get(ranked[0]!.candidate.id)!;
-    feedback = clip([mergeError ?? "", gateFeedback(best.gates)].filter(Boolean).join("\n"), 4000);
-    deps.log(`implement ${w.id}: round ${round} produced no qualified candidate`);
+    deps.log(`implement ${w.id}: round ${round} produced no qualified candidate${carry?.branch ? "; the next attempt continues from its changes" : ""}`);
   }
   return { ok: false, reason: clip(`no candidate passed the required gates in ${maxRound + 1} round(s): ${history.join(" | ")}`, 3000) };
+}
+
+function goalWithFeedback(goal: string, feedback: string, carry: CarryState | undefined): string {
+  if (carry?.sha && carry.changed.length > 0) {
+    return `${goal}\n\nA previous attempt already made changes and they are KEPT in your working directory (changed: ${carry.changed.slice(0, 15).join(", ")}). Continue from them; do not start over or redo finished work.${feedback ? `\nIt failed these checks; fix them:\n${feedback}` : ""}`;
+  }
+  return feedback ? `${goal}\n\nYour previous attempt failed the checks below and changed nothing that could be kept. Fix these problems:\n${feedback}` : goal;
+}
+
+/** What of an outcome is worth carrying: committed work (if any) and what it read. undefined = nothing. */
+function carryFrom(o: Outcome): CarryState | undefined {
+  const hasWork = o.changed.length > 0 && !!o.headSha && !!o.branch;
+  if (!hasWork && o.readFiles.length === 0) return undefined;
+  return { ...(hasWork ? { branch: o.branch, sha: o.headSha } : {}), changed: hasWork ? o.changed : [], readFiles: o.readFiles, feedback: "" };
+}
+
+function mergeRead(a: string[], b: string[]): string[] {
+  return [...new Set([...a, ...b])].slice(0, 12);
+}
+
+/** The stored carry for a task, if its work still sits on top of the current integration head. */
+function loadCarry(u: UnitCtx, taskId: string): CarryState | undefined {
+  const c = u.deps.store.getArtifact<CarryMap>(u.wo.id, CARRY_ARTIFACT)?.body?.[taskId];
+  if (!c) return undefined;
+  if (c.branch && c.sha) {
+    const integHead = headSha(u.integ.path);
+    const exists = tryGit(u.integ.cache, ["rev-parse", "--verify", "--quiet", `${c.sha}^{commit}`]).code === 0;
+    if (!exists || !isAncestor(u.integ.cache, integHead, c.sha)) {
+      u.deps.log(`implement ${taskId}: stored partial work ${c.sha.slice(0, 8)} no longer applies to the integration branch; keeping only its notes`);
+      return { changed: [], readFiles: c.readFiles ?? [], feedback: c.feedback ?? "" };
+    }
+  }
+  return { ...c, changed: c.changed ?? [], readFiles: c.readFiles ?? [], feedback: c.feedback ?? "" };
+}
+
+function saveCarry(u: UnitCtx, taskId: string, c: CarryState | undefined): void {
+  try {
+    const all = { ...(u.deps.store.getArtifact<CarryMap>(u.wo.id, CARRY_ARTIFACT)?.body ?? {}) };
+    if (c) all[taskId] = c;
+    else delete all[taskId];
+    u.deps.store.putArtifact(u.wo.id, CARRY_ARTIFACT, all);
+  } catch (e) {
+    u.deps.log(`implement ${taskId}: could not save partial work state: ${(e as Error).message}`);
+  }
+}
+
+function dropCarry(u: UnitCtx, taskId: string, c: CarryState | undefined): void {
+  if (c?.branch) deleteBranch(u, c.branch);
+  if (u.deps.store.getArtifact<CarryMap>(u.wo.id, CARRY_ARTIFACT)?.body?.[taskId]) saveCarry(u, taskId, undefined);
+}
+
+function deleteBranch(u: UnitCtx, branch: string): void {
+  if (tryGit(u.integ.cache, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]).code === 0) tryGit(u.integ.cache, ["branch", "-D", branch]);
+}
+
+/** Paths the worker read, most recent first, from its JSONL transcript (assistant `read` tool calls). */
+export function filesReadIn(transcriptPath: string, max = 8): string[] {
+  let text: string;
+  try {
+    text = fs.readFileSync(transcriptPath, "utf8");
+  } catch {
+    return [];
+  }
+  const seen: string[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let ev: { type?: string; message?: { role?: string; content?: unknown } };
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (ev.type !== "message_end" || ev.message?.role !== "assistant" || !Array.isArray(ev.message.content)) continue;
+    for (const c of ev.message.content as Array<{ type?: string; name?: string; arguments?: { path?: unknown } }>) {
+      if (c.type === "toolCall" && c.name === "read" && typeof c.arguments?.path === "string") seen.push(c.arguments.path.replace(/\\/g, "/").replace(/^\.\//, ""));
+    }
+  }
+  return [...new Set(seen.reverse())].slice(0, max);
 }
 
 /** Unique per (work order, unit) across re-runs: one more than the highest `u<N>` seen in the store for this unit. */
@@ -253,7 +400,7 @@ function nextRunNumber(deps: PipelineDeps, woId: string, unitId: string): number
   return max + 1;
 }
 
-async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: string, k: number): Promise<Outcome> {
+async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: string, k: number, carry?: CarryState): Promise<Outcome> {
   const { deps, wo, integ, acceptance } = u;
   const model = coderForCandidate(u.roles, k);
   const modelName = `${model.provider}/${model.id}`;
@@ -274,6 +421,8 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     workerStatus: "not_run",
     failure: "none",
     errored: false,
+    headSha: "",
+    readFiles: [],
   };
   const fail = (detail: string): void => {
     out.gates = [{ name: "worker", status: "fail", required: true, durationMs: 0, detail }, ...out.gates.filter((g) => g.name !== "worker")];
@@ -285,9 +434,17 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   let baseSha = "";
   try {
     scrubStale(integ.cache, deps.paths.workRoot, wo.id, w.id, candId);
-    const wt = createWorktree({ cache: integ.cache, workRoot: deps.paths.workRoot, woId: wo.id, taskId: w.id, candId, baseRef: integ.branch });
+    const links = linkSpecFor(u.repo);
+    const wt = createWorktree({ cache: integ.cache, workRoot: deps.paths.workRoot, woId: wo.id, taskId: w.id, candId, baseRef: integ.branch, ...(links ? { links } : {}) });
+    reportLinks(deps, wo, wt);
     out.wtPath = wt.path;
     baseSha = wt.baseSha;
+    // Continue from the previous attempt: its commits sit directly on top of the integration head, so this is a
+    // fast-forward. baseSha stays the integration head, so gates and the diff judge the whole change.
+    if (carry?.sha) {
+      const ff = tryGit(wt.path, ["merge", "--ff-only", "-q", carry.sha], { ...IDENTITY_ENV, GIT_TERMINAL_PROMPT: "0" });
+      if (ff.code !== 0) deps.log(`implement ${w.id}/${candId}: could not continue from ${carry.sha.slice(0, 8)} (${(ff.stderr || ff.stdout).trim().split("\n")[0]}); starting from the integration head`);
+    }
   } catch (e) {
     out.errored = true;
     fail(`could not create candidate worktree: ${(e as Error).message}`);
@@ -302,12 +459,15 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     filesWhitelist: w.whitelist,
     protectedFiles,
     budget: { maxTurns: deps.config.worker.maxTurns, maxTokens: deps.config.worker.maxTokens, timeoutMs: deps.config.worker.timeoutMs },
+    retry: { maxRetries: deps.config.worker.providerRetries, baseDelayMs: deps.config.worker.providerRetryBaseMs },
+    exploreNudgeAt: deps.config.worker.exploreNudgeAt,
   };
-  task.contextPack = contextPackFor(u, w, goal, out.wtPath);
+  if (w.planNote) task.planNote = w.planNote;
+  task.contextPack = contextPackFor(u, w, goal, out.wtPath, [...(carry?.changed ?? []), ...(carry?.readFiles ?? [])]);
 
   let result: WorkerResult | undefined;
+  const transcriptPath = path.join(deps.paths.transcriptsDir, wo.id, w.id, `${candId}.jsonl`);
   try {
-    const transcriptPath = path.join(deps.paths.transcriptsDir, wo.id, w.id, `${candId}.jsonl`);
     fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
     // Transient provider failures (rate limit / 5xx / network) are retried with backoff in the same worktree instead of
     // being scored as a bad candidate: a 429 says nothing about the model's patch. Usage of every attempt is summed.
@@ -320,8 +480,12 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
       const transient = result.status === "error" && (result.failure === "provider_rate_limit" || result.failure === "provider_server_error" || result.failure === "provider_network");
       if (!transient || attempt >= deps.config.worker.transientRetries) break;
       const wait = deps.config.worker.transientBackoffMs * (attempt + 1);
-      deps.log(`implement ${w.id}/${candId}: transient provider failure (${result.failure}); retry ${attempt + 1}/${deps.config.worker.transientRetries} in ${wait}ms`);
+      deps.log(`implement ${w.id}/${candId}: transient provider failure (${result.failure}); retry ${attempt + 1}/${deps.config.worker.transientRetries} in ${wait}ms, continuing in the same worktree`);
       await new Promise((r) => setTimeout(r, wait));
+      // Same worktree, so the file changes are still there; say so, and hand over what was already read.
+      const kept = result.changedFiles ?? [];
+      task.goal = `${goal}\n\nYou were interrupted by a provider error. ${kept.length ? `Your changes so far are KEPT in the working directory (changed: ${kept.slice(0, 15).join(", ")}). Continue from them; do not redo finished work.` : "No file was changed yet; the files you already read are in the context below."}`;
+      task.contextPack = contextPackFor(u, w, task.goal, out.wtPath, [...kept, ...filesReadIn(transcriptPath), ...(carry?.readFiles ?? [])]);
     }
     result = { ...result, metrics: { ...result.metrics, tokensIn: acc.tokensIn, tokensOut: acc.tokensOut, costUsd: acc.costUsd } };
   } catch (e) {
@@ -337,9 +501,12 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     if (result.status === "error") out.errored = true;
   }
 
+  out.readFiles = filesReadIn(transcriptPath);
+
   // Ground truth about the change comes from git, not from the worker's report.
   try {
     commitAll(out.wtPath, `factory: ${w.id} ${candId}`);
+    out.headSha = headSha(out.wtPath);
     out.changed = changedFiles(out.wtPath, baseSha);
     out.diff = diffStat(out.wtPath, baseSha);
   } catch (e) {
@@ -376,9 +543,9 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   return out;
 }
 
-function contextPackFor(u: UnitCtx, w: WorkUnit, goal: string, cwd: string): string | undefined {
+function contextPackFor(u: UnitCtx, w: WorkUnit, goal: string, cwd: string, extraPinned: string[] = []): string | undefined {
   try {
-    const pinned = w.whitelist.filter((p) => !/[*?[\]{}]/.test(p) && fs.existsSync(path.join(cwd, p)));
+    const pinned = [...new Set([...extraPinned, ...w.whitelist])].filter((p) => !/[*?[\]{}]/.test(p) && !p.startsWith("..") && !path.isAbsolute(p) && fs.existsSync(path.join(cwd, p)) && fs.statSync(path.join(cwd, p)).isFile());
     const pack = buildContextPack({ repo: u.repo, source: { kind: "dir", dir: cwd }, query: goal, pinnedFiles: pinned, learnings: learningsFor(u.deps.paths.dataDir, u.repo.repoId, goal), maxChars: u.deps.config.context.maxChars, maxFiles: u.deps.config.context.maxFiles });
     return pack.text || undefined;
   } catch (e) {
@@ -432,11 +599,11 @@ function recordRound(u: UnitCtx, w: WorkUnit, round: number, outcomes: Outcome[]
   }
 }
 
-function cleanupRound(u: UnitCtx, outcomes: Outcome[], winnerId: string | undefined): void {
+function cleanupRound(u: UnitCtx, outcomes: Outcome[], winnerId: string | undefined, keepBranch?: string): void {
   for (const o of outcomes) {
     if (!o.wtPath) continue;
     try {
-      removeWorktree(u.integ.cache, { path: o.wtPath, branch: o.branch }, { deleteBranch: o.candId !== winnerId });
+      removeWorktree(u.integ.cache, { path: o.wtPath, branch: o.branch }, { deleteBranch: o.candId !== winnerId && o.branch !== keepBranch });
     } catch (e) {
       u.deps.log(`implement: could not remove worktree ${o.wtPath}: ${(e as Error).message}`);
     }

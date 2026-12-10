@@ -291,7 +291,10 @@ export const RepoConfigSchema = z.object({
   headSha: z.string(),
   stack: z.string(),
   setupCmd: z.string().optional(),
+  /** Junction the checkout's node_modules into every factory worktree (set at onboarding; needs an existing node_modules). */
   linkDeps: z.boolean().default(false),
+  /** Extra gitignored directories (e.g. generated code) linked into every factory worktree, repo-relative. */
+  linkPaths: z.array(z.string()).default([]),
   commands: z.object({
     build: CommandCfgSchema.optional(),
     typecheck: CommandCfgSchema.optional(),

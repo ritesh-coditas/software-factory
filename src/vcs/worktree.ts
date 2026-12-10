@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { git } from "../eval/gitutil.ts";
 import { branchName, parseBranchName, workOrderBranchPrefix, worktreePath } from "./names.ts";
-import { resolveRef, rmDir, samePath, tryGit, VcsError } from "./util.ts";
+import { linkPaths, type LinkSpec } from "./links.ts";
+import { detachLinks, resolveRef, rmDir, samePath, tryGit, VcsError } from "./util.ts";
 
 export interface WorktreeRef {
   /** Path of the cache repo this worktree belongs to. */
@@ -14,6 +15,9 @@ export interface WorktreeRef {
   candId: string;
   baseRef: string;
   baseSha: string;
+  /** Dependency paths linked in from the client checkout (see links.ts), and why any requested one was not. */
+  linked?: string[];
+  linkSkipped?: Array<{ path: string; reason: string }>;
 }
 
 export interface WorktreeInfo {
@@ -32,7 +36,7 @@ function branchExists(cache: string, branch: string): boolean {
 }
 
 /** `git worktree add -b factory/<woId>/<taskId>/<candId> <workRoot>/<woId>/<taskId>/<candId> <baseRef>`. */
-export function createWorktree(opts: { cache: string; workRoot: string; woId: string; taskId: string; candId: string; baseRef: string }): WorktreeRef {
+export function createWorktree(opts: { cache: string; workRoot: string; woId: string; taskId: string; candId: string; baseRef: string; links?: LinkSpec }): WorktreeRef {
   const cache = path.resolve(opts.cache);
   const branch = branchName(opts.woId, opts.taskId, opts.candId);
   const wtPath = worktreePath(opts.workRoot, opts.woId, opts.taskId, opts.candId);
@@ -47,7 +51,13 @@ export function createWorktree(opts: { cache: string; workRoot: string; woId: st
     if (/already exists/i.test(msg) && /branch/i.test(msg)) throw new VcsError("BRANCH_EXISTS", msg);
     throw new VcsError("GIT", `git worktree add failed: ${msg}`);
   }
-  return { cache, path: wtPath, branch, woId: opts.woId, taskId: opts.taskId, candId: opts.candId, baseRef: opts.baseRef, baseSha };
+  const ref: WorktreeRef = { cache, path: wtPath, branch, woId: opts.woId, taskId: opts.taskId, candId: opts.candId, baseRef: opts.baseRef, baseSha };
+  if (opts.links && opts.links.paths.length > 0) {
+    const l = linkPaths(wtPath, opts.links);
+    ref.linked = l.linked;
+    ref.linkSkipped = l.skipped;
+  }
+  return ref;
 }
 
 /** Parse `git worktree list --porcelain -z`. The first entry is the cache's own checkout (isMain). */
@@ -85,6 +95,8 @@ export function removeWorktree(cache: string, wt: { path: string; branch?: strin
   const deleteBranch = opts.deleteBranch ?? true;
   const known = listWorktrees(repo).find((w) => !w.isMain && samePath(w.path, wt.path));
   const branch = wt.branch ?? known?.branch ?? null;
+  // Dependency links point into the CLIENT's checkout: detach them first so no delete (git's or ours) can follow one.
+  if (known && fs.existsSync(wt.path)) detachLinks(wt.path);
   if (known) {
     const r = tryGit(repo, ["worktree", "remove", "--force", "--force", wt.path]);
     if (r.code !== 0 && fs.existsSync(wt.path)) {

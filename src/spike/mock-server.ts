@@ -12,7 +12,7 @@ export const MOCK_PERSONAS = ["good", "malformed", "loop", "rogue", "nosubmit", 
 export type MockPersona = (typeof MOCK_PERSONAS)[number];
 
 export type Call = { name: string; args: unknown };
-export type Action = { text: string } | { calls: Call[] };
+export type Action = { text: string } | { calls: Call[] } | { httpStatus: number };
 
 /** Hook for tests: script a model per request. Used by models named `mock-custom*`. */
 export type CustomScript = (ctx: { messages: Array<{ role: string; content?: unknown }>; step: number; model: string }) => Action;
@@ -177,6 +177,11 @@ export async function startMockServer(opts: { custom?: CustomScript } = {}): Pro
           ? opts.custom({ messages: body.messages, step, model: body.model })
           : nextAction(persona, task, step);
 
+      if ("httpStatus" in action) {
+        res.writeHead(action.httpStatus, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: action.httpStatus === 429 ? "Rate limit exceeded: too many requests" : `mock error ${action.httpStatus}`, type: "mock_error" } }));
+        return;
+      }
       const promptTokens = estTokens(JSON.stringify(body.messages));
       const completion = "text" in action ? action.text : JSON.stringify(action.calls);
       const completionTokens = estTokens(completion);
