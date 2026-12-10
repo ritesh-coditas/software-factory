@@ -66,7 +66,8 @@ export function isTerminal(s: WoState): boolean {
 /** Events that are legal in `state` (for UIs and for tests). */
 export function allowedEvents(state: WoState): EventType[] {
   if (isTerminal(state)) return [];
-  return [...(Object.keys(EDGES[state]) as EventType[]), ...ANYWHERE.filter((e) => !(e in EDGES[state]))];
+  // `escalate` is not offered from `escalated` (decide() rejects it: it would overwrite the resume point).
+  return [...(Object.keys(EDGES[state]) as EventType[]), ...ANYWHERE.filter((e) => !(e in EDGES[state]) && !(e === "escalate" && state === "escalated"))];
 }
 
 export function decide(wo: Pick<WorkOrder, "state" | "counters" | "resumeState">, event: EventType, payload: Record<string, unknown>, limits: Limits = DEFAULT_LIMITS): Decision {

@@ -1,0 +1,705 @@
+import fs from "node:fs";
+import { loadDotEnv } from "./env.ts";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { fileURLToPath } from "node:url";
+import { allowedEvents } from "./core/machine.ts";
+import { listRepos, onboardRepo } from "./onboard/index.ts";
+import { cachePathFor, totalUsage } from "./pipeline/common.ts";
+import { resolveRoles, roleWarnings } from "./pipeline/config.ts";
+import { approveDecomposition, blockedWorkOrders, childrenOf, familyStatus, runReady } from "./pipeline/children.ts";
+import { createGithubAdapter, createJiraAdapter, syncIntake, type IntakeAdapter } from "./intake/index.ts";
+import { ESCALATION_ARTIFACT } from "./pipeline/hooks.ts";
+import { runWorkOrder } from "./pipeline/orchestrator.ts";
+import { ARTIFACT, HUMAN_GATES, type ModelRef, type PipelineDeps, type RunSummary } from "./pipeline/types.ts";
+import { TERMINAL_STATES, WO_STATES, type EventType, type WorkOrder } from "./schemas/index.ts";
+import { NotFoundError } from "./store/index.ts";
+import { deliveryBranchName } from "./vcs/names.ts";
+import { cleanupWorkOrder } from "./vcs/worktree.ts";
+
+/* ------------------------------------------------------------------ */
+/* Usage                                                               */
+/* ------------------------------------------------------------------ */
+
+const LINES: Record<string, string> = {
+  onboard: "intent onboard <path> [--repo-id id] [--ref ref] [--baseline --yes-run-client-code] [--link-deps]",
+  new: 'intent new --repo <id> --title <t> (--intent <text> | --intent-file <f>) [--ref <ticket-ref>]',
+  run: "intent run <wo> [--max-steps N] [--stop-at <state>]",
+  status: "intent status [<wo>] [--json]",
+  approve: "intent approve <wo> [--by name]",
+  reject: 'intent reject <wo> --feedback "..." [--by name]',
+  merged: "intent merged <wo> [--sha <sha>] [--by name]",
+  "reject-merge": 'intent reject-merge <wo> --feedback "..." [--by name]',
+  resume: "intent resume <wo> [--to <state>] [--note <n>] [--by name]",
+  cancel: "intent cancel <wo> [--reason <r>] [--by name]",
+  show: "intent show <wo> [--events] [--artifacts] [--attempts] [--json]",
+  repos: "intent repos",
+  roles: "intent roles",
+  children: "intent children <wo>",
+  "run-ready": "intent run-ready [--parent <wo>] [--max N] [--max-steps N]",
+  dashboard: "intent dashboard [--port N] [--actions] [--concurrency 1-8]",
+  sync: "intent sync --repo <id> (--github owner/name | --jira-url <url> --jira-project <KEY>) --token-env <VAR> [--email-env <VAR>] [--allowed-users a,b] [--watch <seconds>] [--run]",
+};
+export const COMMANDS = Object.keys(LINES);
+
+const USAGE = `intent - drive the software factory (the factory never merges; you do)
+
+  ${COMMANDS.map((c) => LINES[c]).join("\n  ")}
+
+global:
+  --data-dir <dir>   data directory (default: $FACTORY_DATA_DIR or ./.factory-data); allowed before or after the command
+  --by defaults to $USERNAME / $USER / "human".
+
+onboard only DETECTS the stack and commands; nothing of the client repo is executed unless you pass
+--baseline together with --yes-run-client-code.
+exit codes: 0 ok, 1 runtime error / run stopped on escalation, 2 usage error.
+`;
+
+class UsageError extends Error {
+  constructor(
+    message: string,
+    public readonly command?: string,
+  ) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Plumbing                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface CliIo {
+  out?: (s: string) => void;
+  err?: (s: string) => void;
+  /** Pre-built dependencies (tests). Otherwise buildDeps() wires the real ones. */
+  deps?: PipelineDeps;
+  run?: typeof runWorkOrder;
+  env?: NodeJS.ProcessEnv;
+}
+
+interface Ctx {
+  cmd: string;
+  args: string[];
+  out: (s: string) => void;
+  err: (s: string) => void;
+  env: NodeJS.ProcessEnv;
+  dataDir: string;
+  deps: () => Promise<PipelineDeps>;
+  run: typeof runWorkOrder;
+}
+
+type OptSpec = Record<string, { type: "string" | "boolean" }>;
+
+function parse(ctx: Ctx, options: OptSpec, positionals: { min: number; max: number; names: string }) {
+  try {
+    const r = parseArgs({ args: ctx.args, options, allowPositionals: true, strict: true });
+    if (r.positionals.length < positionals.min) throw new UsageError(`missing argument ${positionals.names}`, ctx.cmd);
+    if (r.positionals.length > positionals.max) throw new UsageError(`unexpected argument "${r.positionals[positionals.max]}"`, ctx.cmd);
+    return { values: r.values as Record<string, string | boolean | undefined>, pos: r.positionals };
+  } catch (e) {
+    if (e instanceof UsageError) throw e;
+    throw new UsageError(e instanceof Error ? e.message.split("\n")[0]! : String(e), ctx.cmd);
+  }
+}
+
+const str = (v: string | boolean | undefined): string | undefined => (typeof v === "string" ? v : undefined);
+
+/** Pull `--data-dir <dir>` / `--data-dir=<dir>` out of argv wherever it sits. */
+function extractGlobal(argv: string[]): { rest: string[]; dataDir?: string } {
+  const rest: string[] = [];
+  let dataDir: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--data-dir") {
+      const v = argv[++i];
+      if (v === undefined || v === "") throw new UsageError("--data-dir needs a directory");
+      dataDir = v;
+    } else if (a.startsWith("--data-dir=")) {
+      dataDir = a.slice("--data-dir=".length);
+      if (!dataDir) throw new UsageError("--data-dir needs a directory");
+    } else rest.push(a);
+  }
+  return { rest, ...(dataDir !== undefined ? { dataDir } : {}) };
+}
+
+const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
+function clip(s: string, n: number): string {
+  const t = oneLine(s);
+  return t.length <= n ? t : `${t.slice(0, Math.max(0, n - 3))}...`;
+}
+
+function table(header: string[], rows: string[][]): string[] {
+  const all = [header, ...rows];
+  const w = header.map((_, i) => Math.max(...all.map((r) => (r[i] ?? "").length)));
+  return all.map((r) => r.map((c, i) => c.padEnd(w[i]!)).join("  ").trimEnd());
+}
+
+const by = (ctx: Ctx, v: string | boolean | undefined): string => str(v) || ctx.env.USERNAME || ctx.env.USER || "human";
+
+function mustWo(deps: PipelineDeps, id: string): WorkOrder {
+  const w = deps.store.getWorkOrder(id);
+  if (!w) throw new NotFoundError(`work order ${id}`);
+  return w;
+}
+
+function needs(state: string): string {
+  if (state === "escalated") return "escalated";
+  if ((HUMAN_GATES as readonly string[]).includes(state)) return "human";
+  if ((TERMINAL_STATES as readonly string[]).includes(state)) return "-";
+  return "running";
+}
+
+function requireFeedback(ctx: Ctx, v: string | boolean | undefined): string {
+  const f = str(v)?.trim();
+  if (!f) throw new UsageError('--feedback "..." is required and must not be empty', ctx.cmd);
+  return f;
+}
+
+/** Record a human decision: one transition, actor 'human', guarded by the version we just read. */
+function recordHuman(ctx: Ctx, deps: PipelineDeps, w: WorkOrder, type: EventType, payload: Record<string, unknown>): void {
+  const r = deps.store.applyTransition(w.id, type, payload, { actor: "human", expectedVersion: w.version });
+  ctx.out(`${w.id}: ${w.state} -> ${r.wo.state}  (${type})`);
+}
+
+/** What the human must do next, by state. */
+function nextSteps(id: string, state: string, reason?: string | null): string[] {
+  switch (state) {
+    case "awaiting_spec_approval":
+      return [`Review the spec: intent show ${id} --artifacts --json`, `Approve it:  intent approve ${id}`, `Reject it:   intent reject ${id} --feedback "..."`];
+    case "awaiting_decomposition_approval":
+      return [`Review the proposed split: intent show ${id} --events`, `Approve it:  intent approve ${id}`, `Reject it:   intent reject ${id} --feedback "..."`];
+    case "awaiting_merge":
+      return [
+        `The delivery branch (${deliveryBranchName(id)}) is ready. The factory never merges: review and merge it yourself, then record the decision:`,
+        `  intent merged ${id} [--sha <sha>]`,
+        `  intent reject-merge ${id} --feedback "..."`,
+      ];
+    case "escalated":
+      return [`Escalated: ${reason ? oneLine(reason) : "(no reason recorded)"}`, `Fix the cause, then continue: intent resume ${id} [--to <state>] [--note "..."]`, `Or abandon it: intent cancel ${id}`];
+    case "done":
+    case "cancelled":
+    case "split":
+      return [`Work order is ${state}; nothing more to do.`];
+    default:
+      return [`Not at a human gate (state: ${state}). Continue with: intent run ${id}`];
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Commands                                                            */
+/* ------------------------------------------------------------------ */
+
+async function cmdOnboard(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(
+    ctx,
+    { "repo-id": { type: "string" }, ref: { type: "string" }, baseline: { type: "boolean" }, "yes-run-client-code": { type: "boolean" }, "link-deps": { type: "boolean" } },
+    { min: 1, max: 1, names: "<path>" },
+  );
+  if (values.baseline && !values["yes-run-client-code"]) {
+    ctx.err(
+      [
+        "error: --baseline executes the client's own setup/build/test commands on THIS host (npm install, test suites, ...), with only a scrubbed environment as protection.",
+        "Default onboarding only detects the stack and commands; nothing of the client runs. Nothing was run and nothing was saved.",
+        "If you accept that, repeat with: --baseline --yes-run-client-code",
+      ].join("\n"),
+    );
+    return 2;
+  }
+  const cfg = await onboardRepo({
+    sourcePath: path.resolve(pos[0]!),
+    dataDir: ctx.dataDir,
+    ...(str(values["repo-id"]) ? { repoId: str(values["repo-id"])! } : {}),
+    ...(str(values.ref) ? { ref: str(values.ref)! } : {}),
+    runBaseline: values.baseline === true,
+    linkDeps: values["link-deps"] === true,
+  });
+  ctx.out(`onboarded repo: ${cfg.repoId}`);
+  ctx.out(`source:  ${cfg.sourcePath}`);
+  ctx.out(`branch:  ${cfg.defaultBranch} @ ${cfg.headSha.slice(0, 8)}`);
+  ctx.out(`stack:   ${cfg.stack}`);
+  ctx.out("commands:");
+  const cmds = Object.entries(cfg.commands);
+  if (cmds.length === 0) ctx.out("  (none detected)");
+  for (const [name, c] of cmds) ctx.out(typeof c === "string" ? `  ${name}: ${c}` : `  ${name}: ${c.cmd}  [baseline: ${c.baseline}]`);
+  if (cfg.warnings.length) {
+    ctx.out("warnings:");
+    for (const w of cfg.warnings) ctx.out(`  - ${oneLine(w)}`);
+  }
+  ctx.out(`next: intent new --repo ${cfg.repoId} --title "..." --intent "..."`);
+  return 0;
+}
+
+async function cmdNew(ctx: Ctx): Promise<number> {
+  const { values } = parse(
+    ctx,
+    { repo: { type: "string" }, title: { type: "string" }, intent: { type: "string" }, "intent-file": { type: "string" }, ref: { type: "string" } },
+    { min: 0, max: 0, names: "" },
+  );
+  const repo = str(values.repo);
+  const title = str(values.title);
+  if (!repo) throw new UsageError("--repo <id> is required", ctx.cmd);
+  if (!title?.trim()) throw new UsageError("--title <t> is required", ctx.cmd);
+  const file = str(values["intent-file"]);
+  if (str(values.intent) !== undefined && file !== undefined) throw new UsageError("give either --intent or --intent-file, not both", ctx.cmd);
+  let intent = str(values.intent);
+  if (file !== undefined) {
+    if (!fs.existsSync(file)) throw new Error(`intent file not found: ${file}`);
+    intent = fs.readFileSync(file, "utf8").trim();
+  }
+  if (!intent?.trim()) throw new UsageError("--intent <text> or --intent-file <f> is required (and must not be empty)", ctx.cmd);
+  const deps = await ctx.deps();
+  deps.loadRepo(repo); // throws a clear error when not onboarded
+  const ref = str(values.ref);
+  const w = deps.store.createWorkOrder({ repoId: repo, title: title.trim(), intent: intent.trim(), source: { adapter: "intent", ...(ref ? { ref } : {}) } });
+  ctx.out(`created work order ${w.id}  (repo ${repo}, state ${w.state})`);
+  ctx.out(`next: intent run ${w.id}`);
+  return 0;
+}
+
+const FAILING_STOPS = new Set<RunSummary["stoppedBecause"]>(["escalated", "not_found", "lease_held"]);
+
+async function cmdRun(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { "max-steps": { type: "string" }, "stop-at": { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
+  const id = pos[0]!;
+  let maxSteps: number | undefined;
+  if (str(values["max-steps"]) !== undefined) {
+    const raw = str(values["max-steps"])!;
+    maxSteps = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isInteger(maxSteps) || maxSteps < 1) throw new UsageError(`--max-steps must be a positive integer, got "${raw}"`, ctx.cmd);
+  }
+  const stopAt = str(values["stop-at"]);
+  if (stopAt !== undefined && !(WO_STATES as readonly string[]).includes(stopAt)) throw new UsageError(`--stop-at must be one of: ${WO_STATES.join(", ")} (got "${stopAt}")`, ctx.cmd);
+
+  const deps = await ctx.deps();
+  const s = await ctx.run(deps, id, { owner: `cli-${process.pid}`, ...(maxSteps !== undefined ? { maxSteps } : {}), ...(stopAt !== undefined ? { stopAt } : {}) });
+
+  s.steps.forEach((st, i) => ctx.out(`step ${i + 1}: ${st.state} --${st.event}--> ${st.ok ? "ok" : "FAILED"}`));
+  ctx.out(`stopped: ${s.stoppedBecause}  (state: ${s.state})`);
+  if (s.stoppedBecause === "not_found" || s.stoppedBecause === "lease_held") {
+    ctx.err(`error: ${s.message ?? s.stoppedBecause}`);
+    return 1;
+  }
+  if (s.message) ctx.out(`note: ${oneLine(s.message)}`);
+  let lines: string[];
+  if (s.stoppedBecause === "max_steps") lines = [`Stopped at the step limit; run again to continue: intent run ${id}  (raise it with --max-steps N)`];
+  else if (s.stoppedBecause === "stop_at") lines = [`Stopped before running state "${s.state}" as requested; continue with: intent run ${id}`];
+  else {
+    const reason = s.state === "escalated" ? (deps.store.getWorkOrder(id)?.escalationReason ?? s.message) : undefined;
+    lines = nextSteps(id, s.state, reason);
+  }
+  for (const l of lines) ctx.out(l);
+  return FAILING_STOPS.has(s.stoppedBecause) || s.state === "escalated" ? 1 : 0;
+}
+
+function woFields(w: WorkOrder): string[] {
+  const c = w.counters;
+  return [
+    `id:        ${w.id}`,
+    `repo:      ${w.repoId}`,
+    `title:     ${w.title}`,
+    `state:     ${w.state}   (needs: ${needs(w.state)})`,
+    `kind/size: ${w.kind}/${w.size ?? "?"}`,
+    `source:    ${w.source.adapter}${w.source.ref ? ` ${w.source.ref}` : ""}`,
+    `counters:  rework=${c.rework} integrationRetries=${c.integrationRetries} testAuthorRetries=${c.testAuthorRetries} specRevisions=${c.specRevisions}`,
+    `created:   ${w.createdAt}`,
+    `updated:   ${w.updatedAt}`,
+  ];
+}
+
+async function cmdStatus(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { json: { type: "boolean" } }, { min: 0, max: 1, names: "[<wo>]" });
+  const deps = await ctx.deps();
+  const json = values.json === true;
+  if (pos.length === 0) {
+    const all = deps.store.listWorkOrders();
+    if (json) {
+      ctx.out(JSON.stringify(all.map((w) => ({ ...w, needs: needs(w.state) })), null, 2));
+      return 0;
+    }
+    if (all.length === 0) {
+      ctx.out("no work orders yet. Create one with: intent new --repo <id> --title ... --intent ...");
+      return 0;
+    }
+    const rows = all.map((w) => [w.id, w.repoId, w.state, `${w.kind}/${w.size ?? "?"}`, clip(w.title, 40), w.updatedAt.slice(0, 19).replace("T", " "), needs(w.state)]);
+    for (const l of table(["id", "repo", "state", "kind/size", "title", "updated", "needs"], rows)) ctx.out(l);
+    return 0;
+  }
+  const w = mustWo(deps, pos[0]!);
+  const events = deps.store.listEvents(w.id);
+  const last = events.at(-1);
+  const attempts = deps.store.listAttempts(w.id);
+  const usage = totalUsage(deps, w.id);
+  const artifacts = deps.store.listArtifacts(w.id);
+  if (json) {
+    ctx.out(JSON.stringify({ workOrder: w, needs: needs(w.state), latestEvent: last ?? null, attempts: { count: attempts.length, ...usage }, artifacts: artifacts.map((a) => ({ kind: a.kind, version: a.version })) }, null, 2));
+    return 0;
+  }
+  for (const l of woFields(w)) ctx.out(l);
+  if (w.escalationReason) ctx.out(`escalation reason: ${oneLine(w.escalationReason)}${w.state === "escalated" ? "" : "  (from an earlier escalation)"}`);
+  ctx.out(last ? `latest event: #${last.seq} ${last.type} ${last.fromState ?? "-"} -> ${last.toState ?? "-"} by ${last.actor} at ${last.at}` : "latest event: (none yet)");
+  ctx.out(`attempts:  ${attempts.length}   tokens in=${usage.tokensIn} out=${usage.tokensOut}   usd=${usage.usd.toFixed(4)}`);
+  ctx.out(`artifacts: ${artifacts.length ? artifacts.map((a) => `${a.kind} v${a.version}`).join(", ") : "(none)"}`);
+  for (const l of nextSteps(w.id, w.state, w.escalationReason)) ctx.out(l);
+  return 0;
+}
+
+async function cmdApprove(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { by: { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  const who = by(ctx, values.by);
+  if (w.state === "awaiting_spec_approval") {
+    const spec = deps.store.getArtifact(w.id, ARTIFACT.spec);
+    if (!spec) throw new Error(`cannot approve ${w.id}: it is awaiting spec approval but has no spec artifact`);
+    recordHuman(ctx, deps, w, "spec_approved", { by: who, specVersion: spec.version });
+  } else if (w.state === "awaiting_decomposition_approval") {
+    const { children } = approveDecomposition(deps, w.id, who);
+    ctx.out(`created ${children.length} child work order(s): ${children.map((c) => c.id).join(", ")}  (dependents stay blocked until their dependencies are merged and done)`);
+  } else {
+    throw new Error(`cannot approve ${w.id}: state is "${w.state}"; approve is only valid in awaiting_spec_approval or awaiting_decomposition_approval${w.state === "awaiting_merge" ? " (for a delivered branch use: intent merged)" : ""}`);
+  }
+  ctx.out(`next: intent run ${w.id}`);
+  return 0;
+}
+
+async function cmdReject(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { feedback: { type: "string" }, by: { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
+  const feedback = requireFeedback(ctx, values.feedback);
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  const who = by(ctx, values.by);
+  if (w.state === "awaiting_spec_approval") recordHuman(ctx, deps, w, "spec_rejected", { by: who, feedback });
+  else if (w.state === "awaiting_decomposition_approval") recordHuman(ctx, deps, w, "decomposition_rejected", { by: who, feedback });
+  else throw new Error(`cannot reject ${w.id}: state is "${w.state}"; reject is only valid in awaiting_spec_approval or awaiting_decomposition_approval${w.state === "awaiting_merge" ? " (for a delivered branch use: intent reject-merge)" : ""}`);
+  ctx.out(`next: intent run ${w.id}`);
+  return 0;
+}
+
+async function cmdMerged(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { sha: { type: "string" }, by: { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  if (w.state !== "awaiting_merge") throw new Error(`cannot record a merge for ${w.id}: state is "${w.state}", expected awaiting_merge`);
+  const sha = str(values.sha);
+  recordHuman(ctx, deps, w, "merged", { by: by(ctx, values.by), ...(sha ? { sha } : {}) });
+  ctx.out("recorded only: the factory did not merge anything.");
+  return 0;
+}
+
+async function cmdRejectMerge(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { feedback: { type: "string" }, by: { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
+  const feedback = requireFeedback(ctx, values.feedback);
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  if (w.state !== "awaiting_merge") throw new Error(`cannot reject a merge for ${w.id}: state is "${w.state}", expected awaiting_merge`);
+  recordHuman(ctx, deps, w, "merge_rejected", { by: by(ctx, values.by), feedback });
+  ctx.out(`next: intent run ${w.id}`);
+  return 0;
+}
+
+async function cmdResume(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { to: { type: "string" }, note: { type: "string" }, by: { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
+  const to = str(values.to);
+  if (to !== undefined && !(WO_STATES as readonly string[]).includes(to)) throw new UsageError(`--to must be one of: ${WO_STATES.join(", ")} (got "${to}")`, ctx.cmd);
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  if (!allowedEvents(w.state).includes("resume")) throw new Error(`cannot resume ${w.id}: state is "${w.state}"; only escalated work orders can be resumed`);
+  const note = str(values.note);
+  recordHuman(ctx, deps, w, "resume", { by: by(ctx, values.by), ...(note ? { note } : {}), ...(to ? { to } : {}) });
+  ctx.out(`next: intent run ${w.id}`);
+  return 0;
+}
+
+async function cmdCancel(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { reason: { type: "string" }, by: { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  const reason = str(values.reason);
+  recordHuman(ctx, deps, w, "cancel", { by: by(ctx, values.by), ...(reason ? { reason } : {}) });
+  const cache = cachePathFor(deps, w.repoId);
+  if (fs.existsSync(cache)) {
+    try {
+      const c = cleanupWorkOrder(cache, deps.paths.workRoot, w.id);
+      ctx.out(`cleaned up ${c.removedWorktrees.length} worktree(s) and ${c.deletedBranches.length} candidate branch(es)`);
+    } catch (e) {
+      ctx.err(`warning: cleanup failed (the work order is cancelled): ${oneLine(e instanceof Error ? e.message : String(e))}`);
+    }
+  }
+  ctx.out(`the delivery branch ${deliveryBranchName(w.id)} (if one exists) was NOT deleted.`);
+  return 0;
+}
+
+async function cmdShow(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { events: { type: "boolean" }, artifacts: { type: "boolean" }, attempts: { type: "boolean" }, json: { type: "boolean" } }, { min: 1, max: 1, names: "<wo>" });
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  const events = values.events ? deps.store.listEvents(w.id) : undefined;
+  const artifacts = values.artifacts ? deps.store.listArtifacts(w.id) : undefined;
+  const attempts = values.attempts ? deps.store.listAttempts(w.id) : undefined;
+  if (values.json) {
+    ctx.out(JSON.stringify({ workOrder: w, ...(events ? { events } : {}), ...(artifacts ? { artifacts } : {}), ...(attempts ? { attempts } : {}) }, null, 2));
+    return 0;
+  }
+  for (const l of woFields(w)) ctx.out(l);
+  if (w.escalationReason) ctx.out(`escalation reason: ${oneLine(w.escalationReason)}`);
+  ctx.out(`intent:    ${w.intent}`);
+  if (w.state === "escalated") {
+    const esc = deps.store.getArtifact<{ markdown?: string }>(w.id, ESCALATION_ARTIFACT)?.body;
+    if (esc?.markdown) ctx.out(`\n${esc.markdown}`);
+  }
+  if (events) {
+    ctx.out("\nevents:");
+    const rows = events.map((e) => [String(e.seq), e.at.slice(0, 19).replace("T", " "), e.type, `${e.fromState ?? "-"}->${e.toState ?? "-"}`, e.actor, clip(JSON.stringify(e.payload), 60)]);
+    for (const l of table(["seq", "at", "type", "from->to", "actor", "payload"], rows)) ctx.out(l);
+  }
+  if (artifacts) {
+    ctx.out("\nartifacts:");
+    if (artifacts.length === 0) ctx.out("(none)");
+    else for (const l of table(["kind", "version", "size", "created"], artifacts.map((a) => [a.kind, String(a.version), `${JSON.stringify(a.body).length} B`, a.createdAt.slice(0, 19).replace("T", " ")]))) ctx.out(l);
+  }
+  if (attempts) {
+    ctx.out("\nattempts:");
+    if (attempts.length === 0) ctx.out("(none)");
+    else for (const l of table(["task", "cand", "model", "status", "in", "out", "usd"], attempts.map((a) => [a.taskId, a.candidateId, a.model, a.status, String(a.tokensIn), String(a.tokensOut), a.usd.toFixed(4)]))) ctx.out(l);
+  }
+  return 0;
+}
+
+async function cmdRepos(ctx: Ctx): Promise<number> {
+  parse(ctx, {}, { min: 0, max: 0, names: "" });
+  const repos = listRepos(ctx.dataDir);
+  if (repos.length === 0) {
+    ctx.out(`no repos onboarded in ${ctx.dataDir}. Onboard one with: intent onboard <path>`);
+    return 0;
+  }
+  const rows = repos.map((r) => [r.repoId, r.stack, `${r.defaultBranch}@${r.headSha.slice(0, 8)}`, String(r.warnings.length), r.sourcePath]);
+  for (const l of table(["repo", "stack", "branch", "warnings", "source"], rows)) ctx.out(l);
+  return 0;
+}
+
+async function cmdRoles(ctx: Ctx): Promise<number> {
+  parse(ctx, {}, { min: 0, max: 0, names: "" });
+  const deps = await ctx.deps();
+  const roles = resolveRoles(deps.models, deps.config);
+  for (const [role, refs] of (Object.entries(roles) as Array<[string, ModelRef[]]>)) ctx.out(`${role.padEnd(11)} ${refs.length ? refs.map((m) => `${m.provider}/${m.id}`).join(", ") : "(none)"}`);
+  const warns = roleWarnings(deps.models, roles);
+  if (warns.length) {
+    ctx.out("warnings:");
+    for (const w of warns) ctx.out(`  - ${oneLine(w)}`);
+  }
+  return 0;
+}
+
+async function cmdChildren(ctx: Ctx): Promise<number> {
+  const { pos } = parse(ctx, {}, { min: 1, max: 1, names: "<wo>" });
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  const kids = childrenOf(deps, w.id);
+  if (kids.length === 0) {
+    ctx.out(`${w.id} has no children.`);
+    return 0;
+  }
+  const blocked = new Map(blockedWorkOrders(deps, { parentId: w.id }).map((b) => [b.wo.id, b.blockedBy]));
+  for (const l of table(["id", "state", "blocked by", "title"], kids.map((k) => [k.id, k.state, (blocked.get(k.id) ?? []).join(",") || "-", clip(k.title, 50)]))) ctx.out(l);
+  const fs2 = familyStatus(deps, w.id);
+  ctx.out(`total ${fs2.total}: done ${fs2.done}, running ${fs2.running}, blocked ${fs2.blocked}, human ${fs2.humanGate}, escalated ${fs2.escalated}, cancelled ${fs2.cancelled}`);
+  return 0;
+}
+
+async function cmdRunReady(ctx: Ctx): Promise<number> {
+  const { values } = parse(ctx, { parent: { type: "string" }, max: { type: "string" }, "max-steps": { type: "string" } }, { min: 0, max: 0, names: "" });
+  const num = (k: string): number | undefined => {
+    const raw = str(values[k]);
+    if (raw === undefined) return undefined;
+    if (!/^\d+$/.test(raw) || Number(raw) < 1) throw new UsageError(`--${k} must be a positive integer, got "${raw}"`, ctx.cmd);
+    return Number(raw);
+  };
+  const deps = await ctx.deps();
+  const maxWorkOrders = num("max");
+  const maxSteps = num("max-steps");
+  const summaries = await runReady(deps, { ...(str(values.parent) ? { parentId: str(values.parent)! } : {}), ...(maxWorkOrders !== undefined ? { maxWorkOrders } : {}), ...(maxSteps !== undefined ? { maxSteps } : {}), runner: ctx.run });
+  if (summaries.length === 0) ctx.out("no work order is ready to run.");
+  for (const s of summaries) ctx.out(`${s.woId}: ${s.stoppedBecause} (state: ${s.state})${s.message ? ` - ${oneLine(s.message)}` : ""}`);
+  return summaries.some((s) => s.stoppedBecause === "escalated" || s.stoppedBecause === "not_found") ? 1 : 0;
+}
+
+async function cmdDashboard(ctx: Ctx): Promise<number> {
+  const { values } = parse(ctx, { port: { type: "string" }, actions: { type: "boolean" }, concurrency: { type: "string" } }, { min: 0, max: 0, names: "" });
+  const rawConc = str(values.concurrency);
+  if (rawConc !== undefined && (!Number.isInteger(Number(rawConc)) || Number(rawConc) < 1 || Number(rawConc) > 8)) throw new UsageError(`--concurrency must be 1-8, got "${rawConc}"`, ctx.cmd);
+  const rawPort = str(values.port);
+  if (rawPort !== undefined && (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535)) throw new UsageError(`--port must be 0-65535, got "${rawPort}"`, ctx.cmd);
+  const deps = await ctx.deps();
+  const { startDashboard } = await import("./dashboard/server.ts");
+  const handle = await startDashboard(deps, {
+    ...(rawPort !== undefined ? { port: Number(rawPort) } : {}),
+    actions: values.actions === true,
+    actor: "dashboard",
+    ...(rawConc !== undefined ? { concurrency: Number(rawConc) } : {}),
+    runner: ctx.run,
+  });
+  ctx.out(`dashboard: ${handle.url}  (${values.actions === true ? "actions ENABLED" : "read-only"}; Ctrl+C to stop)`);
+  await new Promise<void>((resolve) => {
+    const stop = () => resolve();
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  });
+  await handle.close();
+  return 0;
+}
+
+async function cmdSync(ctx: Ctx): Promise<number> {
+  const { values } = parse(
+    ctx,
+    { repo: { type: "string" }, github: { type: "string" }, "jira-url": { type: "string" }, "jira-project": { type: "string" }, "token-env": { type: "string" }, "email-env": { type: "string" }, "allowed-users": { type: "string" }, watch: { type: "string" }, run: { type: "boolean" } },
+    { min: 0, max: 0, names: "" },
+  );
+  const repoId = str(values.repo);
+  const tokenEnv = str(values["token-env"]);
+  if (!repoId) throw new UsageError("--repo is required", ctx.cmd);
+  if (!tokenEnv) throw new UsageError("--token-env <VAR> is required (the NAME of the env var holding the tracker token; values are never accepted on the command line)", ctx.cmd);
+  const gh = str(values.github);
+  const jiraUrl = str(values["jira-url"]);
+  if (!gh === !jiraUrl) throw new UsageError("give exactly one of --github owner/name or --jira-url", ctx.cmd);
+  let adapter: IntakeAdapter;
+  if (gh) {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(gh)) throw new UsageError(`--github must look like owner/name, got "${gh}"`, ctx.cmd);
+    adapter = createGithubAdapter({ repo: gh, tokenEnv, env: ctx.env });
+  } else {
+    const project = str(values["jira-project"]);
+    if (!project) throw new UsageError("--jira-project is required with --jira-url", ctx.cmd);
+    const emailEnv = str(values["email-env"]);
+    adapter = createJiraAdapter({ baseUrl: jiraUrl!, projectKey: project, tokenEnv, ...(emailEnv ? { emailEnv } : {}), env: ctx.env });
+  }
+  const allowedUsers = str(values["allowed-users"])?.split(",").map((s) => s.trim()).filter(Boolean);
+  const watch = str(values.watch);
+  if (watch !== undefined && (!/^\d+$/.test(watch) || Number(watch) < 5)) throw new UsageError("--watch must be a number of seconds >= 5", ctx.cmd);
+  const deps = await ctx.deps();
+  deps.loadRepo(repoId); // fail early if the repo is not onboarded
+
+  const once = async (): Promise<boolean> => {
+    const rep = await syncIntake(deps, [adapter], { repoId, ...(allowedUsers ? { allowedUsers } : {}) });
+    ctx.out(`sync: created ${rep.created.length}, transitions ${rep.transitions.length}, workpads posted ${rep.posted.length}`);
+    for (const c of rep.created) ctx.out(`  new work order ${c}`);
+    for (const t of rep.transitions) ctx.out(`  ${t.woId}: ${t.event}`);
+    for (const w of rep.warnings) ctx.out(`  warning: ${oneLine(w)}`);
+    for (const e of rep.errors) ctx.err(`  error [${e.adapter}]: ${oneLine(e.message)}`);
+    if (values.run) for (const s of await runReady(deps, { repoId, runner: ctx.run })) ctx.out(`  run ${s.woId}: ${s.stoppedBecause} (state: ${s.state})`);
+    return rep.errors.length === 0;
+  };
+  if (watch === undefined) return (await once()) ? 0 : 1;
+  ctx.out(`watching every ${watch}s; Ctrl+C to stop`);
+  let stop = false;
+  process.once("SIGINT", () => (stop = true));
+  process.once("SIGTERM", () => (stop = true));
+  while (!stop) {
+    await once();
+    for (let i = 0; i < Number(watch) * 10 && !stop; i++) await new Promise((r) => setTimeout(r, 100));
+  }
+  return 0;
+}
+
+const HANDLERS: Record<string, (ctx: Ctx) => Promise<number>> = {
+  onboard: cmdOnboard,
+  new: cmdNew,
+  run: cmdRun,
+  status: cmdStatus,
+  approve: cmdApprove,
+  reject: cmdReject,
+  merged: cmdMerged,
+  "reject-merge": cmdRejectMerge,
+  resume: cmdResume,
+  cancel: cmdCancel,
+  show: cmdShow,
+  repos: cmdRepos,
+  roles: cmdRoles,
+  children: cmdChildren,
+  "run-ready": cmdRunReady,
+  dashboard: cmdDashboard,
+  sync: cmdSync,
+};
+
+/* ------------------------------------------------------------------ */
+/* Entry                                                               */
+/* ------------------------------------------------------------------ */
+
+/** Runs one CLI invocation and returns the exit code (0 ok, 1 runtime error, 2 usage error). Never calls process.exit. */
+export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
+  const out = io.out ?? ((s: string) => void process.stdout.write(`${s}\n`));
+  const err = io.err ?? ((s: string) => void process.stderr.write(`${s}\n`));
+  const env = io.env ?? process.env;
+  let built: PipelineDeps | undefined;
+  try {
+    const { rest, dataDir: flagDir } = extractGlobal(argv);
+    const [cmd, ...args] = rest;
+    if (cmd === "help" || cmd === "--help" || cmd === "-h") {
+      out(USAGE);
+      return 0;
+    }
+    if (!cmd) {
+      err(USAGE);
+      return 2;
+    }
+    const handler = HANDLERS[cmd];
+    if (!handler) throw new UsageError(`unknown command "${cmd}"`);
+    const dataDir = path.resolve(io.deps ? io.deps.paths.dataDir : (flagDir ?? env.FACTORY_DATA_DIR ?? path.join(process.cwd(), ".factory-data")));
+    const ctx: Ctx = {
+      cmd,
+      args,
+      out,
+      err,
+      env,
+      dataDir,
+      run: io.run ?? runWorkOrder,
+      deps: async () => {
+        if (io.deps) return io.deps;
+        if (!built) {
+          const { buildDeps } = await import("./pipeline/deps.ts");
+          built = await buildDeps({ dataDir, env });
+          built.log = (m) => err(m);
+        }
+        return built;
+      },
+    };
+    return await handler(ctx);
+  } catch (e) {
+    if (e instanceof UsageError) {
+      err(`error: ${e.message}`);
+      err(e.command && LINES[e.command] ? `usage: ${LINES[e.command]}\n(see: intent help)` : USAGE);
+      return 2;
+    }
+    err(`error: ${oneLine(e instanceof Error ? e.message : String(e))}`);
+    return 1;
+  } finally {
+    try {
+      built?.store.close();
+    } catch {
+      /* already closed */
+    }
+  }
+}
+
+function isMain(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    const norm = (p: string) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
+    return norm(fileURLToPath(import.meta.url)) === norm(entry);
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
+  loadDotEnv();
+  runCli(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (e) => {
+      process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n`);
+      process.exitCode = 1;
+    },
+  );
+}

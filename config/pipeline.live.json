@@ -1,0 +1,15 @@
+{
+  "_comment": "Roles for the first LIVE NIM run (2026-12-10). Chosen from a tiny JSON-validity probe (3 calls each) and the first pi probe results, NOT a proper evaluation: n is far too small to rank models. JSON stages use the fastest valid model; coders are two different families; the reviewer is a third family (nvidia) so nobody grades its own family.",
+  "bestOfN": 2,
+  "maxFixRounds": 1,
+  "llm": { "timeoutMs": 180000, "maxRepairs": 2, "temperature": 0.2, "maxTokens": 4096 },
+  "worker": { "maxTurns": 30, "maxTokens": 300000, "timeoutMs": 900000 },
+  "roles": {
+    "triage": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }, { "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }],
+    "spec": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }, { "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }],
+    "testAuthor": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }, { "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }],
+    "planner": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }, { "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }],
+    "coder": [{ "provider": "nim", "id": "z-ai/glm-5.3-flash" }, { "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }],
+    "reviewer": [{ "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }]
+  }
+}

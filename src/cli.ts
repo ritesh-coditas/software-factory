@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { loadDotEnv } from "./env.ts";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -46,10 +47,12 @@ probe options:
   --concurrency N      parallel runs (default 2)
   --out DIR            output dir (default .factory-runs/<timestamp>)
   --config FILE        models config (default config/models.json)
+  --timeout-scale N    multiply each task wall-clock budget (default 1; use 4 for slow hosted endpoints)
   --no-preflight       skip catalog check
 `;
 
 async function main() {
+  loadDotEnv();
   const [cmd, ...rest] = process.argv.slice(2);
   switch (cmd) {
     case "models:list":
@@ -104,6 +107,7 @@ async function probe(argv: string[]) {
       out: { type: "string" },
       config: { type: "string" },
       "no-preflight": { type: "boolean", default: false },
+      "timeout-scale": { type: "string" },
     },
   });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -129,6 +133,7 @@ async function probe(argv: string[]) {
       repeats: Number(values.repeats ?? (values.mock ? 1 : 3)),
       concurrency: Number(values.concurrency ?? 2),
       skipPreflight: values.mock || values["no-preflight"],
+      timeoutScale: Number(values["timeout-scale"] ?? 1),
       onProgress: (l) => console.log(l),
     });
     writeReport(outDir, out.records, out.skipped, { mode: values.mock ? "mock (scripted fake models — NOT a real evaluation)" : "live", date: new Date().toISOString() });

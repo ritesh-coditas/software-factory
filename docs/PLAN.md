@@ -42,7 +42,7 @@ Research (Multica RE docs in `docs/`, gstack, Symphony, LoopForge, Gas Town, Sup
 7. **Implement** each task: **best-of-N** pi workers in separate worktrees, budget each. Per-candidate gates: build, typecheck, lint, targeted tests, scope ⊆ whitelist, diff size. Pick best. None pass → feed gate output back (≤K rounds) → re-plan task → escalate.
 8. **Integrate**: full suite + acceptance tests; regressions vs baseline.
 9. **Review**: narrow checklist reviewers (criterion met? convention? security? scope creep?) from different model family → `submit_gate_result {pass|rework|fail|human, findings, route}` (LoopForge). Rework edge → step 7 for named task.
-10. **Deliver / pre-verify**: rebase on latest base, re-run gates, branch `factory/<wo-id>`, **PR receipt** (`receipt.md`: spec, gates + outputs, tests, cost, SHA — gstack). Post workpad update to tracker. **Gate: human merges.**
+10. **Deliver / pre-verify**: rebase on latest base, re-run gates, branch `factory-delivery/<wo-id>` (not `factory/<wo-id>`: it would collide with candidate branches `factory/<wo>/<task>/<cand>`), **PR receipt** (`receipt.md`: spec, gates + outputs, tests, cost, SHA — gstack). Post workpad update to tracker. **Gate: human merges.**
 
 Escalation ladder (Gas Town): budget/K exhausted, spec ambiguity, baseline broken, repeated failure class → ticket comment w/ summary + `needs-human` label.
 

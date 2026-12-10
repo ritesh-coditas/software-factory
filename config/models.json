@@ -1,27 +1,113 @@
 {
-  "_comment": "Candidate models for the M0 probe. IDs are best guesses (verified:false). Run `npm run models:list` with your keys to see each provider's live catalog, then edit this file. Slugs change often; NIM returns 404 for catalog models not enabled on your key.",
+  "_comment": "Candidate models. NIM ids below were taken from the live catalog of the configured key (models:list, 2026-12-10) but are verified:false until `npm run probe` has exercised them; the previous guessed NIM ids were not in the catalog. OpenRouter ids are still unverified guesses (no key tried). Slugs change often; NIM returns 404 for catalog models not enabled on your key.",
   "providers": {
     "nim": {
       "baseUrl": "https://integrate.api.nvidia.com/v1",
       "apiKeyEnv": "NVIDIA_API_KEY",
       "api": "openai-completions",
-      "compat": { "supportsDeveloperRole": false, "supportsStore": false, "maxTokensField": "max_tokens" }
+      "compat": {
+        "supportsDeveloperRole": false,
+        "supportsStore": false,
+        "maxTokensField": "max_tokens"
+      }
     },
     "openrouter": {
       "baseUrl": "https://openrouter.ai/api/v1",
       "apiKeyEnv": "OPENROUTER_API_KEY",
       "api": "openai-completions",
-      "compat": { "supportsDeveloperRole": false }
+      "compat": {
+        "supportsDeveloperRole": false
+      }
     }
   },
   "candidates": [
-    { "provider": "nim", "id": "qwen/qwen3-coder-480b-a35b-instruct", "family": "qwen", "contextWindow": 131072, "maxTokens": 8192, "verified": false },
-    { "provider": "nim", "id": "moonshotai/kimi-k2-instruct", "family": "kimi", "contextWindow": 131072, "maxTokens": 8192, "verified": false },
-    { "provider": "nim", "id": "mistralai/devstral-2-123b-instruct-2512", "family": "mistral", "contextWindow": 131072, "maxTokens": 8192, "verified": false },
-    { "provider": "nim", "id": "deepseek-ai/deepseek-v3.1", "family": "deepseek", "contextWindow": 131072, "maxTokens": 8192, "verified": false },
-    { "provider": "openrouter", "id": "qwen/qwen3-coder-next", "family": "qwen", "contextWindow": 131072, "maxTokens": 8192, "verified": false },
-    { "provider": "openrouter", "id": "z-ai/glm-5", "family": "glm", "contextWindow": 131072, "maxTokens": 8192, "verified": false },
-    { "provider": "openrouter", "id": "deepseek/deepseek-v4-flash", "family": "deepseek", "contextWindow": 131072, "maxTokens": 8192, "verified": false },
-    { "provider": "openrouter", "id": "mistralai/devstral-2512", "family": "mistral", "contextWindow": 131072, "maxTokens": 8192, "verified": false }
+    {
+      "provider": "nim",
+      "id": "z-ai/glm-5.3-flash",
+      "family": "glm",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": true
+    },
+    {
+      "provider": "nim",
+      "id": "minimaxai/minimax-m3.1-flash",
+      "family": "minimax",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": true
+    },
+    {
+      "provider": "nim",
+      "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "family": "nvidia",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": true
+    },
+    {
+      "provider": "nim",
+      "id": "mistralai/mistral-large-4-1t-a52b",
+      "family": "mistral",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": false
+    },
+    {
+      "provider": "nim",
+      "id": "moonshotai/kimi-k3.1-pro",
+      "family": "kimi",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": false
+    },
+    {
+      "provider": "nim",
+      "id": "nvidia/nemotron-3-ultra-550b-a55b",
+      "family": "nvidia",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": true
+    },
+    {
+      "provider": "nim",
+      "id": "poolside/laguna-xs-2.1",
+      "family": "poolside",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": false
+    },
+    {
+      "provider": "openrouter",
+      "id": "qwen/qwen3-coder-next",
+      "family": "qwen",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": false
+    },
+    {
+      "provider": "openrouter",
+      "id": "z-ai/glm-5",
+      "family": "glm",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": false
+    },
+    {
+      "provider": "openrouter",
+      "id": "deepseek/deepseek-v4-flash",
+      "family": "deepseek",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": false
+    },
+    {
+      "provider": "openrouter",
+      "id": "mistralai/devstral-2512",
+      "family": "mistral",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": false
+    }
   ]
 }

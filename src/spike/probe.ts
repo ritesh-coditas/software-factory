@@ -24,6 +24,8 @@ export interface ProbeOptions {
   concurrency: number;
   guard?: Partial<GuardOptions>;
   skipPreflight?: boolean;
+  /** Multiply every task wall-clock budget (slow hosted endpoints: 30-40 s per model call is normal on NIM). Default 1. */
+  timeoutScale?: number;
   onProgress?: (line: string) => void;
 }
 
@@ -126,7 +128,7 @@ async function runOne(a: {
           goal: t.goal,
           filesWhitelist: t.filesWhitelist,
           protectedFiles: t.protectedFiles,
-          budget: t.budget,
+          budget: { ...t.budget, timeoutMs: Math.round(t.budget.timeoutMs * (opts.timeoutScale ?? 1)) },
         },
         model,
         modelRuntime: rt.runtime,
