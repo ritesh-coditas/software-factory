@@ -140,17 +140,17 @@ describe("registry: cloudflare provider registration and resolution", () => {
   });
 
   it("without CLOUDFLARE_ACCOUNT_ID only cloudflare is left out, with a reason naming the variable", () => {
-    const { resolved, unresolved } = resolveProviderUrls(cfg, {});
+    const { resolved, unresolved } = resolveProviderUrls(cfg, { AWS_REGION: "ap-south-1" });
     expect(Object.keys(unresolved)).toEqual(["cloudflare"]);
     expect(unresolved.cloudflare).toContain("CLOUDFLARE_ACCOUNT_ID");
     expect(resolved.nim).toBe("https://integrate.api.nvidia.com/v1");
-    const pi = buildPiModelsJson(cfg, {}) as { providers: Record<string, unknown> };
+    const pi = buildPiModelsJson(cfg, { AWS_REGION: "ap-south-1" }) as { providers: Record<string, unknown> };
     expect(pi.providers.cloudflare).toBeUndefined();
     expect(pi.providers.nim).toBeDefined();
   });
 
   it("pi resolves the cloudflare candidate when the account id is set", async () => {
-    const rt = await createFactoryRuntime(cfg, path.join(tmp, "pi-cf"), { CLOUDFLARE_ACCOUNT_ID: ACCT });
+    const rt = await createFactoryRuntime(cfg, path.join(tmp, "pi-cf"), { CLOUDFLARE_ACCOUNT_ID: ACCT, AWS_REGION: "ap-south-1" });
     const m = resolveModel(rt, CF);
     expect(m).toBeDefined();
     expect(m!.baseUrl).toBe(`https://api.cloudflare.com/client/v4/accounts/${ACCT}/ai/v1`);

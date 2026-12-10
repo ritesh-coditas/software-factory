@@ -60,6 +60,8 @@ export class TransportError extends Error {
 export interface ChatRequest {
   /** Base URL of an OpenAI-compatible API (no trailing /chat/completions). */
   baseUrl: string;
+  /** Wire format. Absent = OpenAI-compatible /chat/completions. "bedrock-converse-stream" = AWS Bedrock Converse (POST /model/{id}/converse, Bearer = Bedrock API key). */
+  api?: "bedrock-converse-stream";
   /** Env var NAME holding the key. The transport reads the key itself; it is never part of a request object that gets logged. */
   apiKeyEnv?: string;
   model: string;

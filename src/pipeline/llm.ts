@@ -107,7 +107,43 @@ function safeJson(text: string): unknown {
   }
 }
 
-/** Real OpenAI-compatible transport (global fetch). Error messages never contain the API key. */
+/** Body of a Bedrock Converse call: system messages go to `system`, the rest become alternating user/assistant turns (same-role neighbours are merged; Converse rejects two in a row). */
+export function converseBody(req: ChatRequest): Record<string, unknown> {
+  const system = req.messages.filter((m) => m.role === "system").map((m) => ({ text: m.content }));
+  const turns: Array<{ role: "user" | "assistant"; content: Array<{ text: string }> }> = [];
+  for (const m of req.messages) {
+    if (m.role === "system") continue;
+    const last = turns[turns.length - 1];
+    if (last && last.role === m.role) last.content.push({ text: m.content });
+    else turns.push({ role: m.role, content: [{ text: m.content }] });
+  }
+  return {
+    ...(system.length ? { system } : {}),
+    messages: turns,
+    inferenceConfig: { ...(req.maxTokens !== undefined ? { maxTokens: req.maxTokens } : {}), ...(req.temperature !== undefined ? { temperature: req.temperature } : {}) },
+  };
+}
+
+/** Answer text of a Converse response (reasoningContent blocks are ignored, like reasoning_content on the OpenAI path). */
+export function parseConverse(parsed: unknown, req: ChatRequest, status: number): ChatResponse {
+  const p = parsed as {
+    output?: { message?: { content?: Array<{ text?: unknown }> } };
+    stopReason?: unknown;
+    usage?: { inputTokens?: unknown; outputTokens?: unknown };
+  };
+  const blocks = Array.isArray(p?.output?.message?.content) ? p.output!.message!.content! : [];
+  const content = blocks.map((b) => (typeof b?.text === "string" ? b.text : "")).join("");
+  if (content.trim() === "") {
+    const why = p?.stopReason === "max_tokens" ? `${TOKEN_CUTOFF} before any content (reasoning used the budget)` : "response has no message content";
+    throw new TransportError("bad_response", why, status);
+  }
+  const u = p.usage;
+  const tokensIn = typeof u?.inputTokens === "number" && Number.isFinite(u.inputTokens) ? u.inputTokens : Math.ceil(req.messages.reduce((a, m) => a + m.content.length, 0) / 4);
+  const tokensOut = typeof u?.outputTokens === "number" && Number.isFinite(u.outputTokens) ? u.outputTokens : Math.ceil(content.length / 4);
+  return { content, tokensIn, tokensOut };
+}
+
+/** Real transport (global fetch): OpenAI-compatible /chat/completions, or AWS Bedrock Converse when req.api says so. Error messages never contain the API key. */
 export function httpTransport(env: NodeJS.ProcessEnv = process.env): Transport {
   return async (req: ChatRequest): Promise<ChatResponse> => {
     const key = req.apiKeyEnv ? env[req.apiKeyEnv] : undefined;
@@ -121,14 +157,20 @@ export function httpTransport(env: NodeJS.ProcessEnv = process.env): Transport {
     } catch (e) {
       throw new TransportError("auth", errMessage(e));
     }
-    const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
-    const body = JSON.stringify({
-      model: req.model,
-      messages: req.messages,
-      temperature: req.temperature,
-      max_tokens: req.maxTokens,
-      ...(req.jsonMode ? { response_format: { type: "json_object" } } : {}),
-    });
+    const converse = req.api === "bedrock-converse-stream";
+    const root = baseUrl.replace(/\/+$/, "");
+    const url = converse ? `${root}/model/${encodeURIComponent(req.model)}/converse` : `${root}/chat/completions`;
+    const body = JSON.stringify(
+      converse
+        ? converseBody(req)
+        : {
+            model: req.model,
+            messages: req.messages,
+            temperature: req.temperature,
+            max_tokens: req.maxTokens,
+            ...(req.jsonMode ? { response_format: { type: "json_object" } } : {}),
+          },
+    );
     const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
     if (key) headers.authorization = `Bearer ${key}`;
 
@@ -154,6 +196,7 @@ export function httpTransport(env: NodeJS.ProcessEnv = process.env): Transport {
       } catch {
         throw new TransportError("bad_response", `response body is not JSON: ${truncate(scrub(text), 300)}`, res.status);
       }
+      if (converse) return parseConverse(parsed, req, res.status);
       const cfOk = cloudflareErrorSummary(parsed);
       if (cfOk && !Array.isArray((parsed as { choices?: unknown }).choices)) {
         throw new TransportError(cloudflareKind(cfOk), truncate(scrub(`cloudflare error ${cfOk}`), 300), res.status);
@@ -364,6 +407,7 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
         for (;;) {
           const req: ChatRequest = {
             baseUrl: provider.baseUrl,
+            ...(provider.api === "bedrock-converse-stream" ? { api: provider.api } : {}),
             ...(provider.apiKeyEnv ? { apiKeyEnv: provider.apiKeyEnv } : {}),
             model: m.id,
             messages: messages.map((x) => ({ ...x })),
