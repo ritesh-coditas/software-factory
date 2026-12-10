@@ -34,6 +34,8 @@ export interface RunWorkerOptions {
 }
 
 export const DEFAULT_TOOLS = ["read", "grep", "find", "ls", "edit", "write", "bash"];
+/** The only tools a scout gets: nothing that writes or runs commands. */
+export const SCOUT_TOOLS = ["read", "grep", "find", "ls"];
 
 /** Run one worker task end to end and return ground-truth metrics. Never throws for model/provider errors. */
 export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
@@ -43,7 +45,8 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   const modelName = `${model.provider}/${model.id}`;
   fs.mkdirSync(agentDir, { recursive: true });
 
-  const systemPrompt = buildSystemPrompt();
+  const scout = task.mode === "scout";
+  const systemPrompt = buildSystemPrompt(task.mode ?? "code");
   const resourceLoader = new DefaultResourceLoader({
     cwd: task.cwd,
     agentDir,
@@ -70,8 +73,9 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
     thinkingLevel: opts.thinkingLevel ?? "off",
     modelRuntime,
     resourceLoader,
-    tools: [...(task.tools ?? DEFAULT_TOOLS), "submit_result"],
-    customTools: [bash as unknown as ToolDefinition],
+    tools: [...(scout ? SCOUT_TOOLS : (task.tools ?? DEFAULT_TOOLS)), "submit_result"],
+    // A scout never gets bash (not even the scrubbed one) and never gets anything that writes.
+    ...(scout ? { excludeTools: ["bash", "edit", "write"] } : { customTools: [bash as unknown as ToolDefinition] }),
     sessionManager: SessionManager.inMemory(task.cwd),
     settingsManager: SettingsManager.inMemory({
       compaction: { enabled: false },
@@ -129,7 +133,7 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   const providerError = thrown ?? (lastAssistant?.stopReason === "error" ? lastAssistant.errorMessage : undefined);
   let status: WorkerStatus;
   let failure: FailureReason = "none";
-  if (state.submitted) {
+  if (state.submitted || state.scout) {
     status = "submitted";
   } else if (timedOut || state.abortReason === "timeout") {
     status = "timeout";
@@ -154,6 +158,7 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
     status,
     failure,
     submitted: state.submitted,
+    ...(state.scout ? { scout: state.scout } : {}),
     changedFiles,
     scopeViolations: violations,
     metrics: {

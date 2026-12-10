@@ -9,6 +9,29 @@ export const SubmitPayloadSchema = z.object({
 });
 export type SubmitPayload = z.infer<typeof SubmitPayloadSchema>;
 
+/** Structured findings a read-only scout hands back via `submit_result` (scout mode). Paths are verified by the factory. */
+export const ScoutPayloadSchema = z.object({
+  summary: z.string().min(1).max(3000),
+  key_files: z
+    .array(
+      z.object({
+        path: z.string().min(1).max(300),
+        /** Line or range the finding is about, e.g. "218" or "210-230". */
+        lines: z.string().max(40).optional(),
+        why: z.string().min(1).max(400),
+      }),
+    )
+    .max(20),
+  facts: z.array(z.string().min(1).max(400)).max(20),
+});
+export type ScoutPayload = z.infer<typeof ScoutPayloadSchema>;
+
+/**
+ * code: the coding worker (edit/write/bash, submit_result = SubmitPayload).
+ * scout: read-only exploration (read/grep/find/ls only, nothing writable, submit_result = ScoutPayload).
+ */
+export type WorkerMode = "code" | "scout";
+
 export interface WorkerBudget {
   /** Max assistant turns (one LLM response + its tool calls). */
   maxTurns: number;
@@ -45,6 +68,8 @@ export interface WorkerTask {
    * changing code. 0 or unset = never.
    */
   exploreNudgeAt?: number;
+  /** Default "code". "scout" = read-only exploration with a findings contract (see ScoutPayloadSchema). */
+  mode?: WorkerMode;
 }
 
 export type WorkerStatus =
@@ -119,6 +144,8 @@ export interface WorkerResult {
   status: WorkerStatus;
   failure: FailureReason;
   submitted?: SubmitPayload;
+  /** Scout-mode findings (set instead of `submitted` when task.mode is "scout"). */
+  scout?: ScoutPayload;
   /** Files changed in cwd per `git status`, computed after the run (ground truth, not model-reported). */
   changedFiles: string[];
   /** Changed files that are outside the whitelist or protected (e.g. via bash redirection). */

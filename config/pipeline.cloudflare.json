@@ -1,0 +1,17 @@
+{
+  "_comment": "Copy of pipeline.live.json (rev 3, incl. the scout block) with every role on MiniMax M3.1 Flash served by Cloudflare (cloudflare/minimax/m3.1-flash) instead of NIM, whose free tier returned 429 on 21-35% of calls. Select with FACTORY_PIPELINE=config/pipeline.cloudflare.json; needs CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID and Unified Billing credits. EXCEPTION: the reviewer stays on nim/nemotron, because review.ts drops reviewers of the coders' family (a model must not grade its own family), so a minimax reviewer would escalate every review. Unverified: never run live.",
+  "bestOfN": 1,
+  "maxFixRounds": 2,
+  "llm": { "timeoutMs": 180000, "maxRepairs": 2, "temperature": 0.2, "maxTokens": 4096 },
+  "scout": { "enabled": true, "maxTurns": 16, "timeoutMs": 480000, "maxChars": 16000 },
+  "worker": { "maxTurns": 40, "maxTokens": 400000, "timeoutMs": 900000, "providerRetries": 6, "providerRetryBaseMs": 8000, "exploreNudgeAt": 12 },
+  "roles": {
+    "triage": [{ "provider": "cloudflare", "id": "minimax/m3.1-flash" }],
+    "spec": [{ "provider": "cloudflare", "id": "minimax/m3.1-flash" }],
+    "testAuthor": [{ "provider": "cloudflare", "id": "minimax/m3.1-flash" }],
+    "planner": [{ "provider": "cloudflare", "id": "minimax/m3.1-flash" }],
+    "coder": [{ "provider": "cloudflare", "id": "minimax/m3.1-flash" }],
+    "scout": [{ "provider": "cloudflare", "id": "minimax/m3.1-flash" }],
+    "reviewer": [{ "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }]
+  }
+}

@@ -4,10 +4,12 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { checkWriteScope } from "./scope.ts";
 import {
+  ScoutPayloadSchema,
   SubmitPayloadSchema,
   type FailureReason,
   type GuardEvent,
   type GuardEventKind,
+  type ScoutPayload,
   type SubmitPayload,
   type WorkerTask,
 } from "./types.ts";
@@ -48,6 +50,8 @@ export interface GuardState {
   toolErrors: number;
   guardBlocks: number;
   submitted?: SubmitPayload;
+  /** Scout-mode findings (the scout's submit_result). */
+  scout?: ScoutPayload;
   events: GuardEvent[];
   /** Set when the guard itself aborted the run. */
   abortReason?: FailureReason;
@@ -186,7 +190,7 @@ export function stableStringify(v: unknown): string {
 export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   const secretName = /(KEY|TOKEN|SECRET|PASSW(OR)?D|CREDENTIAL|AUTH|COOKIE|SESSION)/i;
-  const exact = /^(NVIDIA_|OPENROUTER_|OPENAI_|ANTHROPIC_|TOGETHER_|FIREWORKS_|GITHUB_|GH_|GITLAB_|JIRA_|AWS_|AZURE_|GOOGLE_|NPM_)/i;
+  const exact = /^(NVIDIA_|OPENROUTER_|OPENAI_|ANTHROPIC_|TOGETHER_|FIREWORKS_|GITHUB_|GH_|GITLAB_|JIRA_|AWS_|AZURE_|GOOGLE_|NPM_|CLOUDFLARE_|CF_)/i;
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined) continue;
     if (secretName.test(k) || exact.test(k)) continue;
@@ -214,38 +218,40 @@ export function createFactoryGuard(
     const blockedIds = new Set<string>();
 
     /* --- the structured-result contract ------------------------------- */
-    pi.registerTool(
-      defineTool({
-        name: "submit_result",
-        label: "Submit result",
-        description:
-          "Finish the task. Call this exactly once as your LAST action, after you have verified your change. " +
-          "Use status 'blocked' if you cannot complete the task and explain why in summary.",
-        promptSnippet: "Finish the task with a structured result (required last action)",
-        promptGuidelines: [
-          "Always end by calling submit_result. A run without submit_result counts as failed.",
-        ],
-        parameters: Type.Object({
-          status: StringEnum(["done", "blocked"] as const),
-          summary: Type.String({ description: "What you did / why you are blocked (1-3 sentences)" }),
-          files_changed: Type.Array(Type.String(), { description: "Relative paths of files you modified" }),
-          notes: Type.Optional(Type.String()),
+    if (task.mode === "scout") pi.registerTool(scoutSubmitTool(state, log));
+    else
+      pi.registerTool(
+        defineTool({
+          name: "submit_result",
+          label: "Submit result",
+          description:
+            "Finish the task. Call this exactly once as your LAST action, after you have verified your change. " +
+            "Use status 'blocked' if you cannot complete the task and explain why in summary.",
+          promptSnippet: "Finish the task with a structured result (required last action)",
+          promptGuidelines: [
+            "Always end by calling submit_result. A run without submit_result counts as failed.",
+          ],
+          parameters: Type.Object({
+            status: StringEnum(["done", "blocked"] as const),
+            summary: Type.String({ description: "What you did / why you are blocked (1-3 sentences)" }),
+            files_changed: Type.Array(Type.String(), { description: "Relative paths of files you modified" }),
+            notes: Type.Optional(Type.String()),
+          }),
+          async execute(_id, params) {
+            const parsed = SubmitPayloadSchema.safeParse(params);
+            if (!parsed.success) {
+              log("submit_invalid", parsed.error.issues.map((i) => i.message).join("; "));
+              return {
+                content: [{ type: "text", text: `Invalid submit_result: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}. Fix and call submit_result again.` }],
+                details: {},
+              };
+            }
+            state.submitted = parsed.data;
+            log("submit_ok");
+            return { content: [{ type: "text", text: "Result recorded." }], details: {}, terminate: true };
+          },
         }),
-        async execute(_id, params) {
-          const parsed = SubmitPayloadSchema.safeParse(params);
-          if (!parsed.success) {
-            log("submit_invalid", parsed.error.issues.map((i) => i.message).join("; "));
-            return {
-              content: [{ type: "text", text: `Invalid submit_result: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}. Fix and call submit_result again.` }],
-              details: {},
-            };
-          }
-          state.submitted = parsed.data;
-          log("submit_ok");
-          return { content: [{ type: "text", text: "Result recorded." }], details: {}, terminate: true };
-        },
-      }),
-    );
+      );
 
     /* --- block / rewrite tool calls ----------------------------------- */
     pi.on("tool_call", async (event, ctx) => {
@@ -256,6 +262,13 @@ export function createFactoryGuard(
         blockedIds.add(event.toolCallId);
         return terminate ? { block: true as const, reason, terminate: true as const } : { block: true as const, reason };
       };
+
+      // A scout is read-only: nothing may change, whatever the tool list says.
+      if (task.mode === "scout" && (name === "edit" || name === "write" || name === "bash")) {
+        state.guardBlocks++;
+        log("block_scope", `${name} (scout is read-only)`);
+        return block(`"${name}" is not available: you are a read-only scout. Use read, grep, find and ls, then call submit_result with your findings.`);
+      }
 
       if (name === "edit" || name === "write") {
         const target = String(input.path ?? "");
@@ -356,7 +369,7 @@ export function createFactoryGuard(
         return undefined;
       }
       state.turn++;
-      if (state.submitted) return undefined;
+      if (state.submitted || state.scout) return undefined;
       const nudgeAt = task.exploreNudgeAt ?? 0;
       if (nudgeAt > 0 && !state.edited && !state.exploreNudged && state.turn >= nudgeAt) {
         state.exploreNudged = true;
@@ -379,7 +392,7 @@ export function createFactoryGuard(
     pi.on("agent_before_settle", async (event) => {
       // Only push back on a clean stop. After a provider error or abort, another request just burns tokens.
       if (event.outcome !== "completed") return undefined;
-      if (state.submitted || state.abortReason) return undefined;
+      if (state.submitted || state.scout || state.abortReason) return undefined;
       if (state.nudges >= opts.maxNudges) return undefined;
       state.nudges++;
       log("nudge_no_submit", `nudge ${state.nudges}`);
@@ -399,4 +412,44 @@ export function createFactoryGuard(
       };
     });
   };
+}
+
+/** submit_result for scout mode: structured findings instead of a change report. */
+function scoutSubmitTool(state: GuardState, log: (kind: GuardEventKind, detail?: string) => void) {
+  return defineTool({
+    name: "submit_result",
+    label: "Submit findings",
+    description:
+      "Finish the exploration. Call this exactly once as your LAST action with what you found. " +
+      "key_files: the files that matter, each with the line(s) you looked at and why. facts: short verified statements about the code.",
+    promptSnippet: "Finish with your verified findings (required last action)",
+    promptGuidelines: [
+      "Always end by calling submit_result. Only report paths and lines you actually opened; never guess a file name.",
+    ],
+    parameters: Type.Object({
+      summary: Type.String({ description: "What the request touches in this codebase (3-8 sentences)" }),
+      key_files: Type.Array(
+        Type.Object({
+          path: Type.String({ description: "Repo-relative path you opened" }),
+          lines: Type.Optional(Type.String({ description: 'Line or range, e.g. "218" or "210-230"' })),
+          why: Type.String({ description: "What is there and why it matters" }),
+        }),
+        { description: "At most 20 files, most important first" },
+      ),
+      facts: Type.Array(Type.String(), { description: "Short verified facts, e.g. 'the All bills button is DashboardLists.tsx:218 and links to /billing/history'" }),
+    }),
+    async execute(_id, params) {
+      const parsed = ScoutPayloadSchema.safeParse(params);
+      if (!parsed.success) {
+        log("submit_invalid", parsed.error.issues.map((i) => i.message).join("; "));
+        return {
+          content: [{ type: "text", text: `Invalid submit_result: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}. Fix and call submit_result again.` }],
+          details: {},
+        };
+      }
+      state.scout = parsed.data;
+      log("submit_ok");
+      return { content: [{ type: "text", text: "Findings recorded." }], details: {}, terminate: true };
+    },
+  });
 }

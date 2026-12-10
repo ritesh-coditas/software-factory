@@ -3,13 +3,15 @@ import path from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai/compat";
 import { z } from "zod";
+import { isUrlTemplate, resolveBaseUrl } from "./envtemplate.ts";
 
 /* ------------------------------------------------------------------ */
 /* Config schema                                                       */
 /* ------------------------------------------------------------------ */
 
 const ProviderCfg = z.object({
-  baseUrl: z.string().url(),
+  /** http(s) URL. May reference env vars as `${NAME}` (resolved at call time, e.g. a Cloudflare account id). */
+  baseUrl: z.string().refine(isUrlTemplate, { message: "baseUrl must be an http(s) URL (env vars allowed as ${NAME})" }),
   /** Name of the env var holding the key. Literal keys are rejected on purpose (no secrets in config). */
   apiKeyEnv: z.string().optional(),
   /** For local/mock endpoints only. */
@@ -55,10 +57,34 @@ export const candidateKey = (c: { provider: string; id: string }) => `${c.provid
 /* pi models.json generation                                           */
 /* ------------------------------------------------------------------ */
 
-/** Build the content of pi's models.json from our config. Keys are referenced by env var name only. */
-export function buildPiModelsJson(cfg: ModelsConfig): Record<string, unknown> {
+/**
+ * Base URL of every provider with its `${ENV}` references resolved. A provider whose variables are not set is left
+ * out of `resolved` and reported in `unresolved` (provider -> message naming the variables) instead of failing all.
+ */
+export function resolveProviderUrls(cfg: ModelsConfig, env: NodeJS.ProcessEnv = process.env): { resolved: Record<string, string>; unresolved: Record<string, string> } {
+  const resolved: Record<string, string> = {};
+  const unresolved: Record<string, string> = {};
+  for (const [name, p] of Object.entries(cfg.providers)) {
+    try {
+      resolved[name] = resolveBaseUrl(p.baseUrl, env, name);
+    } catch (e) {
+      unresolved[name] = e instanceof Error ? e.message : String(e);
+    }
+  }
+  return { resolved, unresolved };
+}
+
+/**
+ * Build the content of pi's models.json from our config. Keys are referenced by env var name only (pi resolves `$NAME`).
+ * pi takes baseUrl literally, so `${ENV}` references are resolved here; providers that cannot be resolved are omitted
+ * (see resolveProviderUrls). The resolved URL holds no secret (e.g. a Cloudflare account id, not the token).
+ */
+export function buildPiModelsJson(cfg: ModelsConfig, env: NodeJS.ProcessEnv = process.env): Record<string, unknown> {
+  const { resolved } = resolveProviderUrls(cfg, env);
   const providers: Record<string, unknown> = {};
   for (const [name, p] of Object.entries(cfg.providers)) {
+    const baseUrl = resolved[name];
+    if (baseUrl === undefined) continue;
     const models = cfg.candidates
       .filter((c) => c.provider === name)
       .map((c) => ({
@@ -71,7 +97,7 @@ export function buildPiModelsJson(cfg: ModelsConfig): Record<string, unknown> {
         cost: { input: c.cost?.input ?? 0, output: c.cost?.output ?? 0, cacheRead: 0, cacheWrite: 0 },
       }));
     providers[name] = {
-      baseUrl: p.baseUrl,
+      baseUrl,
       api: p.api,
       apiKey: p.apiKeyLiteral ?? (p.apiKeyEnv ? `$${p.apiKeyEnv}` : "none"),
       authHeader: true,
@@ -86,19 +112,27 @@ export interface FactoryModelRuntime {
   runtime: ModelRuntime;
   modelsPath: string;
   agentDir: string;
+  /** Providers left out because their baseUrl references an unset env var: provider -> message naming the variable(s). */
+  unresolved: Record<string, string>;
 }
 
 /** Create an isolated pi ModelRuntime (own auth.json + models.json) so user config never leaks in. */
-export async function createFactoryRuntime(cfg: ModelsConfig, agentDir: string): Promise<FactoryModelRuntime> {
+export async function createFactoryRuntime(cfg: ModelsConfig, agentDir: string, env: NodeJS.ProcessEnv = process.env): Promise<FactoryModelRuntime> {
   fs.mkdirSync(agentDir, { recursive: true });
   const modelsPath = path.join(agentDir, "models.json");
-  fs.writeFileSync(modelsPath, JSON.stringify(buildPiModelsJson(cfg), null, 2));
+  const { unresolved } = resolveProviderUrls(cfg, env);
+  fs.writeFileSync(modelsPath, JSON.stringify(buildPiModelsJson(cfg, env), null, 2));
   const runtime = await ModelRuntime.create({ authPath: path.join(agentDir, "auth.json"), modelsPath });
-  return { runtime, modelsPath, agentDir };
+  return { runtime, modelsPath, agentDir, unresolved };
 }
 
 export function resolveModel(rt: FactoryModelRuntime, c: { provider: string; id: string }): Model<any> | undefined {
   return rt.runtime.getModel(c.provider, c.id) as Model<any> | undefined;
+}
+
+/** Why a model could not be resolved: the provider's missing env var(s), if that is the reason. */
+export function unresolvedReason(rt: FactoryModelRuntime, c: { provider: string }): string | undefined {
+  return rt.unresolved?.[c.provider];
 }
 
 /* ------------------------------------------------------------------ */
@@ -109,16 +143,25 @@ export function providerKey(p: ProviderCfg, env: NodeJS.ProcessEnv = process.env
   return p.apiKeyLiteral ?? (p.apiKeyEnv ? env[p.apiKeyEnv] : undefined);
 }
 
-/** GET {baseUrl}/models. Returns model ids, or throws with a classified-friendly message. */
+/**
+ * GET {baseUrl}/models. Returns model ids, or throws with a classified-friendly message. Messages show the configured
+ * baseUrl template (never the resolved one or the key). A body without an OpenAI-style `data[]` list throws instead of
+ * returning [] (Cloudflare's v4 envelope, `{success, errors, result}`, would otherwise mark every model "not in catalog").
+ */
 export async function fetchCatalog(p: ProviderCfg, env: NodeJS.ProcessEnv = process.env, signal?: AbortSignal): Promise<string[]> {
   const key = providerKey(p, env);
-  const res = await fetch(`${p.baseUrl.replace(/\/$/, "")}/models`, {
+  const base = resolveBaseUrl(p.baseUrl, env);
+  const res = await fetch(`${base.replace(/\/$/, "")}/models`, {
     headers: key ? { Authorization: `Bearer ${key}` } : {},
     signal,
   });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} from ${p.baseUrl}/models`);
-  const body = (await res.json()) as { data?: Array<{ id: string }> };
-  return (body.data ?? []).map((m) => m.id).sort();
+  const body = (await res.json()) as { data?: unknown };
+  if (!Array.isArray(body?.data)) throw new Error(`no OpenAI-style model list (data[]) from ${p.baseUrl}/models`);
+  return (body.data as Array<{ id?: unknown }>)
+    .map((m) => m?.id)
+    .filter((id): id is string => typeof id === "string")
+    .sort();
 }
 
 export type PreflightStatus = "ok" | "no_key" | "not_in_catalog" | "catalog_error";
@@ -134,8 +177,9 @@ export interface PreflightResult {
  */
 export async function preflight(cfg: ModelsConfig, env: NodeJS.ProcessEnv = process.env): Promise<PreflightResult[]> {
   const catalogs = new Map<string, string[] | Error>();
+  const { unresolved } = resolveProviderUrls(cfg, env);
   for (const [name, p] of Object.entries(cfg.providers)) {
-    if (!providerKey(p, env)) continue;
+    if (!providerKey(p, env) || unresolved[name]) continue;
     try {
       catalogs.set(name, await fetchCatalog(p, env, AbortSignal.timeout(20_000)));
     } catch (e) {
@@ -145,6 +189,8 @@ export async function preflight(cfg: ModelsConfig, env: NodeJS.ProcessEnv = proc
   return cfg.candidates.map((candidate): PreflightResult => {
     const p = cfg.providers[candidate.provider]!;
     if (!providerKey(p, env)) return { candidate, status: "no_key", detail: `${p.apiKeyEnv ?? "key"} not set` };
+    const missingUrlVar = unresolved[candidate.provider];
+    if (missingUrlVar) return { candidate, status: "no_key", detail: missingUrlVar };
     const cat = catalogs.get(candidate.provider);
     if (cat instanceof Error) return { candidate, status: "catalog_error", detail: cat.message };
     if (cat && !cat.includes(candidate.id)) return { candidate, status: "not_in_catalog" };

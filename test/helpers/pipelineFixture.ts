@@ -143,6 +143,8 @@ export async function makeFixture(opts: FixtureOptions = {}): Promise<Fixture> {
     bestOfN: 2,
     maxFixRounds: 1,
     roles: { coder: CODER_REFS, reviewer: REVIEWER_REFS },
+    // Off by default: fake workers write their scripted files wherever they run. scout.test.ts turns it on.
+    scout: { enabled: false },
     ...opts.config,
   });
   let llm: LlmClient;

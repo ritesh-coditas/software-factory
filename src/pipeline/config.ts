@@ -52,6 +52,8 @@ export const PipelineConfigSchema = z.object({
       spec: z.array(ModelRefSchema).optional(),
       testAuthor: z.array(ModelRefSchema).optional(),
       planner: z.array(ModelRefSchema).optional(),
+      /** Read-only scout (a pi session with read/grep/find/ls) run before test authoring and planning. Default: the coders. */
+      scout: z.array(ModelRefSchema).optional(),
       /** Coder candidates for best-of-N: candidate k uses coder[k % coder.length]. Mixed families recommended. */
       coder: z.array(ModelRefSchema).optional(),
       reviewer: z.array(ModelRefSchema).optional(),
@@ -64,6 +66,22 @@ export const PipelineConfigSchema = z.object({
   /** Cap on the size of any one file written by the test author (chars). */
   testAuthor: z.object({ maxFileChars: z.number().int().positive().default(20_000), maxFiles: z.number().int().positive().default(4) }).default({}),
   lease: z.object({ ttlMs: z.number().int().positive().default(120_000) }).default({}),
+  /**
+   * Read-only repo scout before the JSON-only test-author and planner calls: those models never see the repository, so
+   * they guess file names. The scout looks, the factory verifies its paths and pins the real lines into their prompt.
+   */
+  scout: z
+    .object({
+      enabled: z.boolean().default(true),
+      maxTurns: z.number().int().positive().default(16),
+      maxTokens: z.number().int().positive().default(300_000),
+      timeoutMs: z.number().int().positive().default(8 * 60_000),
+      /** Lines shown on each side of a line the scout cited. */
+      excerptPad: z.number().int().min(0).max(80).default(10),
+      /** Cap on the rendered findings section (chars). */
+      maxChars: z.number().int().positive().default(16_000),
+    })
+    .default({}),
 });
 export type PipelineConfig = z.output<typeof PipelineConfigSchema>;
 export type PipelineConfigInput = z.input<typeof PipelineConfigSchema>;
@@ -75,6 +93,7 @@ export interface ResolvedRoles {
   planner: ModelRef[];
   coder: ModelRef[];
   reviewer: ModelRef[];
+  scout: ModelRef[];
 }
 
 export function loadPipelineConfig(file: string | undefined): PipelineConfig {
@@ -108,6 +127,7 @@ export function resolveRoles(models: ModelsConfig, cfg: PipelineConfig): Resolve
     planner: r.planner ?? all,
     coder,
     reviewer,
+    scout: r.scout ?? coder,
   };
 }
 

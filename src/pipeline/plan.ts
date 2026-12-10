@@ -4,8 +4,11 @@ import { matchesAny } from "../worker/scope.ts";
 import { PlanSchema, planOrder, validatePlan, SpecSchema, type Plan, type Spec } from "../schemas/index.ts";
 import { buildContextPack } from "./context.ts";
 import { resolveRoles } from "./config.ts";
-import { clip, lastEvent, pinBase, recordUsage } from "./common.ts";
-import { ARTIFACT, type AcceptanceTestsArtifact, type Stage, type StageResult } from "./types.ts";
+import { clip, ensureIntegration, lastEvent, pinBase, recordUsage } from "./common.ts";
+import { scoutRepo, type ScoutReport } from "./scout.ts";
+import { isTestPath } from "./testauthor.ts";
+import { repoPathRefs, type RepoTree } from "./testrefs.ts";
+import { ARTIFACT, type AcceptanceTestsArtifact, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
 
 export const PLAN_REJECTED = "plan_rejected";
 
@@ -23,7 +26,9 @@ Rules:
 - goal: concrete, says which behaviour to change in which files. No code.
 - filesWhitelist: the ONLY files the coder may touch. Use exact paths from the repository context (or a new file inside an existing directory). Keep it small. Never use "**" or "*" for the whole repo. Do NOT whitelist test files: acceptance tests already exist and are locked.
 - covers: acceptance criterion ids (AC-n) this task makes true. EVERY criterion must be covered by at least one task.
-- checks: leave empty unless a specific check name (build, typecheck, lint, test) is clearly needed.`;
+- checks: leave empty unless a specific check name (build, typecheck, lint, test) is clearly needed.
+- Every source file or directory an acceptance test reads or imports must be editable by the task that covers that criterion: put it in that task's filesWhitelist.
+- If "Scout findings" are given, they were copied from the real code: take file names from there (for example where routes or navigation are really defined). Never whitelist a file that does not exist unless the task creates it.`;
 
 /** Escape-free split of a glob into its literal directory prefix (segments before the first wildcard segment). */
 function literalDirPrefix(glob: string): string {
@@ -84,6 +89,89 @@ export function planExtraIssues(plan: Plan, tree: BaseTree, lockedTests: string[
   return issues;
 }
 
+/** True when some whitelist glob can touch something inside `dir` (a glob under it, or a wildcard glob above it). */
+function coversDir(globs: readonly string[], dir: string): boolean {
+  return globs.some((raw) => {
+    const g = normGlob(raw).replace(/\/+$/, "");
+    if (g === dir || g.startsWith(`${dir}/`)) return true;
+    if (!hasWildcard(g)) return false;
+    const prefix = literalDirPrefix(g);
+    return prefix === "" || dir === prefix || dir.startsWith(`${prefix}/`);
+  });
+}
+
+/**
+ * Every existing source file (and directory) an acceptance test names must be editable by at least one task.
+ * Live run wo_2f98bda0a5c5: the tests read DashboardLists.tsx and router.tsx, no task could edit them, and seven coder
+ * attempts spent all their turns concluding the task was impossible.
+ */
+export function testCoverageIssues(plan: Plan, tests: ReadonlyArray<{ path: string; content: string }>, tree: RepoTree, testDirs: readonly string[]): string[] {
+  const all = plan.tasks.flatMap((t) => t.filesWhitelist.map(normGlob));
+  const issues: string[] = [];
+  const reported = new Set<string>();
+  for (const t of tests) {
+    const refs = repoPathRefs(t.content, tree);
+    for (const f of refs.files) {
+      if (reported.has(f) || isTestPath(f, testDirs)) continue;
+      if (all.some((g) => matchesAny(f, [g]))) continue;
+      reported.add(f);
+      issues.push(`acceptance test ${t.path} reads "${f}", but no task may edit it: add it to the filesWhitelist of the task that covers that criterion`);
+    }
+    for (const d of refs.dirs) {
+      if (reported.has(d) || coversDir(all, d)) continue;
+      reported.add(d);
+      issues.push(`acceptance test ${t.path} looks inside directory "${d}", but no task may edit anything there: whitelist the file(s) to add or change in "${d}"`);
+    }
+  }
+  return issues;
+}
+
+/** Locked acceptance test sources at the commit that added them (empty when unreadable). */
+function lockedTestSources(cache: string, tests: AcceptanceTestsArtifact | undefined): Array<{ path: string; content: string }> {
+  if (!tests) return [];
+  const out: Array<{ path: string; content: string }> = [];
+  for (const f of tests.files) {
+    try {
+      out.push({ path: f, content: git(cache, ["show", `${tests.commitSha}:${f}`]) });
+    } catch {
+      /* unreadable: skip the coverage check for this file */
+    }
+  }
+  return out;
+}
+
+/** What the scout should find out before the plan is written. */
+export function planScoutQuestion(spec: Spec, lockedTests: readonly string[]): string {
+  return [
+    `Problem: ${spec.problem}`,
+    `Acceptance criteria:\n${spec.acceptance.map((a) => `${a.id}: Given ${a.given}; When ${a.when}; Then ${a.then}`).join("\n")}`,
+    lockedTests.length ? `Locked acceptance tests (already written, must pass after the change): ${lockedTests.join(", ")}` : "",
+    "A planner that cannot see the code will now decide which files each coding task may edit. Find out:",
+    "- for each acceptance test: every source file and directory it reads, lists or imports (with line numbers in the test);",
+    "- which existing files must change for each criterion, and where routes, navigation, tabs or registries are really defined;",
+    "- which existing services, hooks, components or helpers the change should reuse, and where they are.",
+    "Report exact paths you opened. Say plainly when a file a test expects does not exist yet.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function scoutForPlan(deps: PipelineDeps, wo: Parameters<Stage>[0]["wo"], repo: Parameters<Stage>[0]["repo"], spec: Spec, specVersion: number, tests: AcceptanceTestsArtifact | undefined): Promise<ScoutReport | undefined> {
+  try {
+    const integ = ensureIntegration(deps, wo, repo);
+    return await scoutRepo(deps, {
+      woId: wo.id,
+      stage: "plan",
+      cwd: integ.path,
+      key: `spec v${specVersion} tests ${tests?.commitSha ?? "none"}`,
+      question: planScoutQuestion(spec, tests?.files ?? []),
+    });
+  } catch (e) {
+    deps.log(`plan: scout skipped (${(e as Error).message})`);
+    return undefined;
+  }
+}
+
 /** Rewrite whitelist entries that name an existing directory (no wildcard) as `dir/**`. Everything else is kept as is. */
 export function expandDirWhitelists(plan: Plan, tree: BaseTree): Plan {
   return {
@@ -122,12 +210,15 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   const tests = deps.store.getArtifact<AcceptanceTestsArtifact>(wo.id, ARTIFACT.acceptanceTests)?.body;
   const lockedTests = tests?.files ?? [];
   const base = pinBase(deps, wo, repo);
+  // Look before planning: a read-only scout finds the real files (reused on plan retries for the same spec + tests).
+  const scout = await scoutForPlan(deps, wo, repo, spec, specArt.version, tests);
 
   const pack = buildContextPack({
     repo,
     source: { kind: "ref", repoDir: base.cache, ref: base.baseSha },
     query: [spec.problem, ...spec.acceptance.map((a) => `${a.given} ${a.when} ${a.then}`), ...spec.affectedAreas].join("\n"),
     extraTerms: spec.affectedAreas,
+    ...(scout ? { pinnedFiles: scout.keyFiles.map((f) => f.path) } : {}),
     learnings: learningsFor(deps.paths.dataDir, wo.repoId, spec.problem + " " + spec.affectedAreas.join(" ")),
     maxChars: deps.config.context.maxChars,
     maxFiles: deps.config.context.maxFiles,
@@ -141,6 +232,7 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     spec.outOfScope.length ? `Out of scope: ${spec.outOfScope.join("; ")}` : "",
     spec.affectedAreas.length ? `Likely affected: ${spec.affectedAreas.join(", ")}` : "",
     lockedTests.length ? `Locked acceptance test files (never whitelist these):\n${lockedTests.join("\n")}` : "No acceptance test files exist yet.",
+    scout?.text ?? "",
     `Repository context:\n${pack.text}`,
   ].filter(Boolean);
 
@@ -179,6 +271,7 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   const issues = validatePlan(plan,{ acIds: spec.acceptance.map((a) => a.id) }).map((i) => (i.taskId ? `${i.taskId}: ${i.message}` : i.message));
   // Extra checks need a sane graph only for naming; they never throw.
   issues.push(...planExtraIssues(plan, tree, lockedTests));
+  issues.push(...testCoverageIssues(plan, lockedTestSources(base.cache, tests), tree, repo.map.testDirs));
 
   if (issues.length > 0) {
     deps.store.putArtifact(wo.id, PLAN_REJECTED, plan);

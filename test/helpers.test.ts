@@ -141,6 +141,9 @@ describe("scrubEnv", () => {
       DB_PASSWORD: "s5",
       AWS_REGION: "eu",
       SESSION_COOKIE: "s6",
+      CLOUDFLARE_API_TOKEN: "s7",
+      CLOUDFLARE_ACCOUNT_ID: "acct",
+      CF_GATEWAY: "gw",
       LANG: "C",
     });
     expect(Object.keys(out).sort()).toEqual(["HOME", "LANG", "PATH"]);

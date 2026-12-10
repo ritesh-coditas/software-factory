@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runShell } from "../eval/gitutil.ts";
-import { createFactoryRuntime, loadModelsConfig, resolveModel, type FactoryModelRuntime } from "../models/registry.ts";
+import { createFactoryRuntime, loadModelsConfig, resolveModel, unresolvedReason, type FactoryModelRuntime } from "../models/registry.ts";
 import { loadRepoConfig } from "../onboard/index.ts";
 import { openStore } from "../store/index.ts";
 import type { WorkerResult } from "../worker/types.ts";
@@ -48,13 +48,13 @@ function failedWorker(taskId: string, model: ModelRef, failure: WorkerResult["fa
 }
 
 /** Real WorkerRunner: one lazily-created, cached isolated pi runtime per agentDir; an unresolvable model is an error result. */
-function realWorker(models: ReturnType<typeof loadModelsConfig>, defaultAgentDir: string): WorkerRunner {
+function realWorker(models: ReturnType<typeof loadModelsConfig>, defaultAgentDir: string, env: NodeJS.ProcessEnv): WorkerRunner {
   const runtimes = new Map<string, Promise<FactoryModelRuntime>>();
   return async (task, ref, opts) => {
     const agentDir = opts.agentDir || defaultAgentDir;
     let pending = runtimes.get(agentDir);
     if (!pending) {
-      pending = createFactoryRuntime(models, agentDir);
+      pending = createFactoryRuntime(models, agentDir, env);
       runtimes.set(agentDir, pending);
     }
     let rt: FactoryModelRuntime;
@@ -65,6 +65,9 @@ function realWorker(models: ReturnType<typeof loadModelsConfig>, defaultAgentDir
       return failedWorker(task.id, ref, "unknown", `could not create the pi model runtime: ${e instanceof Error ? e.message : String(e)}`);
     }
     const model = resolveModel(rt, ref);
+    // e.g. CLOUDFLARE_ACCOUNT_ID unset: a configuration problem like a missing key, not a missing model.
+    const missingEnv = model ? undefined : unresolvedReason(rt, ref);
+    if (missingEnv) return failedWorker(task.id, ref, "provider_auth", `model ${ref.provider}/${ref.id}: ${missingEnv}`);
     if (!model) return failedWorker(task.id, ref, "model_not_found", `model ${ref.provider}/${ref.id} is not defined in the models config (check provider and id)`);
     const { runWorker } = await import("../worker/run.ts");
     return runWorker({ task, model, modelRuntime: rt.runtime, agentDir, ...(opts.transcriptPath ? { transcriptPath: opts.transcriptPath } : {}) });
@@ -104,7 +107,7 @@ export async function buildDeps(o: BuildDepsOptions): Promise<PipelineDeps> {
     models,
     config,
     llm,
-    worker: realWorker(models, paths.agentDir),
+    worker: realWorker(models, paths.agentDir, env),
     shell: runShell,
     now: () => new Date(),
     log: (msg) => console.error(msg),

@@ -1,4 +1,5 @@
 import type { ZodTypeAny } from "zod";
+import { resolveBaseUrl } from "../models/envtemplate.ts";
 import type { ModelsConfig } from "../models/registry.ts";
 import {
   TransportError,
@@ -69,6 +70,43 @@ function contentText(content: unknown): string {
   return "";
 }
 
+/**
+ * Cloudflare API errors use the v4 envelope `{"success":false,"errors":[{"code":N,"message":"..."}]}` instead of
+ * OpenAI's `{"error":{...}}`. Returns "code: message; ..." or undefined when the body is not that shape.
+ */
+export function cloudflareErrorSummary(body: unknown): string | undefined {
+  const errs = body && typeof body === "object" ? (body as { errors?: unknown }).errors : undefined;
+  if (!Array.isArray(errs) || errs.length === 0) return undefined;
+  const parts = errs
+    .map((e) => (e && typeof e === "object" ? `${(e as { code?: unknown }).code ?? "?"}: ${String((e as { message?: unknown }).message ?? "")}` : String(e)))
+    .slice(0, 5);
+  return parts.join("; ");
+}
+
+/**
+ * Cloudflare Workers AI / AI Gateway error codes worth a specific kind when the HTTP status alone does not say it
+ * (https://developers.cloudflare.com/workers-ai/platform/errors/): 3036 daily allowance used, 3040 out of capacity
+ * (both 429), 3007/3008 timeout/aborted (408), 10000 authentication error.
+ */
+const CF_RATE_CODES = /(^|[^\d])(3036|3040):/;
+const CF_AUTH_CODES = /(^|[^\d])(10000):/;
+const CF_TIMEOUT_CODES = /(^|[^\d])(3007|3008):/;
+
+function cloudflareKind(summary: string): TransportError["kind"] {
+  if (CF_RATE_CODES.test(summary)) return "rate_limit";
+  if (CF_AUTH_CODES.test(summary)) return "auth";
+  if (CF_TIMEOUT_CODES.test(summary)) return "timeout";
+  return "bad_response";
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Real OpenAI-compatible transport (global fetch). Error messages never contain the API key. */
 export function httpTransport(env: NodeJS.ProcessEnv = process.env): Transport {
   return async (req: ChatRequest): Promise<ChatResponse> => {
@@ -76,7 +114,14 @@ export function httpTransport(env: NodeJS.ProcessEnv = process.env): Transport {
     if (req.apiKeyEnv && !key) throw new TransportError("auth", `API key env var ${req.apiKeyEnv} is not set`);
     const scrub = (s: string) => scrubSecrets(s, [key]);
 
-    const url = `${req.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+    // baseUrl may reference env vars as ${NAME} (e.g. the Cloudflare account id); a missing one is a config error like a missing key.
+    let baseUrl: string;
+    try {
+      baseUrl = resolveBaseUrl(req.baseUrl, env);
+    } catch (e) {
+      throw new TransportError("auth", errMessage(e));
+    }
+    const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
     const body = JSON.stringify({
       model: req.model,
       messages: req.messages,
@@ -93,10 +138,14 @@ export function httpTransport(env: NodeJS.ProcessEnv = process.env): Transport {
       const res = await fetch(url, { method: "POST", headers, body, signal: ctrl.signal });
       const text = await res.text();
       if (!res.ok) {
-        const msg = `HTTP ${res.status}: ${truncate(scrub(text), 300)}`;
-        if (res.status === 401 || res.status === 403) throw new TransportError("auth", msg, res.status);
+        const cf = cloudflareErrorSummary(safeJson(text));
+        const msg = `HTTP ${res.status}: ${truncate(scrub(cf ? `cloudflare error ${cf}` : text), 300)}`;
+        // 402: out of credits / payment required (e.g. Cloudflare Unified Billing): retrying will not help, like a bad key.
+        if (res.status === 401 || res.status === 402 || res.status === 403) throw new TransportError("auth", msg, res.status);
         if (res.status === 429) throw new TransportError("rate_limit", msg, res.status);
+        if (res.status === 408) throw new TransportError("timeout", msg, res.status);
         if (res.status >= 500) throw new TransportError("server", msg, res.status);
+        if (cf) throw new TransportError(cloudflareKind(cf), msg, res.status);
         throw new TransportError("bad_response", msg, res.status);
       }
       let parsed: unknown;
@@ -104,6 +153,10 @@ export function httpTransport(env: NodeJS.ProcessEnv = process.env): Transport {
         parsed = JSON.parse(text);
       } catch {
         throw new TransportError("bad_response", `response body is not JSON: ${truncate(scrub(text), 300)}`, res.status);
+      }
+      const cfOk = cloudflareErrorSummary(parsed);
+      if (cfOk && !Array.isArray((parsed as { choices?: unknown }).choices)) {
+        throw new TransportError(cloudflareKind(cfOk), truncate(scrub(`cloudflare error ${cfOk}`), 300), res.status);
       }
       const p = parsed as {
         choices?: Array<{ message?: { content?: unknown }; finish_reason?: unknown }>;

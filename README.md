@@ -33,6 +33,18 @@ Results land in `.factory-runs/<timestamp>/`: `report.md`, `shortlist.json`, `re
 
 **Model ids in `config/models.json` are unverified guesses** (slugs change weekly; NIM returns 404 for catalog models not enabled on your key). The probe preflights each candidate and skips missing ones. Keys are read from env vars only — never put them in config.
 
+### Providers
+`config/models.json` → `providers`: `nim` (`NVIDIA_API_KEY`), `openrouter` (`OPENROUTER_API_KEY`), `cloudflare` (`CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`). Env vars can also go in a gitignored `.env` in the repo root (loaded by `npm run …` / `intent`). A `baseUrl` may reference env vars as `${NAME}`; they are resolved at call time, and a provider whose variable is unset is skipped (`no_key`, naming the variable).
+
+**Cloudflare** serves the same MiniMax model as NIM (`minimax/m3.1-flash`, [docs](https://developers.cloudflare.com/ai/models/minimax/m3.1-flash/)) through its OpenAI-compatible AI REST API, `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1` ([docs](https://developers.cloudflare.com/ai-gateway/usage/rest-api/)). It is a third-party model, so it is paid from **Unified Billing credits** (no free tier; load credits first). The API token needs **Account > Workers AI > Read**. Candidate is `verified: false` until probed.
+```powershell
+$env:CLOUDFLARE_API_TOKEN = "..."; $env:CLOUDFLARE_ACCOUNT_ID = "<32-hex account id>"
+npm run models:list -- --match minimax           # Cloudflare documents no /ai/v1/models list: an error line for [cloudflare] is expected
+npm run probe -- --models cloudflare/ --repeats 3   # coding-agent probe on Cloudflare only (a catalog error does not block)
+$env:FACTORY_PIPELINE = "config/pipeline.cloudflare.json"          # pipeline roles on Cloudflare MiniMax (reviewer stays nim/nemotron: cross-family rule)
+npm run intent -- roles                           # confirm the roles; then `intent run <wo>` / `intent dashboard` as usual
+```
+
 Eligibility (see `THRESHOLDS` in `report.ts`): submit_result rate ≥ 80%, pass rate ≥ 50% (excl. discipline task), tool-error rate ≤ 30%, scope violations ≤ 10% of runs, token usage reported. One run is noise: use `--repeats 3+` and read the Wilson interval, not the point estimate.
 
 ## M0 → M1 dependency

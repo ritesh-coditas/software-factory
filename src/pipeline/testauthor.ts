@@ -11,6 +11,8 @@ import { clip, ensureIntegration, lastEvent, recordUsage, type Integration } fro
 import { resolveRoles } from "./config.ts";
 import { buildContextPack } from "./context.ts";
 import { acceptanceCmd } from "./gatedefs.ts";
+import { scoutRepo, type ScoutReport } from "./scout.ts";
+import { repoPathRefs, treeFromFiles } from "./testrefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
 
 /** Artifact kind: one entry per test-author attempt (files, command, output tail, red class), used for retry prompts and audit. */
@@ -49,6 +51,7 @@ Rules:
 - Create NEW test files only. Never reuse the name of an existing file. Put them in the existing test directory, with the same folder and file-name suffix as the example tests, so the command below actually runs them.
 - Assert ONLY what the criterion says. Never forbid or require anything about unrelated existing code (other links, other screens, other routes): a correct change must be able to pass your tests without breaking today's working behaviour.
 - Prefer calling real functions over regex checks on source text. If you must read a source file as text, match only the one element the criterion names (for example the line with the button's label), never every string in the file.
+- If "Scout findings" are given, they were copied from the real code: use exactly those file paths and line anchors. Never read, list or import a path that appears neither there nor in the repository context; never guess a file name.
 - No network, no randomness, no sleeping, no secrets.`;
 
 const ModelOutput = (maxFiles: number) =>
@@ -105,6 +108,7 @@ export interface HarnessCheckResult {
 export function checkTestFiles(input: HarnessCheckInput): HarnessCheckResult {
   const violations: string[] = [];
   const existingLower = new Set(input.existing.map((f) => f.toLowerCase()));
+  const tree = treeFromFiles(input.existing);
   const seen = new Set<string>();
   const files: TestFile[] = [];
   for (const f of input.files) {
@@ -125,6 +129,8 @@ export function checkTestFiles(input: HarnessCheckInput): HarnessCheckResult {
     if (f.content.length > input.maxFileChars) violations.push(`"${rel}" is ${f.content.length} chars, over the ${input.maxFileChars} limit`);
     const secret = findSecret(f.content);
     if (secret) violations.push(`"${rel}" contains something that looks like a secret (${secret})`);
+    for (const m of repoPathRefs(f.content, tree).missing)
+      violations.push(`"${rel}" refers to "${m.path}", but neither that file nor its directory "${m.parent}" exists in the repository: use real paths from the scout findings / repository context`);
   }
   for (const ac of input.spec.acceptance) {
     const re = new RegExp(`(?<![\\w-])${ac.id}(?!\\d)`);
@@ -175,12 +181,29 @@ function retryBlock(deps: PipelineDeps, woId: string): string | undefined {
   return lines.join("\n\n");
 }
 
-function buildPrompt(deps: PipelineDeps, wo: { id: string; title: string; intent: string }, repo: RepoConfig, spec: Spec, integ: Integration, existing: string[], cmdExample: string): string {
+/** What the scout should find out before tests are written. */
+export function testScoutQuestion(wo: { title: string; intent: string }, spec: Spec): string {
+  return [
+    `Work request: ${wo.title}`,
+    clip(wo.intent, 2000),
+    `Acceptance criteria:\n${spec.acceptance.map((a) => `${a.id}: Given ${a.given}; When ${a.when}; Then ${a.then}`).join("\n")}`,
+    spec.affectedAreas.length ? `Areas the spec writer guessed (verify them, they may be wrong): ${spec.affectedAreas.join(", ")}` : "",
+    "Acceptance tests will be written for these criteria by a model that cannot see the code. Find out, for each criterion:",
+    "- the exact file and line of every UI element, label, link, route, function or data call it mentions (grep for the quoted labels and key words);",
+    "- what exists today and what is missing (e.g. which route a button links to now, which module would hold the new code);",
+    "- one or two existing test files that test similar code, to show the test style and helpers.",
+    "Say plainly when a criterion names something you cannot find, and when the same label appears in several places (say which one is meant).",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function buildPrompt(deps: PipelineDeps, wo: { id: string; title: string; intent: string }, repo: RepoConfig, spec: Spec, integ: Integration, existing: string[], cmdExample: string, scout?: ScoutReport): string {
   const testDirs = repo.map.testDirs.length ? repo.map.testDirs.join(", ") : "(none detected: use test/)";
   const existingTests = existing.filter((f) => isTestPath(f, repo.map.testDirs)).slice(0, 30);
   let pack = "";
   try {
-    const pinned = spec.affectedAreas.map((a) => normalizeRepoPath(a)).filter((a): a is string => !!a && existing.includes(a));
+    const pinned = [...(scout?.keyFiles.map((f) => f.path) ?? []), ...spec.affectedAreas.map((a) => normalizeRepoPath(a)).filter((a): a is string => !!a && existing.includes(a))];
     pack = buildContextPack({
       repo,
       source: { kind: "dir", dir: integ.path },
@@ -205,6 +228,7 @@ function buildPrompt(deps: PipelineDeps, wo: { id: string; title: string; intent
       `- existing test files (do NOT reuse these names): ${existingTests.length ? existingTests.join(", ") : "(none)"}`,
       `- at most ${deps.config.testAuthor.maxFiles} files, each at most ${deps.config.testAuthor.maxFileChars} characters`,
     ].join("\n"),
+    ...(scout?.text ? [scout.text] : []),
     `Repository context:\n${pack || "(unavailable)"}`,
   ];
   const retry = retryBlock(deps, wo.id);
@@ -235,13 +259,22 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
     const fallbackModels = roles.filter((m) => m !== primary);
     const cmdExample = repo.commands.testTargeted ?? repo.commands.test?.cmd ?? "(unknown)";
 
+    // Look before writing: a read-only scout finds the real files and lines (reused on retries of the same spec).
+    const scout = await scoutRepo(deps, {
+      woId: wo.id,
+      stage: "test_author",
+      cwd: integ.path,
+      key: `spec v${specArt.version} @ ${integ.baseSha}`,
+      question: testScoutQuestion(wo, spec),
+    });
+
     const llm = deps.config.llm;
     const res = await deps.llm.completeJson({
       stage: "test_author",
       model: primary,
       fallbackModels,
       system: SYSTEM,
-      user: buildPrompt(deps, wo, repo, spec, integ, existing, cmdExample),
+      user: buildPrompt(deps, wo, repo, spec, integ, existing, cmdExample, scout),
       schema: ModelOutput(deps.config.testAuthor.maxFiles),
       schemaDescription: SCHEMA_DESCRIPTION,
       maxRepairs: llm.maxRepairs,

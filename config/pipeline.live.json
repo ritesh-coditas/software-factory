@@ -1,8 +1,9 @@
 {
-  "_comment": "Roles for LIVE NIM runs. 2026-12-10 rev 2, after wo_2f98bda0a5c5 (PharmaFlow all-bills): glm-5.3-flash took 200-300 s per turn on NIM and timed out every time with no edits, so the coder is minimax only, one candidate per round (bestOfN 1), with an extra fix round instead. nemotron failed the test-author JSON schema twice, so test authoring is minimax only. Not a proper evaluation: n is tiny.",
+  "_comment": "Roles for LIVE NIM runs. 2026-12-10 rev 2, after wo_2f98bda0a5c5 (PharmaFlow all-bills): glm-5.3-flash took 200-300 s per turn on NIM and timed out every time with no edits, so the coder is minimax only, one candidate per round (bestOfN 1), with an extra fix round instead. nemotron failed the test-author JSON schema twice, so test authoring is minimax only. Not a proper evaluation: n is tiny. Rev 3 (after wo_bb891cf3fa52): a read-only scout (pi, read/grep/find/ls) runs before test authoring and planning, because both single-call stages guessed file names (AC-1 read the licence banner; the plan whitelisted a service that does not exist).",
   "bestOfN": 1,
   "maxFixRounds": 2,
   "llm": { "timeoutMs": 180000, "maxRepairs": 2, "temperature": 0.2, "maxTokens": 4096 },
+  "scout": { "enabled": true, "maxTurns": 16, "timeoutMs": 480000, "maxChars": 16000 },
   "worker": { "maxTurns": 40, "maxTokens": 400000, "timeoutMs": 900000, "providerRetries": 6, "providerRetryBaseMs": 8000, "exploreNudgeAt": 12 },
   "roles": {
     "triage": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }, { "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }],
@@ -10,6 +11,7 @@
     "testAuthor": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }],
     "planner": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }, { "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }],
     "coder": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }],
+    "scout": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }],
     "reviewer": [{ "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }]
   }
 }
