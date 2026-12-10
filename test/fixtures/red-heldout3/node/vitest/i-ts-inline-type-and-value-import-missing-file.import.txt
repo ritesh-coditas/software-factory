@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-i-ts-inline-type-and-value-import-missing-file
+
+ ❯ test/a.test.ts (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  17:07:36
+   Duration  484ms (worker 97%, environment 3%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.ts [ test/a.test.ts ]
+Error: Cannot find module '../src/config.js' imported from C:/work/rc/vitest-i-ts-inline-type-and-value-import-missing-file/test/a.test.ts
+ ❯ test/a.test.ts:2:1
+      1| import { test, expect } from "vitest";
+      2| import { type Config, loadConfig } from "../src/config.js";
+       | ^
+      3| test("loads", () => { const c: Config = loadConfig(); expect(c).toBeDe…
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

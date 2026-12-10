@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-i-alias-points-to-missing-directory
+
+ ❯ test/a.test.js (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  17:07:41
+   Duration  456ms (worker 97%, environment 3%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+Error: Cannot find package '@/util.js' imported from C:/work/rc/vitest-i-alias-points-to-missing-directory/test/a.test.js
+ ❯ test/a.test.js:2:1
+      1| import { test, expect } from "vitest";
+      2| import { util } from "@/util.js";
+       | ^
+      3| test("u", () => { expect(util()).toBe(1); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

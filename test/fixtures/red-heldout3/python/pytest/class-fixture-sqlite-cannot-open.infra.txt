@@ -1,0 +1,27 @@
+# exit: 1
+EE                                                                       [100%]
+=================================== ERRORS ====================================
+____________________ ERROR at setup of TestDb.test_select _____________________
+
+self = <test_a.TestDb object at 0x000002B7E625CC90>
+
+    @pytest.fixture(scope="class")
+    def conn(self):
+>       c = sqlite3.connect("no_such_dir/app.db")
+E       sqlite3.OperationalError: unable to open database file
+
+tests\test_a.py:8: OperationalError
+____________________ ERROR at setup of TestDb.test_tables _____________________
+
+self = <test_a.TestDb object at 0x000002B7E625CC90>
+
+    @pytest.fixture(scope="class")
+    def conn(self):
+>       c = sqlite3.connect("no_such_dir/app.db")
+E       sqlite3.OperationalError: unable to open database file
+
+tests\test_a.py:8: OperationalError
+=========================== short test summary info ===========================
+ERROR tests/test_a.py::TestDb::test_select - sqlite3.OperationalError: unable to open database file
+ERROR tests/test_a.py::TestDb::test_tables - sqlite3.OperationalError: unable to open database file
+2 errors in 0.14s

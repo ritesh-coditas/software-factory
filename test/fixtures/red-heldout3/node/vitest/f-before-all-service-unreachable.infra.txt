@@ -1,0 +1,18 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-before-all-service-unreachable
+
+ ❯ test/a.test.js (1 test | 1 skipped) 8ms
+
+ Test Files  1 failed (1)
+      Tests  1 skipped (1)
+   Start at  17:08:07
+   Duration  459ms (import 40%, transform 38%, worker 12%, tests 8%, environment 1%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+Error: connect ECONNREFUSED 127.0.0.1:1
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

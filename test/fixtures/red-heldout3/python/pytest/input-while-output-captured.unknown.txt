@@ -1,0 +1,26 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_prompt _________________________________
+
+    def test_prompt():
+>       name = input("name? ")
+
+tests\test_a.py:2: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <_pytest.capture.DontReadFromInput object at 0x000002781462D290>
+size = -1
+
+    def read(self, size: int = -1) -> str:
+>       raise OSError(
+            "pytest: reading from stdin while output is captured!  Consider using `-s`."
+        )
+E       OSError: pytest: reading from stdin while output is captured!  Consider using `-s`.
+
+..\..\..\..\Roaming\Python\Python311\site-packages\_pytest\capture.py:209: OSError
+---------------------------- Captured stdout call -----------------------------
+name? 
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_prompt - OSError: pytest: reading from stdin while output is captured!  Consider using `-s`.
+1 failed in 0.13s

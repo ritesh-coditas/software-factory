@@ -1,0 +1,9 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-dir-flag-missing-directory
+
+No test files found, exiting with code 1
+
+include: **/*.{test,spec}.?(c|m)[jt]s?(x)
+exclude:  **/node_modules/**, **/.git/**
+

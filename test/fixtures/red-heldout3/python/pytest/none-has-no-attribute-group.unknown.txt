@@ -1,0 +1,14 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________________ test_parse __________________________________
+
+    def test_parse():
+        m = re.match(r"([0-9]+)-([0-9]+)", "12_34")
+>       assert m.group(1) == "12"
+E       AttributeError: 'NoneType' object has no attribute 'group'
+
+tests\test_a.py:6: AttributeError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_parse - AttributeError: 'NoneType' object has no attribute 'group'
+1 failed in 0.11s

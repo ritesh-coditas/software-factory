@@ -1,0 +1,14 @@
+# exit: 1
+
+⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯⎯
+Error: Vitest received --browser flag, but no project had a browser configuration.
+    at Vitest._attachProjectServers (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13215:77)
+    at async Vitest._start (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13070:3)
+    at async createVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14224:3)
+    at async prepareVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14908:14)
+    at async startVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14826:14)
+    at async start (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:2387:15)
+    at async CAC.run (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:2363:2)
+
+
+

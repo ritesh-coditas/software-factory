@@ -1,0 +1,25 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_load (tests.test_a.T.test_load)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p72\tests\test_a.py", line 6, in load
+    return cfg["port"]
+           ~~~^^^^^^^^
+KeyError: 'port'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<TMP>\p72\tests\test_a.py", line 13, in test_load
+    self.assertEqual(load({}), 8080)
+                     ^^^^^^^^
+  File "<TMP>\p72\tests\test_a.py", line 8, in load
+    raise ValueError("config invalid") from e
+ValueError: config invalid
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

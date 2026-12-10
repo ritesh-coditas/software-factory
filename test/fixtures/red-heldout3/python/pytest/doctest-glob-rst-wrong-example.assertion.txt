@@ -1,0 +1,20 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_____________________________ [doctest] usage.rst _____________________________
+001 Usage
+002 =====
+003 
+004 Slugs are lower case and dash separated:
+005 
+006     >>> from app.text import slugify
+007     >>> slugify("Hello World")
+Expected:
+    'hello_world'
+Got:
+    'hello-world'
+
+<TMP>\p5\docs\usage.rst:7: DocTestFailure
+=========================== short test summary info ===========================
+FAILED docs/usage.rst::usage.rst
+1 failed in 0.07s

@@ -1,0 +1,15 @@
+# exit: 1
+E
+======================================================================
+ERROR: tests.test_a (unittest.loader._FailedTest.tests.test_a)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p57\tests\test_a.py", line 5, in load_tests
+    import fancy_plugin_missing  # noqa
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'fancy_plugin_missing'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

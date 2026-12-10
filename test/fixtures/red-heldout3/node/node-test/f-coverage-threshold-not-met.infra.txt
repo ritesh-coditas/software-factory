@@ -1,0 +1,21 @@
+# exit: 1
+✔ a (1.9789ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 262.5885
+ℹ Error: 28.57% line coverage does not meet threshold of 100%.
+ℹ start of coverage report
+ℹ ----------------------------------------------------------
+ℹ file      | line % | branch % | funcs % | uncovered lines
+ℹ ----------------------------------------------------------
+ℹ src       |        |          |         | 
+ℹ  part.js  |  28.57 |   100.00 |   50.00 | 3-7
+ℹ ----------------------------------------------------------
+ℹ all files |  28.57 |   100.00 |   50.00 | 
+ℹ ----------------------------------------------------------
+ℹ end of coverage report

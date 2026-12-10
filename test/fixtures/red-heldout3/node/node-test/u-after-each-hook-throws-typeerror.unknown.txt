@@ -1,0 +1,28 @@
+# exit: 1
+▶ s
+  ✖ a (0.9234ms)
+✖ s (1.905ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 143.9195
+
+✖ failing tests:
+
+test at test\a.test.js:4:3
+✖ a (0.9234ms)
+  TypeError: Cannot read properties of undefined (reading 'release')
+      at TestContext.<anonymous> (file:///C:/work/rc/node-test-u-after-each-hook-throws-typeerror/test/a.test.js:3:44)
+      at TestHook.runInAsyncScope (node:async_hooks:214:14)
+      at TestHook.run (node:internal/test_runner/test:1106:25)
+      at TestHook.run (node:internal/test_runner/test:1427:18)
+      at Suite.runHook (node:internal/test_runner/test:1024:20)
+      at node:internal/test_runner/test:1069:27
+      at node:internal/util:583:20
+      at Test.run (node:internal/test_runner/test:1131:13)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1516:7)

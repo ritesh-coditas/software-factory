@@ -1,0 +1,9 @@
+# exit: 1
+error TS6059: File 'C:/work/rc/tsc-f-root-dir-does-not-contain-sources/src/a.ts' is not under 'rootDir' 'C:/work/rc/tsc-f-root-dir-does-not-contain-sources/lib'. 'rootDir' is expected to contain all source files.
+  The file is in the program because:
+    Matched by include pattern 'src' in 'C:/work/rc/tsc-f-root-dir-does-not-contain-sources/tsconfig.json'
+  File is ECMAScript module because 'C:/work/rc/tsc-f-root-dir-does-not-contain-sources/package.json' has field "type" with value "module"
+error TS6059: File 'C:/work/rc/tsc-f-root-dir-does-not-contain-sources/src/math.ts' is not under 'rootDir' 'C:/work/rc/tsc-f-root-dir-does-not-contain-sources/lib'. 'rootDir' is expected to contain all source files.
+  The file is in the program because:
+    Matched by include pattern 'src' in 'C:/work/rc/tsc-f-root-dir-does-not-contain-sources/tsconfig.json'
+  File is ECMAScript module because 'C:/work/rc/tsc-f-root-dir-does-not-contain-sources/package.json' has field "type" with value "module"

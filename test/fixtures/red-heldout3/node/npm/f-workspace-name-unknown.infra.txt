@@ -1,0 +1,4 @@
+# exit: 1
+npm error No workspaces found:
+npm error   --workspace=nope
+npm error A complete log of this run can be found in: C:\work\rc\npm-cache\_logs\2026-12-10T11_39_07_574Z-debug-0.log

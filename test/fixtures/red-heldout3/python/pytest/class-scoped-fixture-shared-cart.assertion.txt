@@ -1,0 +1,20 @@
+# exit: 1
+.F.                                                                      [100%]
+================================== FAILURES ===================================
+________________________ TestCheckout.test_item_count _________________________
+
+self = <test_a.TestCheckout object at 0x000001E2071FA550>
+cart = <app.models.Cart object at 0x000001E2071F9490>
+
+    def test_item_count(self, cart):
+>       assert len(cart.items) == 3
+E       AssertionError: assert 2 == 3
+E        +  where 2 = len([Item(name='a', price=5.0, tags=[]), Item(name='b', price=7.5, tags=[])])
+E        +    where [Item(name='a', price=5.0, tags=[]), Item(name='b', price=7.5, tags=[])] = <app.models.Cart object at 0x000001E2071F9490>.items
+
+tests\test_a.py:17: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::TestCheckout::test_item_count - AssertionError: assert 2 == 3
+ +  where 2 = len([Item(name='a', price=5.0, tags=[]), Item(name='b', price=7.5, tags=[])])
+ +    where [Item(name='a', price=5.0, tags=[]), Item(name='b', price=7.5, tags=[])] = <app.models.Cart object at 0x000001E2071F9490>.items
+1 failed, 2 passed in 0.15s

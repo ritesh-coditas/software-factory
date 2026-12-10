@@ -1,0 +1,22 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_________________________ test_emit_reports_low_disk __________________________
+
+capfd = <_pytest.capture.CaptureFixture object at 0x0000020AD5D5B410>
+
+    def test_emit_reports_low_disk(capfd):
+        emit()
+        out, err = capfd.readouterr()
+        assert "native line" in out
+>       assert err.strip() == "warning: low disk"
+E       AssertionError: assert '' == 'warning: low disk'
+E         
+E         - warning: low disk
+
+tests\test_a.py:13: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_emit_reports_low_disk - AssertionError: assert '' == 'warning: low disk'
+  
+  - warning: low disk
+1 failed in 0.13s

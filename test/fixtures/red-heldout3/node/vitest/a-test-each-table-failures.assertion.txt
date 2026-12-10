@@ -1,0 +1,52 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-test-each-table-failures
+
+ ❯ test/a.test.js (3 tests | 2 failed) 14ms
+   × add(2, 3) = 6 7ms
+   × add(5, 5) = 11 1ms
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  17:07:22
+   Duration  490ms (import 41%, transform 39%, tests 10%, worker 9%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > add(2, 3) = 6
+AssertionError: expected 5 to be 6 // Object.is equality
+
+- Expected
++ Received
+
+- 6
++ 5
+
+ ❯ test/a.test.js:7:64
+      5|   [2, 3, 6],
+      6|   [5, 5, 11],
+      7| ])("add(%i, %i) = %i", (a, b, expected) => { expect(add(a, b)).toBe(ex…
+       |                                                                ^
+      8|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/a.test.js > add(5, 5) = 11
+AssertionError: expected 10 to be 11 // Object.is equality
+
+- Expected
++ Received
+
+- 11
++ 10
+
+ ❯ test/a.test.js:7:64
+      5|   [2, 3, 6],
+      6|   [5, 5, 11],
+      7| ])("add(%i, %i) = %i", (a, b, expected) => { expect(add(a, b)).toBe(ex…
+       |                                                                ^
+      8|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

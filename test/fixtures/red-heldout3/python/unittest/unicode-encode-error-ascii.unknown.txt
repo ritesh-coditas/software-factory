@@ -1,0 +1,15 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_enc (tests.test_a.T.test_enc)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p75\tests\test_a.py", line 6, in test_enc
+    self.assertEqual("caf�".encode("ascii"), b"cafe")
+                     ^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'ascii' codec can't encode character '\xe9' in position 3: ordinal not in range(128)
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (errors=1)

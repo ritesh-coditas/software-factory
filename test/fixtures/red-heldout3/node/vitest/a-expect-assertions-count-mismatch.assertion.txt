@@ -1,0 +1,19 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-expect-assertions-count-mismatch
+
+ ❯ test/a.test.js (1 test | 1 failed) 8ms
+   × counts assertions 5ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  17:07:13
+   Duration  438ms (transform 43%, import 40%, worker 9%, tests 8%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > counts assertions
+Error: expected number of assertions to be 2, but got 1
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

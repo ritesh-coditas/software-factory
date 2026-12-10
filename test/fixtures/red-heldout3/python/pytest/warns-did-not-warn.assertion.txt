@@ -1,0 +1,15 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________ test_legacy_is_deprecated __________________________
+
+    def test_legacy_is_deprecated():
+>       with pytest.warns(DeprecationWarning):
+E       Failed: DID NOT WARN. No warnings of type (<class 'DeprecationWarning'>,) were emitted.
+E        Emitted warnings: [].
+
+tests\test_a.py:9: Failed
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_legacy_is_deprecated - Failed: DID NOT WARN. No warnings of type (<class 'DeprecationWarning'>,) were emitted.
+ Emitted warnings: [].
+1 failed in 0.15s

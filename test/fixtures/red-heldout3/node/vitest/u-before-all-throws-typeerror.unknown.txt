@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-u-before-all-throws-typeerror
+
+ ❯ test/a.test.js (1 test | 1 skipped) 6ms
+
+ Test Files  1 failed (1)
+      Tests  1 skipped (1)
+   Start at  17:08:15
+   Duration  397ms (import 40%, transform 38%, worker 14%, tests 7%, environment 1%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+TypeError: Cannot read properties of undefined (reading 'url')
+ ❯ test/a.test.js:2:46
+      1| import { test, expect, beforeAll } from "vitest";
+      2| beforeAll(() => { const cfg = undefined; cfg.url.trim(); });
+       |                                              ^
+      3| test("a", () => { expect(1).toBe(1); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

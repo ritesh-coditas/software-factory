@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(2,18): error TS2511: Cannot create an instance of an abstract class.

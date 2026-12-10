@@ -1,0 +1,220 @@
+# exit: 1
+depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+tests\test_a.py:2: in depth
+    return depth(n + 1)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+n = 960
+
+    def depth(n):
+>       return depth(n + 1)
+E       RecursionError: maximum recursion depth exceeded
+
+tests\test_a.py:2: RecursionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_depth - RecursionError: maximum recursion depth exceeded
+1 failed in 0.87s

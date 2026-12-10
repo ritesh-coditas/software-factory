@@ -1,0 +1,35 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-expect-poll-timeout
+
+ ❯ test/a.test.js (1 test | 1 failed) 315ms
+   × poll never reaches the value 313ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  17:07:19
+   Duration  653ms (tests 83%, import 8%, transform 7%, worker 2%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > poll never reaches the value
+AssertionError: expected 5 to be 100 // Object.is equality
+
+- Expected
++ Received
+
+- 100
++ 5
+
+ ❯ test/a.test.js:2:124
+      1| import { test, expect } from "vitest";
+      2| test("poll never reaches the value", async () => { let n = 0; await ex…
+       |                                                                                                                            ^
+      3|
+
+Caused by: Error: Matcher did not succeed in time.
+ ❯ test/a.test.js:2:63
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

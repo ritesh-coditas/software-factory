@@ -1,0 +1,95 @@
+# exit: 1
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+_______________ test_ok_35_with_a_fairly_long_descriptive_name ________________
+---------------------------- Captured stdout call -----------------------------
+passing noise 35 line 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 35 line 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 35 line 2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 35 line 3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 35 line 4 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 35 line 5 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+_______________ test_ok_36_with_a_fairly_long_descriptive_name ________________
+---------------------------- Captured stdout call -----------------------------
+passing noise 36 line 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 36 line 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 36 line 2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 36 line 3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 36 line 4 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 36 line 5 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+_______________ test_ok_37_with_a_fairly_long_descriptive_name ________________
+---------------------------- Captured stdout call -----------------------------
+passing noise 37 line 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 37 line 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 37 line 2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 37 line 3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 37 line 4 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 37 line 5 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+_______________ test_ok_38_with_a_fairly_long_descriptive_name ________________
+---------------------------- Captured stdout call -----------------------------
+passing noise 38 line 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 38 line 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 38 line 2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 38 line 3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 38 line 4 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 38 line 5 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+_______________ test_ok_39_with_a_fairly_long_descriptive_name ________________
+---------------------------- Captured stdout call -----------------------------
+passing noise 39 line 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 39 line 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 39 line 2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 39 line 3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 39 line 4 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+passing noise 39 line 5 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+=========================== short test summary info ===========================
+PASSED tests/test_a.py::test_ok_00_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_01_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_02_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_03_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_04_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_05_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_06_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_07_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_08_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_09_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_10_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_11_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_12_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_13_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_14_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_15_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_16_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_17_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_18_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_19_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_20_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_21_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_22_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_23_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_24_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_25_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_26_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_27_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_28_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_29_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_30_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_31_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_32_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_33_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_34_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_35_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_36_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_37_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_38_with_a_fairly_long_descriptive_name
+PASSED tests/test_a.py::test_ok_39_with_a_fairly_long_descriptive_name
+FAILED tests/test_a.py::test_a_first_fails - assert [1, 2, 3] == [1, 3, 2]
+  
+  At index 1 diff: 2 != 3
+  
+  Full diff:
+    [
+        1,
+  +     2,
+        3,
+  -     2,
+    ]
+1 failed, 40 passed in 0.29s

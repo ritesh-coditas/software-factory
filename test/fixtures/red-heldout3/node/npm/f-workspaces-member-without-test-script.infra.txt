@@ -1,0 +1,8 @@
+# exit: 1
+npm error Lifecycle script `test` failed with error:
+npm error workspace a@1.0.0
+npm error location C:\work\rc\npm-f-workspaces-member-without-test-script\packages\a
+npm error Missing script: "test"
+npm error
+npm error To see a list of scripts, run:
+npm error   npm run --workspace=a@1.0.0

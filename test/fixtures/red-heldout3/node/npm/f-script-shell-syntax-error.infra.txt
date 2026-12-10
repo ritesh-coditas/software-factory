@@ -1,0 +1,6 @@
+# exit: 1
+
+> p@1.0.0 test
+> node --test && && echo done
+
+&& was unexpected at this time.

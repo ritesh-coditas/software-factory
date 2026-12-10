@@ -1,0 +1,10 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-bail-first-of-two-failing-files
+
+
+ Test Files   (2)
+      Tests   (2)
+   Start at  17:07:24
+   Duration  412ms (import 50%, transform 35%, worker 14%)
+

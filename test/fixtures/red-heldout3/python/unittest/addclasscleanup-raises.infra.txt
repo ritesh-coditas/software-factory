@@ -1,0 +1,14 @@
+# exit: 1
+.E
+======================================================================
+ERROR: tearDownClass (tests.test_a.T)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p64\tests\test_a.py", line 5, in release
+    raise RuntimeError("could not release lock")
+RuntimeError: could not release lock
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

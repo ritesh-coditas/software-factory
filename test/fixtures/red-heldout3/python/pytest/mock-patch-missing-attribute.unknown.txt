@@ -1,0 +1,43 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+_____________________________ test_patch_missing ______________________________
+
+    def test_patch_missing():
+>       with mock.patch("app.utils.nothing_here", return_value=1):
+
+tests\test_a.py:5: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+C:\Program Files\Python311\Lib\unittest\mock.py:1446: in __enter__
+    original, local = self.get_original()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <unittest.mock._patch object at 0x0000015B1540E110>
+
+    def get_original(self):
+        target = self.getter()
+        name = self.attribute
+    
+        original = DEFAULT
+        local = False
+    
+        try:
+            original = target.__dict__[name]
+        except (AttributeError, KeyError):
+            original = getattr(target, name, DEFAULT)
+        else:
+            local = True
+    
+        if name in _builtins and isinstance(target, ModuleType):
+            self.create = True
+    
+        if not self.create and original is DEFAULT:
+>           raise AttributeError(
+                "%s does not have the attribute %r" % (target, name)
+            )
+E           AttributeError: <module 'app.utils' from '<TMP>\\p37\\app\\utils.py'> does not have the attribute 'nothing_here'
+
+C:\Program Files\Python311\Lib\unittest\mock.py:1419: AttributeError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_patch_missing - AttributeError: <module 'app.utils' from '<TMP>\\p37\\app\\utils.py'> does not have the attribute 'nothing_here'
+1 failed in 0.20s

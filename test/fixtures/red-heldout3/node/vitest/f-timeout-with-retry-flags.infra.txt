@@ -1,0 +1,26 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-timeout-with-retry-flags
+
+ ❯ test/a.test.js (1 test | 1 failed) 352ms
+   × sleeps too long 349ms (retry x2)
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  17:08:10
+   Duration  777ms (tests 78%, import 10%, transform 8%, worker 3%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > sleeps too long (initial run, 1st retry, 2nd retry)
+TestTimeoutError: Test timed out in 100ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ test/a.test.js:2:1
+      1| import { test, expect } from "vitest";
+      2| test("sleeps too long", async () => { await new Promise((r) => setTime…
+       | ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

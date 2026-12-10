@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-i-top-level-await-import-missing
+
+ ❯ test/a.test.js (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  17:07:39
+   Duration  466ms (worker 96%, environment 4%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js [ test/a.test.js ]
+Error: Cannot find module '/src/ghost.js' imported from C:/work/rc/vitest-i-top-level-await-import-missing/test/a.test.js
+ ❯ test/a.test.js:2:13
+      1| import { test, expect } from "vitest";
+      2| const mod = await import("../src/ghost.js");
+       |             ^
+      3| test("ghost", () => { expect(mod.default).toBe(1); });
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

@@ -1,0 +1,18 @@
+# exit: 1
+...F.                                                                    [100%]
+================================== FAILURES ===================================
+___________________________ test_length[\xfcber-5] ____________________________
+
+word = 'über', n = 5
+
+    @pytest.mark.parametrize("word,n", [("naïve", 5), ("日本語", 3), ("☕", 1), ("über", 5), ("Ünïcödé", 7)])
+    def test_length(word, n):
+>       assert len(word) == n
+E       AssertionError: assert 4 == 5
+E        +  where 4 = len('über')
+
+tests\test_a.py:6: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_length[\xfcber-5] - AssertionError: assert 4 == 5
+ +  where 4 = len('über')
+1 failed, 4 passed in 0.13s

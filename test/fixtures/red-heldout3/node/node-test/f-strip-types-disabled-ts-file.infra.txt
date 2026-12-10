@@ -1,0 +1,34 @@
+# exit: 1
+node:internal/modules/esm/get_format:185
+  throw new ERR_UNKNOWN_FILE_EXTENSION(ext, filepath);
+        ^
+
+TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension ".ts" for C:\work\rc\node-test-f-strip-types-disabled-ts-file\test\a.test.ts
+    at Object.getFileProtocolModuleFormat [as file:] (node:internal/modules/esm/get_format:185:9)
+    at defaultGetFormat (node:internal/modules/esm/get_format:211:36)
+    at defaultLoad (node:internal/modules/esm/load:94:16)
+    at ModuleLoader.load (node:internal/modules/esm/loader:841:12)
+    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:612:31)
+    at #createModuleJob (node:internal/modules/esm/loader:643:36)
+    at #getJobFromResolveResult (node:internal/modules/esm/loader:353:34)
+    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:318:41)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:685:25) {
+  code: 'ERR_UNKNOWN_FILE_EXTENSION'
+}
+
+Node.js v24.11.0
+✖ test\a.test.ts (103.8281ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 116.2109
+
+✖ failing tests:
+
+test at test\a.test.ts:1:1
+✖ test\a.test.ts (103.8281ms)
+  'test failed'

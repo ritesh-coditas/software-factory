@@ -1,0 +1,5 @@
+# exit: 2
+usage: python.exe -m unittest discover [-h] [-v] [-q] [--locals] [-f] [-c]
+                                       [-b] [-k TESTNAMEPATTERNS] [-s START]
+                                       [-p PATTERN] [-t TOP]
+python.exe -m unittest discover: error: argument -p/--pattern: expected one argument

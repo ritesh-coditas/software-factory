@@ -1,0 +1,15 @@
+# exit: 2
+
+=================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_a.py _______________________
+tests\test_a.py:1: in <module>
+    from app import a
+app\a.py:1: in <module>
+    from app import b
+app\b.py:3: in <module>
+    VALUE_B = a.VALUE_A + 1
+E   AttributeError: partially initialized module 'app.a' has no attribute 'VALUE_A' (most likely due to a circular import)
+=========================== short test summary info ===========================
+ERROR tests/test_a.py - AttributeError: partially initialized module 'app.a' has no attribute 'VALUE_A' (most likely due to a circular import)
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.33s

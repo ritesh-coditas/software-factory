@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-u-awaited-rejection-in-body
+
+ ❯ test/a.test.js (1 test | 1 failed) 11ms
+   × finds a user 8ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  17:08:19
+   Duration  437ms (transform 42%, import 40%, tests 10%, worker 7%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > finds a user
+Error: user 42 not found
+ ❯ findUser src/users.js:1:44
+      1| export async function findUser(id) { throw new Error(`user ${id} not f…
+       |                                            ^
+      2|
+ ❯ test/a.test.js:3:52
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

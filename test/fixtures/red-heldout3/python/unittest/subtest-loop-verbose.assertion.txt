@@ -1,0 +1,25 @@
+# exit: 1
+test_squares (tests.test_a.T.test_squares) ... 
+  test_squares (tests.test_a.T.test_squares) (n=3) ... FAIL
+  test_squares (tests.test_a.T.test_squares) (n=5) ... FAIL
+
+======================================================================
+FAIL: test_squares (tests.test_a.T.test_squares) (n=3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p48\tests\test_a.py", line 8, in test_squares
+    self.assertEqual(n * n, sq)
+AssertionError: 9 != 8
+
+======================================================================
+FAIL: test_squares (tests.test_a.T.test_squares) (n=5)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p48\tests\test_a.py", line 8, in test_squares
+    self.assertEqual(n * n, sq)
+AssertionError: 25 != 24
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=2)

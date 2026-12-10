@@ -1,0 +1,14 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_total (tests.check_cart.CartChecks.test_total)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p46\tests\check_cart.py", line 11, in test_total
+    self.assertEqual(c.total(), 3.0)
+AssertionError: 2.0 != 3.0
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

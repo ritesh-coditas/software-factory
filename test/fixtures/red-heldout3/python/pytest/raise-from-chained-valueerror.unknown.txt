@@ -1,0 +1,35 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________________ test_load __________________________________
+
+cfg = {}
+
+    def load(cfg):
+        try:
+>           return cfg["port"]
+E           KeyError: 'port'
+
+tests\test_a.py:3: KeyError
+
+The above exception was the direct cause of the following exception:
+
+    def test_load():
+>       assert load({}) == 8080
+
+tests\test_a.py:9: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+cfg = {}
+
+    def load(cfg):
+        try:
+            return cfg["port"]
+        except KeyError as e:
+>           raise ValueError("config invalid") from e
+E           ValueError: config invalid
+
+tests\test_a.py:5: ValueError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_load - ValueError: config invalid
+1 failed in 0.12s

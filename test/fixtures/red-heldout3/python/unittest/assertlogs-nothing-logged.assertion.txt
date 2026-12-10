@@ -1,0 +1,17 @@
+# exit: 1
+done
+F
+======================================================================
+FAIL: test_logs (tests.test_a.T.test_logs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p42\tests\test_a.py", line 10, in test_logs
+    with self.assertLogs("app", level="INFO"):
+  File "C:\Program Files\Python311\Lib\unittest\_log.py", line 84, in __exit__
+    self._raiseFailure(
+AssertionError: no logs of level INFO or higher triggered on app
+
+----------------------------------------------------------------------
+Ran 1 test in 0.006s
+
+FAILED (failures=1)

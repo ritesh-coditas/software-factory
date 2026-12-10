@@ -1,0 +1,2 @@
+# exit: 1
+src/a.ts(1,22): error TS6053: File './nope.d.ts' not found.

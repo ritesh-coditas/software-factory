@@ -1,0 +1,16 @@
+# exit: 1
+sxF                                                                      [100%]
+================================== FAILURES ===================================
+______________________ test_xfail_names_wrong_exception _______________________
+
+    @pytest.mark.skipif(sys.version_info < (3, 8), reason="old python")
+    @pytest.mark.xfail(raises=KeyError)
+    def test_xfail_names_wrong_exception():
+>       assert {"a": 1}["a"] == 2
+E       assert 1 == 2
+
+tests\test_a.py:18: AssertionError
+=========================== short test summary info ===========================
+XFAIL tests/test_a.py::test_rounding - known rounding bug
+SKIPPED [1] tests\test_a.py:5: posix only
+1 failed, 1 skipped, 1 xfailed in 0.19s

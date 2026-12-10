@@ -1,0 +1,16 @@
+# exit: 1
+
+⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯⎯
+Error: Projects definition references a non-existing file or a directory: C:/work/rc/vitest-f-projects-entry-missing/packages/ghost
+    at resolveTestProjectConfigs (file:///C:/repo/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:7715:33)
+    at resolveDeclaredProjectEntries (file:///C:/repo/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:7134:70)
+    at resolveProjectEntries (file:///C:/repo/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:7016:23)
+    at resolveConfig (file:///C:/repo/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:9478:38)
+    at async createVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14221:17)
+    at async prepareVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14908:14)
+    at async startVitest (file:///C:/repo/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14826:14)
+    at async start (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:2387:15)
+    at async CAC.run (file:///C:/repo/node_modules/vitest/dist/chunks/cac.DnNTZKhD.js:2363:2)
+
+
+

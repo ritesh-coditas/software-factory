@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-u-spy-on-missing-property
+
+ ❯ test/a.test.js (1 test | 1 failed) 7ms
+   × spy 5ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  17:08:17
+   Duration  322ms (import 42%, transform 37%, worker 10%, tests 10%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > spy
+Error: The property "nonexistent" is not defined on the object.
+ ❯ test/a.test.js:2:40
+      1| import { test, expect, vi } from "vitest";
+      2| test("spy", () => { const obj = {}; vi.spyOn(obj, "nonexistent"); expe…
+       |                                        ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

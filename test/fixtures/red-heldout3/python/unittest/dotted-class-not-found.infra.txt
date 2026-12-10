@@ -1,0 +1,12 @@
+# exit: 1
+TestNope (unittest.loader._FailedTest.TestNope) ... ERROR
+
+======================================================================
+ERROR: TestNope (unittest.loader._FailedTest.TestNope)
+----------------------------------------------------------------------
+AttributeError: module 'tests.test_a' has no attribute 'TestNope'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

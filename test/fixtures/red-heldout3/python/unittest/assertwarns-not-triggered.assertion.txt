@@ -1,0 +1,14 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_legacy_warns (tests.test_a.T.test_legacy_warns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p43\tests\test_a.py", line 10, in test_legacy_warns
+    with self.assertWarns(DeprecationWarning):
+AssertionError: DeprecationWarning not triggered
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

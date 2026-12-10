@@ -1,0 +1,116 @@
+# exit: 1
+emented'
+- value number 36 as described
+?                    ^ ^^^^^
++ value number 36 as implemented
+?                    ^^^^ ^^^^
+
+
+======================================================================
+FAIL: test_fail_37_expectation_not_met (tests.test_b.B.test_fail_37_expectation_not_met)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p63\tests\test_b.py", line 117, in test_fail_37_expectation_not_met
+    self.assertEqual("value number 37 as described", "value number 37 as implemented")
+AssertionError: 'value number 37 as described' != 'value number 37 as implemented'
+- value number 37 as described
+?                    ^ ^^^^^
++ value number 37 as implemented
+?                    ^^^^ ^^^^
+
+
+======================================================================
+FAIL: test_fail_38_expectation_not_met (tests.test_b.B.test_fail_38_expectation_not_met)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p63\tests\test_b.py", line 120, in test_fail_38_expectation_not_met
+    self.assertEqual("value number 38 as described", "value number 38 as implemented")
+AssertionError: 'value number 38 as described' != 'value number 38 as implemented'
+- value number 38 as described
+?                    ^ ^^^^^
++ value number 38 as implemented
+?                    ^^^^ ^^^^
+
+
+======================================================================
+FAIL: test_fail_39_expectation_not_met (tests.test_b.B.test_fail_39_expectation_not_met)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p63\tests\test_b.py", line 123, in test_fail_39_expectation_not_met
+    self.assertEqual("value number 39 as described", "value number 39 as implemented")
+AssertionError: 'value number 39 as described' != 'value number 39 as implemented'
+- value number 39 as described
+?                    ^ ^^^^^
++ value number 39 as implemented
+?                    ^^^^ ^^^^
+
+
+======================================================================
+FAIL: test_fail_40_expectation_not_met (tests.test_b.B.test_fail_40_expectation_not_met)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p63\tests\test_b.py", line 126, in test_fail_40_expectation_not_met
+    self.assertEqual("value number 40 as described", "value number 40 as implemented")
+AssertionError: 'value number 40 as described' != 'value number 40 as implemented'
+- value number 40 as described
+?                    ^ ^^^^^
++ value number 40 as implemented
+?                    ^^^^ ^^^^
+
+
+======================================================================
+FAIL: test_fail_41_expectation_not_met (tests.test_b.B.test_fail_41_expectation_not_met)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p63\tests\test_b.py", line 129, in test_fail_41_expectation_not_met
+    self.assertEqual("value number 41 as described", "value number 41 as implemented")
+AssertionError: 'value number 41 as described' != 'value number 41 as implemented'
+- value number 41 as described
+?                    ^ ^^^^^
++ value number 41 as implemented
+?                    ^^^^ ^^^^
+
+
+======================================================================
+FAIL: test_fail_42_expectation_not_met (tests.test_b.B.test_fail_42_expectation_not_met)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p63\tests\test_b.py", line 132, in test_fail_42_expectation_not_met
+    self.assertEqual("value number 42 as described", "value number 42 as implemented")
+AssertionError: 'value number 42 as described' != 'value number 42 as implemented'
+- value number 42 as described
+?                    ^ ^^^^^
++ value number 42 as implemented
+?                    ^^^^ ^^^^
+
+
+======================================================================
+FAIL: test_fail_43_expectation_not_met (tests.test_b.B.test_fail_43_expectation_not_met)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p63\tests\test_b.py", line 135, in test_fail_43_expectation_not_met
+    self.assertEqual("value number 43 as described", "value number 43 as implemented")
+AssertionError: 'value number 43 as described' != 'value number 43 as implemented'
+- value number 43 as described
+?                    ^ ^^^^^
++ value number 43 as implemented
+?                    ^^^^ ^^^^
+
+
+======================================================================
+FAIL: test_fail_44_expectation_not_met (tests.test_b.B.test_fail_44_expectation_not_met)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p63\tests\test_b.py", line 138, in test_fail_44_expectation_not_met
+    self.assertEqual("value number 44 as described", "value number 44 as implemented")
+AssertionError: 'value number 44 as described' != 'value number 44 as implemented'
+- value number 44 as described
+?                    ^ ^^^^^
++ value number 44 as implemented
+?                    ^^^^ ^^^^
+
+
+----------------------------------------------------------------------
+Ran 47 tests in 0.025s
+
+FAILED (failures=45, errors=2)

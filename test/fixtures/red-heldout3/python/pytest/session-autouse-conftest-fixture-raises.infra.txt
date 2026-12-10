@@ -1,0 +1,23 @@
+# exit: 1
+EE                                                                       [100%]
+=================================== ERRORS ====================================
+__________________________ ERROR at setup of test_a ___________________________
+
+    @pytest.fixture(scope="session", autouse=True)
+    def _load_env():
+>       with open("config/local.env") as fh:
+E       FileNotFoundError: [Errno 2] No such file or directory: 'config/local.env'
+
+conftest.py:6: FileNotFoundError
+__________________________ ERROR at setup of test_b ___________________________
+
+    @pytest.fixture(scope="session", autouse=True)
+    def _load_env():
+>       with open("config/local.env") as fh:
+E       FileNotFoundError: [Errno 2] No such file or directory: 'config/local.env'
+
+conftest.py:6: FileNotFoundError
+=========================== short test summary info ===========================
+ERROR tests/test_a.py::test_a - FileNotFoundError: [Errno 2] No such file or directory: 'config/local.env'
+ERROR tests/test_a.py::test_b - FileNotFoundError: [Errno 2] No such file or directory: 'config/local.env'
+2 errors in 0.13s

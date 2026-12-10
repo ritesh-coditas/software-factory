@@ -35,8 +35,24 @@ Labels were decided from how each failing project was built, not from classifier
 | pytest | 127 | 100% after the `common.ts` patch | 74.7% | 32/36 (88.9%) |
 | unittest | 93 | 100% | 81.5% | 24/27 (88.9%) |
 
+### Unseen-output measurement (three blind batches)
+
+Held-out batches were captured by agents that never saw the classifier (labels from how each failing project was built) and scored ONCE before any classifier change. Only the first score of each batch is an estimate for unseen output; after tuning, a batch becomes a regression set.
+
+| batch | python | node | status now |
+|---|---|---|---|
+| held-out 1 (`test/fixtures/red/**`, `ho-*`) | 88.9% (56/63) | 92.2% (59/64) | tuned, in-sample |
+| held-out 2 (`test/fixtures/red-heldout/**`, `test/red-heldout.test.ts`) | 91.5% (86/94) | 85.8% (127/148) | tuned: python 93/94, node 141/148 (8 pinned disagreements with reasons) |
+| held-out 3 (`test/fixtures/red-heldout3/**`, `test/red-heldout3.test.ts`) | **88.2% (67/76)** | **72.4% (55/76)** | NOT tuned, kept as the estimate; the test is only a floor |
+
+**Current honest estimate on unseen output: python about 88-91%, node about 72-86%. Both are below the 95% target and at or below the K6 line (< 90%).** The earlier "92.2% overall for node" came from an easier batch and should not be quoted. Fixing misses one regex at a time raised in-sample agreement to 96-100% but did not carry over to the next batch: new batches keep finding new output shapes (reporters that print no failure text, assertion text cut off by the 6000-char tail, setup/config errors that look like import errors, mixed runs, harness errors that look like test failures). Several remaining misses are label ambiguity (the batch authors marked them), not classifier errors, but a large share are real.
+
+Changes made after batch 2 (all in `src/gates/red/`): new precedence level `unknown` between import and assertion (a sibling test that died with a plain exception beats an assertion in the same run, unless the exception was caught: "During handling of the above exception"); runner-only argparse usage errors; pytest exit-4 `ERROR:` config errors; collection misuse; unittest discovery path error; node ESM-scope globals, `--import` preload missing, vitest-from-CJS, empty suites, npm default test script, named export from CJS, vite dynamic import, TS2339 on `typeof import`, node assert `operator:` lines, "is not a constructor"; runtime JSON.parse SyntaxError no longer counts as syntax.
+
+K6 (PLAN-PHASE2 §9) says: below 90% agreement on real captured output, replace regex classification with structured reporters (junit/JSON) per runner. That needs the factory to inject reporter flags into the repo's own test command and read a file, which changes what command is run and is not done. Until then the red-on-base check is a heuristic with the error rates above; a wrong answer either rejects a good acceptance test (retry) or accepts one that is red for a wrong reason.
+
 Read this honestly:
-- "Agreement now" is in-sample for everything the detectors were tuned on. The held-out column is the closer estimate for unseen output: **88.9% for python, 92.2% overall for node**, below the 95% target. K6 triggers at < 90%, so python on unseen output is at the line; do not treat the 95% headline as a promise.
+- "Agreement now" is in-sample for everything the detectors were tuned on. The held-out column (batch 1) was a first estimate; batches 2 and 3 above supersede it. Do not treat the 95% headline as a promise.
 - node:test is at 91.9%, below 95%. Five fixtures are pinned in `KNOWN_DISAGREEMENTS` (`test/red-node.test.ts`): runs whose output carries no evidence (JSON/JUnit reporters write to a file, dot reporter drops stderr), plain thrown errors the policy classes as `unknown`, one inconsistent label.
 - **Not verified, no captures:** jest, mocha, eslint, biome, pnpm, yarn, bun, go, cargo. Their detectors and the flaky-test parsers for them come from documented formats and are labelled "from memory" in the tests.
 - Captured on Windows, Python 3.11.9, pytest 8.3.4, node 24, vitest 5.1.2, tsc 7.0.2 only.

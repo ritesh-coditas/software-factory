@@ -1,0 +1,15 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+__________________________________ test_swap __________________________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001DA4AE39490>
+
+    def test_swap(monkeypatch):
+>       monkeypatch.setattr(u, "normalise", lambda s: s)
+E       AttributeError: <module 'app.utils' from '<TMP>\\p38\\app\\utils.py'> has no attribute 'normalise'
+
+tests\test_a.py:5: AttributeError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_swap - AttributeError: <module 'app.utils' from '<TMP>\\p38\\app\\utils.py'> has no attribute 'normalise'
+1 failed in 0.12s

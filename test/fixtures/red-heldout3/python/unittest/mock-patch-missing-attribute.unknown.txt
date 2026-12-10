@@ -1,0 +1,19 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_patch_missing (tests.test_a.T.test_patch_missing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p71\tests\test_a.py", line 7, in test_patch_missing
+    with mock.patch("app.utils.nothing_here", return_value=1):
+  File "C:\Program Files\Python311\Lib\unittest\mock.py", line 1446, in __enter__
+    original, local = self.get_original()
+                      ^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python311\Lib\unittest\mock.py", line 1419, in get_original
+    raise AttributeError(
+AttributeError: <module 'app.utils' from '<TMP>\\p71\\app\\utils.py'> does not have the attribute 'nothing_here'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.009s
+
+FAILED (errors=1)

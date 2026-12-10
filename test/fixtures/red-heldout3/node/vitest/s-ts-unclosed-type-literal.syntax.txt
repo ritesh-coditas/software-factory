@@ -1,0 +1,35 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-s-ts-unclosed-type-literal
+
+ ❯ test/a.test.ts (0 test)
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  17:07:49
+   Duration  384ms (worker 97%, environment 3%)
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.ts [ test/a.test.ts ]
+Error: Transform failed with 1 error:
+
+[PARSE_ERROR] Unexpected token
+   ╭─[ test/a.test.ts:3:6 ]
+   │
+ 3 │ test("a", () => { expect(1).toBe(1); });
+   │      ─┬─  
+   │       ╰─── 
+───╯
+
+  Plugin: vite:oxc
+  File: C:/work/rc/vitest-s-ts-unclosed-type-literal/test/a.test.ts
+ ❯ transformWithOxc ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:7075:19
+ ❯ TransformPluginContext.transform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:7150:26
+ ❯ TransformPluginContext.<anonymous> ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:34659:27
+ ❯ EnvironmentPluginContainer.transform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:8596:51
+ ❯ loadAndTransform ../../../../../Documents/ai/factory-phase2/node_modules/vite/dist/node/chunks/node.js:19144:26
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

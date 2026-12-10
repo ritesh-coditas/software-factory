@@ -1,0 +1,69 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-a-called-with-object-diff
+
+ ❯ test/a.test.js (2 tests | 2 failed) 25ms
+   × notify is called with the payload 19ms
+   × nth call 3ms
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  17:07:16
+   Duration  464ms (import 36%, transform 31%, tests 22%, worker 10%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > notify is called with the payload
+AssertionError: expected "vi.fn()" to be called with arguments: [ { id: 1, tags: [ 'a', 'c' ], …(1) } ]
+
+Received:
+
+  1st vi.fn() call:
+
+@@ -4,9 +4,9 @@
+      "meta": {
+        "ok": true,
+      },
+      "tags": [
+        "a",
+-       "c",
++       "b",
+      ],
+    },
+  ]
+
+
+Number of calls: 1
+
+ ❯ test/a.test.js:5:18
+      3|   const notify = vi.fn();
+      4|   notify({ id: 1, tags: ["a", "b"], meta: { ok: true } });
+      5|   expect(notify).toHaveBeenCalledWith({ id: 1, tags: ["a", "c"], meta:…
+       |                  ^
+      6| });
+      7| test("nth call", () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/a.test.js > nth call
+AssertionError: expected 2nd "vi.fn()" call to have been called with [ 'third' ]
+
+- Expected
++ Received
+
+  [
+-   "third",
++   "second",
+  ]
+
+ ❯ test/a.test.js:10:13
+      8|   const f = vi.fn();
+      9|   f("first"); f("second");
+     10|   expect(f).toHaveBeenNthCalledWith(2, "third");
+       |             ^
+     11| });
+     12|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

@@ -1,0 +1,3 @@
+# exit: 1
+ MISSING DEPENDENCY  Cannot find dependency '@vitest/coverage-v8'
+

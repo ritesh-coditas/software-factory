@@ -1,0 +1,2 @@
+# exit: 1
+tsconfig.json(1,59): error TS5102: Option 'outFile' has been removed. Please remove it from your configuration.

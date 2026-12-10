@@ -1,0 +1,15 @@
+# exit: 1
+E
+======================================================================
+ERROR: test_select (tests.test_a.T.test_select)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMP>\p70\tests\test_a.py", line 7, in setUp
+    self.conn = sqlite3.connect("no_such_dir/app.db")
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: unable to open database file
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

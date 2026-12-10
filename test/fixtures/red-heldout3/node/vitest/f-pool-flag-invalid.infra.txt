@@ -1,0 +1,30 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-f-pool-flag-invalid
+
+
+ Test Files  no tests
+      Tests  no tests
+     Errors  1 error
+   Start at  17:07:57
+   Duration  8ms
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯⎯⎯ Unhandled Error ⎯⎯⎯⎯⎯⎯⎯
+Error: Runner banana is not supported. Test files: C:/work/rc/vitest-f-pool-flag-invalid/test/a.test.js.
+ ❯ Pool.getPoolRunner ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:6119:9
+ ❯ Pool.schedule ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:6003:24
+ ❯ Pool.run ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:5995:8
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:6281:17
+ ❯ executeTests ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/index.6pLw0FLK.js:6278:27
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13664:7
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13689:11
+ ❯ ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:13542:45
+ ❯ startVitest ../../../../../Documents/ai/factory-phase2/node_modules/vitest/dist/chunks/cli-api.9v9AxcPO.js:14855:8
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+

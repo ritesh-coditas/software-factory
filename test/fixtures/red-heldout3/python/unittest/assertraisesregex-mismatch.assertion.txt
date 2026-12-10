@@ -1,0 +1,18 @@
+# exit: 1
+F
+======================================================================
+FAIL: test_message (tests.test_a.T.test_message)
+----------------------------------------------------------------------
+ValueError: invalid literal for int() with base 10: 'x'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<TMP>\p44\tests\test_a.py", line 6, in test_message
+    with self.assertRaisesRegex(ValueError, "port must be"):
+AssertionError: "port must be" does not match "invalid literal for int() with base 10: 'x'"
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

@@ -1,0 +1,135 @@
+# exit: 1
+4: AssertionError
+________________ test_fail_33_some_expectation_that_is_not_met ________________
+
+    def test_fail_33_some_expectation_that_is_not_met():
+        expected = "value number 33 that the spec describes in some detail"
+>       assert "value number 33" == expected
+E       AssertionError: assert 'value number 33' == 'value number...n some detail'
+E         
+E         - value number 33 that the spec describes in some detail
+E         + value number 33
+
+tests\test_b.py:138: AssertionError
+________________ test_fail_34_some_expectation_that_is_not_met ________________
+
+    def test_fail_34_some_expectation_that_is_not_met():
+        expected = "value number 34 that the spec describes in some detail"
+>       assert "value number 34" == expected
+E       AssertionError: assert 'value number 34' == 'value number...n some detail'
+E         
+E         - value number 34 that the spec describes in some detail
+E         + value number 34
+
+tests\test_b.py:142: AssertionError
+________________ test_fail_35_some_expectation_that_is_not_met ________________
+
+    def test_fail_35_some_expectation_that_is_not_met():
+        expected = "value number 35 that the spec describes in some detail"
+>       assert "value number 35" == expected
+E       AssertionError: assert 'value number 35' == 'value number...n some detail'
+E         
+E         - value number 35 that the spec describes in some detail
+E         + value number 35
+
+tests\test_b.py:146: AssertionError
+________________ test_fail_36_some_expectation_that_is_not_met ________________
+
+    def test_fail_36_some_expectation_that_is_not_met():
+        expected = "value number 36 that the spec describes in some detail"
+>       assert "value number 36" == expected
+E       AssertionError: assert 'value number 36' == 'value number...n some detail'
+E         
+E         - value number 36 that the spec describes in some detail
+E         + value number 36
+
+tests\test_b.py:150: AssertionError
+________________ test_fail_37_some_expectation_that_is_not_met ________________
+
+    def test_fail_37_some_expectation_that_is_not_met():
+        expected = "value number 37 that the spec describes in some detail"
+>       assert "value number 37" == expected
+E       AssertionError: assert 'value number 37' == 'value number...n some detail'
+E         
+E         - value number 37 that the spec describes in some detail
+E         + value number 37
+
+tests\test_b.py:154: AssertionError
+________________ test_fail_38_some_expectation_that_is_not_met ________________
+
+    def test_fail_38_some_expectation_that_is_not_met():
+        expected = "value number 38 that the spec describes in some detail"
+>       assert "value number 38" == expected
+E       AssertionError: assert 'value number 38' == 'value number...n some detail'
+E         
+E         - value number 38 that the spec describes in some detail
+E         + value number 38
+
+tests\test_b.py:158: AssertionError
+________________ test_fail_39_some_expectation_that_is_not_met ________________
+
+    def test_fail_39_some_expectation_that_is_not_met():
+        expected = "value number 39 that the spec describes in some detail"
+>       assert "value number 39" == expected
+E       AssertionError: assert 'value number 39' == 'value number...n some detail'
+E         
+E         - value number 39 that the spec describes in some detail
+E         + value number 39
+
+tests\test_b.py:162: AssertionError
+________________ test_fail_40_some_expectation_that_is_not_met ________________
+
+    def test_fail_40_some_expectation_that_is_not_met():
+        expected = "value number 40 that the spec describes in some detail"
+>       assert "value number 40" == expected
+E       AssertionError: assert 'value number 40' == 'value number...n some detail'
+E         
+E         - value number 40 that the spec describes in some detail
+E         + value number 40
+
+tests\test_b.py:166: AssertionError
+________________ test_fail_41_some_expectation_that_is_not_met ________________
+
+    def test_fail_41_some_expectation_that_is_not_met():
+        expected = "value number 41 that the spec describes in some detail"
+>       assert "value number 41" == expected
+E       AssertionError: assert 'value number 41' == 'value number...n some detail'
+E         
+E         - value number 41 that the spec describes in some detail
+E         + value number 41
+
+tests\test_b.py:170: AssertionError
+________________ test_fail_42_some_expectation_that_is_not_met ________________
+
+    def test_fail_42_some_expectation_that_is_not_met():
+        expected = "value number 42 that the spec describes in some detail"
+>       assert "value number 42" == expected
+E       AssertionError: assert 'value number 42' == 'value number...n some detail'
+E         
+E         - value number 42 that the spec describes in some detail
+E         + value number 42
+
+tests\test_b.py:174: AssertionError
+________________ test_fail_43_some_expectation_that_is_not_met ________________
+
+    def test_fail_43_some_expectation_that_is_not_met():
+        expected = "value number 43 that the spec describes in some detail"
+>       assert "value number 43" == expected
+E       AssertionError: assert 'value number 43' == 'value number...n some detail'
+E         
+E         - value number 43 that the spec describes in some detail
+E         + value number 43
+
+tests\test_b.py:178: AssertionError
+________________ test_fail_44_some_expectation_that_is_not_met ________________
+
+    def test_fail_44_some_expectation_that_is_not_met():
+        expected = "value number 44 that the spec describes in some detail"
+>       assert "value number 44" == expected
+E       AssertionError: assert 'value number 44' == 'value number...n some detail'
+E         
+E         - value number 44 that the spec describes in some detail
+E         + value number 44
+
+tests\test_b.py:182: AssertionError
+45 failed, 1 error in 0.72s

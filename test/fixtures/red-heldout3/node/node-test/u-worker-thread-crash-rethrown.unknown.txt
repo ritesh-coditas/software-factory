@@ -1,0 +1,30 @@
+# exit: 1
+✖ worker (74.3433ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 279.7824
+
+✖ failing tests:
+
+test at test\a.test.js:3:1
+✖ worker (74.3433ms)
+  [worker eval]:1
+  null.boom()
+       ^
+  
+  TypeError: Cannot read properties of null (reading 'boom')
+      at [worker eval]:1:6
+      at runScriptInThisContext (node:internal/vm:219:10)
+      at node:internal/process/execution:451:12
+      at [worker eval]-wrapper:6:24
+      at runScriptInContext (node:internal/process/execution:449:60)
+      at evalFunction (node:internal/process/execution:283:30)
+      at evalTypeScript (node:internal/process/execution:295:3)
+      at MessagePort.<anonymous> (node:internal/main/worker_thread:194:9)
+      at [nodejs.internal.kHybridDispatch] (node:internal/event_target:845:20)
+      at MessagePort.<anonymous> (node:internal/per_context/messageport:23:28)

@@ -1,0 +1,44 @@
+# exit: 1
+
+> a@1.0.0 test
+> vitest run
+
+
+ RUN  v5.1.2 C:/work/rc/npm-a-workspace-vitest-assertion/packages/a
+
+ ❯ test/a.test.js (1 test | 1 failed) 19ms
+   × add 16ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  17:09:06
+   Duration  590ms (import 41%, transform 37%, tests 13%, worker 9%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > add
+AssertionError: expected 4 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ test/a.test.js:3:39
+      1| import { test, expect } from "vitest";
+      2| import { add } from "../src/math.js";
+      3| test("add", () => { expect(add(2, 2)).toBe(5); });
+       |                                       ^
+      4|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+npm error Lifecycle script `test` failed with error:
+npm error code 1
+npm error path C:\work\rc\npm-a-workspace-vitest-assertion\packages\a
+npm error workspace a@1.0.0
+npm error location C:\work\rc\npm-a-workspace-vitest-assertion\packages\a
+npm error command failed
+npm error command C:\Windows\system32\cmd.exe /d /s /c vitest run

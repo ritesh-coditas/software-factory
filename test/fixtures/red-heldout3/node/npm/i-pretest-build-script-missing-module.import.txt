@@ -1,0 +1,22 @@
+# exit: 1
+
+> p@1.0.0 pretest
+> node scripts/build.mjs
+
+node:internal/modules/esm/resolve:274
+    throw new ERR_MODULE_NOT_FOUND(
+          ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'C:\work\rc\npm-i-pretest-build-script-missing-module\scripts\bundle-helper.mjs' imported from C:\work\rc\npm-i-pretest-build-script-missing-module\scripts\build.mjs
+    at finalizeResolution (node:internal/modules/esm/resolve:274:11)
+    at moduleResolve (node:internal/modules/esm/resolve:864:10)
+    at defaultResolve (node:internal/modules/esm/resolve:990:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:757:20)
+    at ModuleLoader.resolve (node:internal/modules/esm/loader:734:38)
+    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:317:38)
+    at #link (node:internal/modules/esm/module_job:208:49) {
+  code: 'ERR_MODULE_NOT_FOUND',
+  url: 'file:///C:/work/rc/npm-i-pretest-build-script-missing-module/scripts/bundle-helper.mjs'
+}
+
+Node.js v24.11.0

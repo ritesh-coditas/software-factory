@@ -1,0 +1,26 @@
+# exit: 1
+✖ recursion (3.2885ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 183.6334
+
+✖ failing tests:
+
+test at test\a.test.js:4:1
+✖ recursion (3.2885ms)
+  RangeError: Maximum call stack size exceeded
+      at f (file:///C:/work/rc/node-test-u-stack-overflow-rangeerror/test/a.test.js:3:16)
+      at f (file:///C:/work/rc/node-test-u-stack-overflow-rangeerror/test/a.test.js:3:23)
+      at f (file:///C:/work/rc/node-test-u-stack-overflow-rangeerror/test/a.test.js:3:23)
+      at f (file:///C:/work/rc/node-test-u-stack-overflow-rangeerror/test/a.test.js:3:23)
+      at f (file:///C:/work/rc/node-test-u-stack-overflow-rangeerror/test/a.test.js:3:23)
+      at f (file:///C:/work/rc/node-test-u-stack-overflow-rangeerror/test/a.test.js:3:23)
+      at f (file:///C:/work/rc/node-test-u-stack-overflow-rangeerror/test/a.test.js:3:23)
+      at f (file:///C:/work/rc/node-test-u-stack-overflow-rangeerror/test/a.test.js:3:23)
+      at f (file:///C:/work/rc/node-test-u-stack-overflow-rangeerror/test/a.test.js:3:23)
+      at f (file:///C:/work/rc/node-test-u-stack-overflow-rangeerror/test/a.test.js:3:23)

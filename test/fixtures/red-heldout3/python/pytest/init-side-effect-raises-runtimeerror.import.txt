@@ -1,0 +1,13 @@
+# exit: 2
+
+=================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_a.py _______________________
+tests\test_a.py:1: in <module>
+    from app.utils import normalize
+app\__init__.py:4: in <module>
+    raise RuntimeError("app config not initialised: set APP_ENV")
+E   RuntimeError: app config not initialised: set APP_ENV
+=========================== short test summary info ===========================
+ERROR tests/test_a.py - RuntimeError: app config not initialised: set APP_ENV
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.31s

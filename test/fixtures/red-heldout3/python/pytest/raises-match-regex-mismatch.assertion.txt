@@ -1,0 +1,35 @@
+# exit: 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+____________________________ test_bad_port_message ____________________________
+
+    def test_bad_port_message():
+        with pytest.raises(ValueError, match=r"port must be between 1 and 65535"):
+>           validate_port(70000)
+
+tests\test_a.py:12: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+p = 70000
+
+    def validate_port(p):
+        if not 0 < p < 65536:
+>           raise ValueError(f"invalid port {p}")
+E           ValueError: invalid port 70000
+
+tests\test_a.py:6: ValueError
+
+During handling of the above exception, another exception occurred:
+
+    def test_bad_port_message():
+>       with pytest.raises(ValueError, match=r"port must be between 1 and 65535"):
+E       AssertionError: Regex pattern did not match.
+E        Regex: 'port must be between 1 and 65535'
+E        Input: 'invalid port 70000'
+
+tests\test_a.py:11: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_a.py::test_bad_port_message - AssertionError: Regex pattern did not match.
+ Regex: 'port must be between 1 and 65535'
+ Input: 'invalid port 70000'
+1 failed in 0.16s

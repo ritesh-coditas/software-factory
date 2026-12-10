@@ -1,0 +1,25 @@
+# exit: 1
+
+ RUN  v5.1.2 C:/work/rc/vitest-u-test-each-second-row-typeerror
+
+ ❯ test/a.test.js (2 tests | 1 failed) 12ms
+   × reads a.b of {} 6ms
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  17:08:22
+   Duration  432ms (import 42%, transform 37%, tests 12%, worker 9%)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/a.test.js > reads a.b of {}
+TypeError: Cannot read properties of undefined (reading 'b')
+ ❯ test/a.test.js:2:77
+      1| import { test, expect } from "vitest";
+      2| test.each([[{ a: { b: 1 } }], [{}]])("reads a.b of %j", (o) => { expec…
+       |                                                                             ^
+      3|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+

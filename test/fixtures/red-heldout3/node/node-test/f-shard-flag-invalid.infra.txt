@@ -1,0 +1,12 @@
+# exit: 1
+node:internal/test_runner/utils:281
+        throw new ERR_INVALID_ARG_VALUE(
+        ^
+
+TypeError [ERR_INVALID_ARG_VALUE]: The argument '--test-shard' must be in the form of <index>/<total>. Received 'abc'
+    at parseCommandLine (node:internal/test_runner/utils:281:15)
+    at node:internal/main/test_runner:19:17 {
+  code: 'ERR_INVALID_ARG_VALUE'
+}
+
+Node.js v24.11.0
