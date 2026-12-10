@@ -52,8 +52,8 @@ describe("shipped config/models.json", () => {
     expect(pi.providers.nim!.models.length).toBe(cfg.candidates.filter((c) => c.provider === "nim").length);
   });
   it("pi accepts the generated file and resolves every candidate", async () => {
-    // cloudflare's baseUrl needs ${CLOUDFLARE_ACCOUNT_ID}; without it that provider is skipped (see cloudflare.test.ts)
-    const rt = await createFactoryRuntime(cfg, path.join(tmp, "pi-shipped"), { ...process.env, CLOUDFLARE_ACCOUNT_ID: "test-account" });
+    // cloudflare's baseUrl needs ${CLOUDFLARE_ACCOUNT_ID} and bedrock's ${AWS_REGION}; without them that provider is skipped (see cloudflare.test.ts, bedrock.test.ts)
+    const rt = await createFactoryRuntime(cfg, path.join(tmp, "pi-shipped"), { ...process.env, CLOUDFLARE_ACCOUNT_ID: "test-account", AWS_REGION: "ap-south-1" });
     for (const c of cfg.candidates) expect(resolveModel(rt, c), `${c.provider}/${c.id}`).toBeDefined();
   });
 });

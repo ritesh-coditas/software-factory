@@ -29,6 +29,12 @@
         "supportsStore": false,
         "maxTokensField": "max_completion_tokens"
       }
+    },
+    "bedrock": {
+      "_doc": "AWS Bedrock via pi's native Converse adapter. Key = Bedrock API key (bearer token) in AWS_BEARER_TOKEN_BEDROCK; region = AWS_REGION (e.g. ap-south-1 for Mumbai). Bedrock has no /models list, so preflight skips the catalog check. Some models (e.g. GLM 5.x) are inference-profile-only: use the profile id (global.zai.glm-5.4), not the bare model id.",
+      "baseUrl": "https://bedrock-runtime.${AWS_REGION}.amazonaws.com",
+      "apiKeyEnv": "AWS_BEARER_TOKEN_BEDROCK",
+      "api": "bedrock-converse-stream"
     }
   },
   "candidates": [
@@ -95,7 +101,10 @@
       "label": "MiniMax M3.1 Flash via Cloudflare",
       "contextWindow": 131072,
       "maxTokens": 8192,
-      "cost": { "input": 0.15, "output": 0.6 },
+      "cost": {
+        "input": 0.15,
+        "output": 0.6
+      },
       "verified": false,
       "notes": "Same model as nim/minimaxai/minimax-m3.1-flash, served by Cloudflare as a third-party (proxied) model. Docs: https://developers.cloudflare.com/ai/models/minimax/m3.1-flash/ (1M context, tools + streaming in the schema, always reasons). contextWindow/maxTokens kept equal to the NIM entry so runs compare. Never probed live."
     },
@@ -130,6 +139,47 @@
       "contextWindow": 131072,
       "maxTokens": 8192,
       "verified": false
+    },
+    {
+      "provider": "bedrock",
+      "id": "openai.gpt-oss-120b-1:0",
+      "family": "gpt-oss",
+      "label": "gpt-oss-120b (AWS Bedrock)",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "reasoning": true,
+      "verified": false,
+      "notes": "ON_DEMAND in ap-south-1; direct Converse call returned 200 on 2026-12-10 (returns reasoningContent + text)."
+    },
+    {
+      "provider": "bedrock",
+      "id": "global.zai.glm-5.4",
+      "family": "glm",
+      "label": "GLM 5.4 (AWS Bedrock)",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": false,
+      "notes": "Region ap-south-1 (Mumbai). GLM 5.4 is INFERENCE_PROFILE-only, so the id is the global profile. As of 2026-12-10 this account gets 403 'not available for this account' for it (and for glm-5.3): model access has to be granted in AWS first. Use zai.glm-5 meanwhile."
+    },
+    {
+      "provider": "bedrock",
+      "id": "zai.glm-5",
+      "family": "glm",
+      "label": "GLM 5 (AWS Bedrock)",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": false,
+      "notes": "ON_DEMAND in ap-south-1; a direct Converse call returned 200 on 2026-12-10."
+    },
+    {
+      "provider": "bedrock",
+      "id": "zai.glm-4.7-flash",
+      "family": "glm",
+      "label": "GLM 4.7 Flash (AWS Bedrock)",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "verified": false,
+      "notes": "ON_DEMAND in ap-south-1; a direct Converse call returned 200 on 2026-12-10."
     }
   ]
 }
