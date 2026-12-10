@@ -241,36 +241,38 @@ describe("completeJson: repair loop", () => {
 });
 
 describe("completeJson: transport errors", () => {
-  it("falls back to the next model on server error and accumulates usage", async () => {
-    const t = seq([new TransportError("server", "HTTP 503", 503), GOOD]);
+  it("server error: policy retries the same model twice, then falls back; usage accumulates", async () => {
+    const e = new TransportError("server", "HTTP 503", 503);
+    const t = seq([e, e, e, GOOD]);
     const r = await client(t).completeJson(call({ fallbackModels: [B] }));
     expect(r.ok).toBe(true);
-    expect(t.calls.map((c) => c.model)).toEqual(["a", "b"]);
+    expect(t.calls.map((c) => c.model)).toEqual(["a", "a", "a", "b"]);
     if (r.ok) {
       expect(r.model).toBe("fake/b");
-      expect(r.attempts).toBe(2);
+      expect(r.attempts).toBe(4);
       // failed call has no tokens; the successful one is priced with b's cost
       expect(r.usage.usd).toBeCloseTo((100 / 1e6) * 10 + (50 / 1e6) * 20, 12);
     }
   });
 
-  it("falls back on timeout and network errors too", async () => {
-    for (const kind of ["timeout", "network"] as const) {
-      const t = seq([new TransportError(kind, "x"), GOOD]);
+  it("timeout is retried once, network twice (policy table), then the next model is used", async () => {
+    for (const [kind, failures] of [["timeout", 2], ["network", 3]] as const) {
+      const e = new TransportError(kind, "x");
+      const t = seq([...Array.from({ length: failures }, () => e), GOOD]);
       const r = await client(t).completeJson(call({ fallbackModels: [B] }));
       expect(r.ok).toBe(true);
-      expect(t.calls).toHaveLength(2);
+      expect(t.calls.map((c) => c.model)).toEqual([...Array.from({ length: failures }, () => "a"), "b"]);
     }
   });
 
   it("all models failing with server error -> ok:false kind transport, all attempts counted", async () => {
     const t = seq([new TransportError("server", "HTTP 500", 500)]);
     const r = await client(t).completeJson(call({ fallbackModels: [B] }));
-    expect(t.calls).toHaveLength(2);
+    expect(t.calls).toHaveLength(6); // 3 per model: two policy retries, then leave the model
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.error.kind).toBe("transport");
-    expect(r.attempts).toBe(2);
+    expect(r.attempts).toBe(6);
     expect(r.model).toBe("fake/b");
   });
 
@@ -287,21 +289,23 @@ describe("completeJson: transport errors", () => {
     expect(t.calls).toHaveLength(1);
   });
 
-  it("rate_limit is retried once on the same model after sleeping", async () => {
+  it("rate_limit is retried on the same model after the policy backoff", async () => {
     const sleeps: number[] = [];
     const t = seq([new TransportError("rate_limit", "slow down", 429), GOOD]);
     const c = createLlmClient({ models: MODELS, transport: t, sleep: async (ms) => void sleeps.push(ms) });
     const r = await c.completeJson(call());
     expect(r.ok).toBe(true);
-    expect(sleeps).toEqual([1000]);
+    expect(sleeps).toEqual([2000]);
     expect(t.calls.map((x) => x.model)).toEqual(["a", "a"]);
     if (r.ok) expect(r.attempts).toBe(2);
   });
 
-  it("rate_limit twice -> gives up with kind rate_limit (no third call)", async () => {
+  it("rate_limit keeps failing -> exponential backoff, then gives up with kind rate_limit after 3 calls", async () => {
+    const sleeps: number[] = [];
     const t = seq([new TransportError("rate_limit", "slow down", 429)]);
-    const r = await client(t).completeJson(call());
-    expect(t.calls).toHaveLength(2);
+    const r = await createLlmClient({ models: MODELS, transport: t, sleep: async (ms) => void sleeps.push(ms) }).completeJson(call());
+    expect(t.calls).toHaveLength(3);
+    expect(sleeps).toEqual([2000, 4000]);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.kind).toBe("rate_limit");
   });
@@ -405,10 +409,11 @@ describe("completeJson: models + cost", () => {
   });
 
   it("an unknown fallback model is skipped", async () => {
-    const t = seq([new TransportError("server", "x", 500), GOOD]);
+    const e = new TransportError("server", "x", 500);
+    const t = seq([e, e, e, GOOD]);
     const r = await client(t).completeJson(call({ fallbackModels: [{ provider: "nope", id: "q" }, B] }));
     expect(r.ok).toBe(true);
-    expect(t.calls.map((c) => c.model)).toEqual(["a", "b"]);
+    expect(t.calls.map((c) => c.model)).toEqual(["a", "a", "a", "b"]);
   });
 
   it("cost math: usd = in/1e6*cost.input + out/1e6*cost.output", async () => {
@@ -420,11 +425,12 @@ describe("completeJson: models + cost", () => {
 
   it("usage accumulates across repair + fallback attempts with per-model pricing", async () => {
     // a: bad json (priced with a), then server error on repair -> b succeeds
-    const t = seq(["nope", new TransportError("server", "x", 500), GOOD]);
+    const e = new TransportError("server", "x", 500);
+    const t = seq(["nope", e, e, e, GOOD]);
     const r = await client(t).completeJson(call({ fallbackModels: [B] }));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.attempts).toBe(3);
+    expect(r.attempts).toBe(5);
     expect(r.usage.tokensIn).toBe(200);
     expect(r.usage.tokensOut).toBe(100);
     expect(r.usage.usd).toBeCloseTo((100 / 1e6) * 1 + (50 / 1e6) * 2 + (100 / 1e6) * 10 + (50 / 1e6) * 20, 12);

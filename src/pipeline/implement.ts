@@ -1,5 +1,5 @@
 import { learningsFor } from "./memory.ts";
-import { classifyWorkerFailure, shouldAbortWorkOrder } from "./policy.ts";
+import { actionFor, classifyWorkerFailure, INFRA_WORKER_CLASSES, shouldAbortWorkOrder } from "./policy.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_PROTECTED_GLOBS, rankCandidates, runGates, type RankedCandidate } from "../gates/index.ts";
@@ -56,6 +56,8 @@ interface Outcome {
   usage: { tokensIn: number; tokensOut: number; usd: number };
   workerStatus: string;
   failure: string;
+  /** Models the candidate ran on, in order (more than one only when the policy switched model after infrastructure failures). */
+  modelsTried: string[];
   /** infrastructure-level failure (worker threw / provider error) as opposed to a plain gate failure */
   errored: boolean;
 }
@@ -273,6 +275,7 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     usage: { tokensIn: 0, tokensOut: 0, usd: 0 },
     workerStatus: "not_run",
     failure: "none",
+    modelsTried: [modelName],
     errored: false,
   };
   const fail = (detail: string): void => {
@@ -309,19 +312,46 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   try {
     const transcriptPath = path.join(deps.paths.transcriptsDir, wo.id, w.id, `${candId}.jsonl`);
     fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
-    // Transient provider failures (rate limit / 5xx / network) are retried with backoff in the same worktree instead of
-    // being scored as a bad candidate: a 429 says nothing about the model's patch. Usage of every attempt is summed.
+    // Infrastructure failures (rate limit / 5xx / network) say nothing about the model's patch, so they are NOT scored as a bad
+    // candidate: `actionFor` decides retry (same model, backoff) -> switch_model (next coder, same worktree) -> escalate (stop
+    // retrying; the candidate is then scored as failed and `shouldAbortWorkOrder` sees the class). Usage of every attempt is summed.
+    // Failures that are about the work itself (budget, stalled, no submit, gates) are deliberately left to ranking + round feedback.
     const acc = { tokensIn: 0, tokensOut: 0, costUsd: 0 };
-    for (let attempt = 0; ; attempt++) {
-      result = await withTimeout(deps.worker(task, model, { agentDir: deps.paths.agentDir, transcriptPath }), task.budget.timeoutMs + WORKER_TIMEOUT_GRACE_MS, "worker");
+    const failuresByClass = new Map<string, number>();
+    const triedModels = new Set<string>([modelName]);
+    const available = new Set(u.roles.coder.map((m) => `${m.provider}/${m.id}`)).size;
+    let current = model;
+    let retries = 0;
+    for (;;) {
+      result = await withTimeout(deps.worker(task, current, { agentDir: deps.paths.agentDir, transcriptPath }), task.budget.timeoutMs + WORKER_TIMEOUT_GRACE_MS, "worker");
       acc.tokensIn += result.metrics?.tokensIn ?? 0;
       acc.tokensOut += result.metrics?.tokensOut ?? 0;
       acc.costUsd += result.metrics?.costUsd ?? 0;
-      const transient = result.status === "error" && (result.failure === "provider_rate_limit" || result.failure === "provider_server_error" || result.failure === "provider_network");
-      if (!transient || attempt >= deps.config.worker.transientRetries) break;
-      const wait = deps.config.worker.transientBackoffMs * (attempt + 1);
-      deps.log(`implement ${w.id}/${candId}: transient provider failure (${result.failure}); retry ${attempt + 1}/${deps.config.worker.transientRetries} in ${wait}ms`);
-      await new Promise((r) => setTimeout(r, wait));
+      if (result.status !== "error") break;
+      const cls = classifyWorkerFailure(result);
+      if (!INFRA_WORKER_CLASSES.includes(cls)) break;
+      const attempt = (failuresByClass.get(cls) ?? 0) + 1;
+      failuresByClass.set(cls, attempt);
+      const decision = actionFor(cls, { attempt, modelsTried: triedModels.size, modelsAvailable: available });
+      if (decision.action === "retry" && retries < deps.config.worker.transientRetries) {
+        retries++;
+        // the policy table says WHAT to do; the wait is configured because provider limits differ (NIM limits per minute)
+        const wait = deps.config.worker.transientBackoffMs * retries;
+        deps.log(`implement ${w.id}/${candId}: ${decision.reason}; retry ${retries}/${deps.config.worker.transientRetries} in ${wait}ms`);
+        await new Promise((r) => setTimeout(r, wait));
+        continue;
+      }
+      const next = decision.action === "retry" || decision.action === "switch_model" ? u.roles.coder.find((m) => !triedModels.has(`${m.provider}/${m.id}`)) : undefined;
+      if (!next) {
+        deps.log(`implement ${w.id}/${candId}: ${decision.reason}; giving up on this candidate`);
+        break;
+      }
+      current = next;
+      triedModels.add(`${next.provider}/${next.id}`);
+      out.modelsTried.push(`${next.provider}/${next.id}`);
+      failuresByClass.clear();
+      retries = 0;
+      deps.log(`implement ${w.id}/${candId}: ${cls} persists; switching to ${next.provider}/${next.id}`);
     }
     result = { ...result, metrics: { ...result.metrics, tokensIn: acc.tokensIn, tokensOut: acc.tokensOut, costUsd: acc.costUsd } };
   } catch (e) {
@@ -422,6 +452,7 @@ function recordRound(u: UnitCtx, w: WorkUnit, round: number, outcomes: Outcome[]
           changedFiles: o.changed,
           workerStatus: o.workerStatus,
           failure: o.failure,
+          ...(o.modelsTried.length > 1 ? { modelsTried: o.modelsTried } : {}),
           reasons: r.reasons,
           ...(u.deps.stamp ? { stamp: u.deps.stamp } : {}),
           ...(o.candId === winnerId ? {} : mergeError && !r.disqualified ? { mergeError } : {}),

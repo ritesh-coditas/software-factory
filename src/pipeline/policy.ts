@@ -235,6 +235,9 @@ export function actionFor(cls: FailureClass, ctx: PolicyContext): PolicyDecision
   return { action: "escalate", reason: `${rule.why}: no other model left to try (${tried}/${available} tried)` };
 }
 
+/** Worker failures that are about the provider, not about the patch: retried / model-switched inside one candidate. */
+export const INFRA_WORKER_CLASSES: readonly FailureClass[] = ["provider_rate_limit", "provider_server_error", "provider_network"];
+
 const CONFIG_CLASSES: readonly FailureClass[] = ["provider_auth", "model_not_found"];
 const TRANSIENT_CLASSES: readonly FailureClass[] = ["provider_rate_limit", "provider_server_error", "provider_network"];
 

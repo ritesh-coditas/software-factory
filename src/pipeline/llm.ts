@@ -1,5 +1,6 @@
 import type { ZodTypeAny } from "zod";
 import type { ModelsConfig } from "../models/registry.ts";
+import { actionFor, type FailureClass } from "./policy.ts";
 import {
   TransportError,
   type ChatMessage,
@@ -29,7 +30,6 @@ const REPAIR_ECHO_MAX = 8000;
 const REPAIR_ISSUES_MAX = 10;
 const REPAIR_PROBLEM_MAX = 1500;
 const TIMEOUT_GRACE_MS = 200;
-const RATE_LIMIT_BACKOFF_MS = 1000;
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_REPAIRS = 2;
 
@@ -233,6 +233,24 @@ export interface LlmClientOptions {
   env?: NodeJS.ProcessEnv;
 }
 
+/** Transport error kind -> failure class (the policy table's vocabulary). */
+function classifyTransportKind(kind: TransportError["kind"]): FailureClass {
+  switch (kind) {
+    case "rate_limit":
+      return "provider_rate_limit";
+    case "server":
+      return "provider_server_error";
+    case "network":
+      return "provider_network";
+    case "timeout":
+      return "timeout";
+    case "auth":
+      return "provider_auth";
+    default:
+      return "unknown";
+  }
+}
+
 const refKey = (m: ModelRef) => `${m.provider}/${m.id}`;
 
 function raceTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -304,7 +322,7 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
         const m = chain[idx]!;
         current = m;
         const { provider, candidate } = resolve(m)!;
-        let rateRetried = false;
+        const failuresByClass = new Map<FailureClass, number>(); // per model: attempt counter fed to the policy table
         let tokenBoost = 1; // doubled (max 4x) when a reply was cut off at max_tokens before any content
 
         // one model: loop until we leave it (success/failure return, or advance to the next model)
@@ -337,10 +355,14 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
               }
               return fail(lastFailure.kind, lastFailure.message);
             }
-            if (te.kind === "rate_limit" && !rateRetried) {
-              rateRetried = true;
+            // The policy table decides: retry this model after a backoff, or leave it (next model in the chain / give up).
+            const cls = classifyTransportKind(te.kind);
+            const attempt = (failuresByClass.get(cls) ?? 0) + 1;
+            failuresByClass.set(cls, attempt);
+            const decision = actionFor(cls, { attempt, modelsTried: idx + 1, modelsAvailable: chain.length });
+            if (decision.action === "retry") {
               try {
-                await sleep(RATE_LIMIT_BACKOFF_MS);
+                await sleep(decision.backoffMs ?? 0);
               } catch {
                 /* a failing sleep must not break the call */
               }
