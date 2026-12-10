@@ -283,6 +283,14 @@ export const CommandCfgSchema = z.object({
 });
 export type CommandCfg = z.infer<typeof CommandCfgSchema>;
 
+/** Per-repo consent to run this repo's own commands (setup/build/test/worker bash) on the host, without a sandbox. */
+export const HostExecSchema = z.object({
+  approved: z.boolean(),
+  by: z.string().min(1),
+  at: z.string(),
+});
+export type HostExec = z.infer<typeof HostExecSchema>;
+
 export const RepoConfigSchema = z.object({
   repoId: z.string(),
   name: z.string(),
@@ -292,6 +300,8 @@ export const RepoConfigSchema = z.object({
   stack: z.string(),
   setupCmd: z.string().optional(),
   linkDeps: z.boolean().default(false),
+  /** Absent = never approved. Every path that executes client code refuses a repo without `approved: true`. */
+  hostExec: HostExecSchema.optional(),
   commands: z.object({
     build: CommandCfgSchema.optional(),
     typecheck: CommandCfgSchema.optional(),

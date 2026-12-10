@@ -515,14 +515,33 @@ describe("run", () => {
 });
 
 describe("onboard / repos / roles", () => {
-  it("--baseline without --yes-run-client-code is refused (exit 2), nothing runs, nothing is saved", async () => {
+  it("--baseline without --approve-host-exec is refused (exit 2), nothing runs, nothing is saved", async () => {
     const r = await cli(["onboard", fx.clientPath, "--repo-id", "baseline-refused", "--baseline"]);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/--yes-run-client-code/);
+    expect(r.err).toMatch(/--approve-host-exec/);
     expect(r.err).toMatch(/execut|run/i);
     expect(r.err).toMatch(/build|test/i);
     expect(loadRepoConfig(fx.dataDir, "baseline-refused")).toBeUndefined();
     expect(fs.existsSync(path.join(fx.dataDir, "tmp"))).toBe(false); // baseline snapshots live in <dataDir>/tmp
+  });
+
+  it("approve-host-exec records who/when; --revoke withdraws; repos lists the status; onboard --approve-host-exec records it", async () => {
+    const r0 = await cli(["onboard", fx.clientPath, "--repo-id", "hx-repo"]);
+    expect(r0.code).toBe(0);
+    expect(r0.out).toMatch(/host execution: NOT approved/);
+    expect((await cli(["repos"])).out).toMatch(/hx-repo.*NO/);
+    const a = await cli(["approve-host-exec", "hx-repo", "--by", "zed"]);
+    expect(a.code).toBe(0);
+    expect(a.out).toMatch(/approved for hx-repo by zed/);
+    expect(loadRepoConfig(fx.dataDir, "hx-repo")!.hostExec).toMatchObject({ approved: true, by: "zed" });
+    expect((await cli(["repos"])).out).toMatch(/hx-repo.*yes/);
+    const rv = await cli(["approve-host-exec", "hx-repo", "--revoke", "--by", "zed"]);
+    expect(rv.out).toMatch(/REVOKED/);
+    expect(loadRepoConfig(fx.dataDir, "hx-repo")!.hostExec?.approved).toBe(false);
+    expect((await cli(["approve-host-exec", "no-such-repo"])).code).toBe(1);
+    const o = await cli(["onboard", fx.clientPath, "--repo-id", "hx-repo2", "--approve-host-exec"]);
+    expect(o.out).toMatch(/host execution: approved by tester/);
+    expect(loadRepoConfig(fx.dataDir, "hx-repo2")!.hostExec?.by).toBe("tester");
   });
 
   it("onboards the fixture client repo by detection only", async () => {

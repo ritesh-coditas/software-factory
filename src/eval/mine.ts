@@ -12,6 +12,7 @@ import {
   MIN_TICKET_CHARS,
   type EvalCase,
 } from "./cases.ts";
+import { assertHostExecFlag } from "../onboard/hostexec.ts";
 import { git, isGitRepo, resolveSha, runShell, snapshotRepo, writeFilesFromCommit } from "./gitutil.ts";
 import { detectTestCommands, renderTestCmd } from "./testcmd.ts";
 
@@ -35,6 +36,8 @@ export interface MineOptions {
   /** "dirs": worker may edit the directories the fix touched (default, less leaky). "files": exactly the fixed files. */
   scope: "dirs" | "files";
   timeoutMs: number;
+  /** Required: mining runs the repo's setup/tests on this host with no sandbox. */
+  approveHostExec?: boolean;
   workDir?: string;
   keepWork?: boolean;
   onProgress?: (line: string) => void;
@@ -189,6 +192,7 @@ export interface CollectResult {
 
 export async function collectCases(partial: Partial<MineOptions> & { repo: string }): Promise<CollectResult> {
   const opts: MineOptions = { ...MINE_DEFAULTS, ...partial };
+  assertHostExecFlag(opts.approveHostExec, `mine eval cases from ${partial.repo}`);
   const say = opts.onProgress ?? (() => {});
   const repo = path.resolve(opts.repo);
   if (!isGitRepo(repo)) throw new Error(`${repo} is not a git repository`);

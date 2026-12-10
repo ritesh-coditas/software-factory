@@ -34,11 +34,13 @@ eval:collect options:
   --include-features                   also accept small non-fix commits that add tests
   --max-src-files N (4)  --max-src-lines N (200)  --scope dirs|files (dirs)
   --out FILE  --keep  --dry-run        dry-run = static history filter only, runs no code
+  --approve-host-exec                  REQUIRED to run anything: mining runs the repo's setup/tests on this host (no sandbox)
 
 eval:run options:
   --cases a.jsonl,b.jsonl   --shortlist <probe shortlist.json> | --models a,b   (default: all in config)
   --repeats N (3)  --concurrency N (2)  --max-turns N (40)  --max-tokens N (1000000)  --timeout-min N (15)
   --case id1,id2  --out DIR  --config FILE  --no-preflight
+  --approve-host-exec                  REQUIRED: workers and ground-truth tests run repo code on this host (no sandbox)
 
 probe options:
   --models a,b         only candidates whose provider/id contains a substring
@@ -163,6 +165,7 @@ async function evalCollect(argv: string[]) {
       out: { type: "string" },
       keep: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
+      "approve-host-exec": { type: "boolean", default: false },
     },
   });
   if (!values.repo) {
@@ -197,6 +200,7 @@ async function evalCollect(argv: string[]) {
     setupCmd: values["setup-cmd"],
     linkDeps: values["link-deps"],
     scope: (values.scope as "dirs" | "files" | undefined) ?? MINE_DEFAULTS.scope,
+    approveHostExec: values["approve-host-exec"],
     keepWork: values.keep,
     onProgress: (l) => console.log(l),
   });
@@ -224,6 +228,7 @@ async function evalRun(argv: string[]) {
       out: { type: "string" },
       config: { type: "string" },
       "no-preflight": { type: "boolean", default: false },
+      "approve-host-exec": { type: "boolean", default: false },
     },
   });
   if (!values.cases) {
@@ -259,6 +264,7 @@ async function evalRun(argv: string[]) {
     concurrency: Number(values.concurrency ?? 2),
     budget,
     skipPreflight: values["no-preflight"],
+    approveHostExec: values["approve-host-exec"],
     onProgress: (l) => console.log(l),
   });
   writeEvalReport(outDir, out.records, out.skipped, { date: new Date().toISOString(), cases: cases.map((c) => c.id).join(", ") });

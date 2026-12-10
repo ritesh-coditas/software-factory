@@ -10,6 +10,7 @@ import {
   type ModelsConfig,
   type PreflightResult,
 } from "../models/registry.ts";
+import { assertHostExecFlag } from "../onboard/hostexec.ts";
 import type { GuardOptions } from "../worker/guard.ts";
 import { runWorker } from "../worker/run.ts";
 import type { WorkerBudget, WorkerResult } from "../worker/types.ts";
@@ -52,6 +53,8 @@ export interface EvalOptions {
   budget?: Partial<WorkerBudget>;
   guard?: Partial<GuardOptions>;
   skipPreflight?: boolean;
+  /** Required: the judge runs the cases' (repo-owned) tests on this host with no sandbox. */
+  approveHostExec?: boolean;
   testTimeoutMs?: number;
   onProgress?: (line: string) => void;
 }
@@ -73,6 +76,7 @@ export interface EvalOutput {
 }
 
 export async function runEval(opts: EvalOptions): Promise<EvalOutput> {
+  assertHostExecFlag(opts.approveHostExec, "run eval cases (workers and ground-truth tests execute repo code)");
   const say = opts.onProgress ?? (() => {});
   fs.mkdirSync(opts.outDir, { recursive: true });
   if (!opts.cases.length) throw new Error("no cases to run");

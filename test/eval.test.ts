@@ -109,7 +109,7 @@ describe("collect → run → report (offline, real git + real pi + scripted moc
   let server: MockServer;
 
   beforeAll(async () => {
-    const res = await collectCases({ repo, limit: 10, scan: 50, workDir: path.join(tmp, "collect-work") });
+    const res = await collectCases({ repo, approveHostExec: true, limit: 10, scan: 50, workDir: path.join(tmp, "collect-work") });
     cases = res.cases;
     server = await startMockServer({
       custom: ({ messages, step, model }) => {
@@ -153,12 +153,12 @@ describe("collect → run → report (offline, real git + real pi + scripted moc
   });
 
   it("rejects a commit whose tests already pass on base and records why", async () => {
-    const res = await collectCases({ repo, limit: 10, scan: 50, workDir: path.join(tmp, "collect-work2") });
+    const res = await collectCases({ repo, approveHostExec: true, limit: 10, scan: 50, workDir: path.join(tmp, "collect-work2") });
     expect(res.rejected.some((r) => /not fail-to-pass/.test(r.reason))).toBe(true);
   });
 
   it("respects --limit", async () => {
-    const res = await collectCases({ repo, limit: 1, scan: 50, workDir: path.join(tmp, "collect-work3") });
+    const res = await collectCases({ repo, approveHostExec: true, limit: 1, scan: 50, workDir: path.join(tmp, "collect-work3") });
     expect(res.cases).toHaveLength(1);
   });
 
@@ -170,7 +170,7 @@ describe("collect → run → report (offline, real git + real pi + scripted moc
 
   it("replays tickets through runWorker; ground truth separates oracle / noop / contract-breaker", async () => {
     const cfg = ModelsConfigSchema.parse(mockConfig(server.url, ["custom-oracle", "custom-noop", "custom-nosubmit"]));
-    const out = await runEval({ cases, cfg, outDir: path.join(tmp, "eval-out"), repeats: 2, concurrency: 2, skipPreflight: true, budget: { maxTurns: 10, maxTokens: 200_000, timeoutMs: 120_000 } });
+    const out = await runEval({ cases, cfg, approveHostExec: true, outDir: path.join(tmp, "eval-out"), repeats: 2, concurrency: 2, skipPreflight: true, budget: { maxTurns: 10, maxTokens: 200_000, timeoutMs: 120_000 } });
     expect(out.records).toHaveLength(3 * cases.length * 2);
     const by = (m: string) => out.records.filter((r) => r.model === `mock/mock-custom-${m}`);
 

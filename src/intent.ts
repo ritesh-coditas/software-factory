@@ -4,7 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { allowedEvents } from "./core/machine.ts";
-import { listRepos, onboardRepo } from "./onboard/index.ts";
+import { HostExecRefused, approveHostExec, isHostExecApproved, listRepos, onboardRepo, revokeHostExec } from "./onboard/index.ts";
 import { cachePathFor, totalUsage } from "./pipeline/common.ts";
 import { resolveRoles, roleWarnings } from "./pipeline/config.ts";
 import { approveDecomposition, blockedWorkOrders, childrenOf, familyStatus, runReady } from "./pipeline/children.ts";
@@ -22,7 +22,8 @@ import { cleanupWorkOrder } from "./vcs/worktree.ts";
 /* ------------------------------------------------------------------ */
 
 const LINES: Record<string, string> = {
-  onboard: "intent onboard <path> [--repo-id id] [--ref ref] [--baseline --yes-run-client-code] [--link-deps]",
+  onboard: "intent onboard <path> [--repo-id id] [--ref ref] [--approve-host-exec] [--baseline] [--link-deps]",
+  "approve-host-exec": "intent approve-host-exec <repoId> [--revoke] [--by name]",
   new: 'intent new --repo <id> --title <t> (--intent <text> | --intent-file <f>) [--ref <ticket-ref>]',
   run: "intent run <wo> [--max-steps N] [--stop-at <state>]",
   status: "intent status [<wo>] [--json]",
@@ -51,7 +52,8 @@ global:
   --by defaults to $USERNAME / $USER / "human".
 
 onboard only DETECTS the stack and commands; nothing of the client repo is executed unless you pass
---baseline together with --yes-run-client-code.
+--baseline together with --approve-host-exec. Work orders refuse to run on a repo without that approval
+(recorded per repo in repo.json with who/when); there is no sandbox, so approve only repos you trust.
 exit codes: 0 ok, 1 runtime error / run stopped on escalation, 2 usage error.
 `;
 
@@ -193,31 +195,46 @@ function nextSteps(id: string, state: string, reason?: string | null): string[] 
 async function cmdOnboard(ctx: Ctx): Promise<number> {
   const { values, pos } = parse(
     ctx,
-    { "repo-id": { type: "string" }, ref: { type: "string" }, baseline: { type: "boolean" }, "yes-run-client-code": { type: "boolean" }, "link-deps": { type: "boolean" } },
+    {
+      "repo-id": { type: "string" },
+      ref: { type: "string" },
+      baseline: { type: "boolean" },
+      "approve-host-exec": { type: "boolean" },
+      "yes-run-client-code": { type: "boolean" }, // deprecated alias of --approve-host-exec
+      "link-deps": { type: "boolean" },
+    },
     { min: 1, max: 1, names: "<path>" },
   );
-  if (values.baseline && !values["yes-run-client-code"]) {
-    ctx.err(
-      [
-        "error: --baseline executes the client's own setup/build/test commands on THIS host (npm install, test suites, ...), with only a scrubbed environment as protection.",
-        "Default onboarding only detects the stack and commands; nothing of the client runs. Nothing was run and nothing was saved.",
-        "If you accept that, repeat with: --baseline --yes-run-client-code",
-      ].join("\n"),
-    );
-    return 2;
+  const approve = values["approve-host-exec"] === true || values["yes-run-client-code"] === true;
+  let cfg;
+  try {
+    cfg = await onboardRepo({
+      sourcePath: path.resolve(pos[0]!),
+      dataDir: ctx.dataDir,
+      ...(str(values["repo-id"]) ? { repoId: str(values["repo-id"])! } : {}),
+      ...(str(values.ref) ? { ref: str(values.ref)! } : {}),
+      runBaseline: values.baseline === true,
+      linkDeps: values["link-deps"] === true,
+      ...(approve ? { approveHostExec: { by: by(ctx, undefined) } } : {}),
+    });
+  } catch (e) {
+    if (e instanceof HostExecRefused) {
+      ctx.err(
+        [
+          "error: --baseline executes the client's own setup/build/test commands on THIS host (npm install, test suites, ...), with only a scrubbed environment as protection (no sandbox).",
+          "Default onboarding only detects the stack and commands; nothing of the client runs. Nothing was run and nothing was saved.",
+          "If you accept that for this repo, repeat with: --baseline --approve-host-exec",
+        ].join("\n"),
+      );
+      return 2;
+    }
+    throw e;
   }
-  const cfg = await onboardRepo({
-    sourcePath: path.resolve(pos[0]!),
-    dataDir: ctx.dataDir,
-    ...(str(values["repo-id"]) ? { repoId: str(values["repo-id"])! } : {}),
-    ...(str(values.ref) ? { ref: str(values.ref)! } : {}),
-    runBaseline: values.baseline === true,
-    linkDeps: values["link-deps"] === true,
-  });
   ctx.out(`onboarded repo: ${cfg.repoId}`);
   ctx.out(`source:  ${cfg.sourcePath}`);
   ctx.out(`branch:  ${cfg.defaultBranch} @ ${cfg.headSha.slice(0, 8)}`);
   ctx.out(`stack:   ${cfg.stack}`);
+  ctx.out(`host execution: ${isHostExecApproved(cfg) ? `approved by ${cfg.hostExec!.by} at ${cfg.hostExec!.at}` : `NOT approved (work orders on this repo will refuse to run); approve with: intent approve-host-exec ${cfg.repoId}`}`);
   ctx.out("commands:");
   const cmds = Object.entries(cfg.commands);
   if (cmds.length === 0) ctx.out("  (none detected)");
@@ -227,6 +244,14 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
     for (const w of cfg.warnings) ctx.out(`  - ${oneLine(w)}`);
   }
   ctx.out(`next: intent new --repo ${cfg.repoId} --title "..." --intent "..."`);
+  return 0;
+}
+
+async function cmdApproveHostExec(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { revoke: { type: "boolean" }, by: { type: "string" } }, { min: 1, max: 1, names: "<repoId>" });
+  const who = by(ctx, values.by);
+  const cfg = values.revoke === true ? revokeHostExec(ctx.dataDir, pos[0]!, who) : approveHostExec(ctx.dataDir, pos[0]!, who);
+  ctx.out(values.revoke === true ? `host execution REVOKED for ${cfg.repoId} by ${who}` : `host execution approved for ${cfg.repoId} by ${who}: its setup/build/test commands and worker shell now run on this host (no sandbox)`);
   return 0;
 }
 
@@ -473,8 +498,8 @@ async function cmdRepos(ctx: Ctx): Promise<number> {
     ctx.out(`no repos onboarded in ${ctx.dataDir}. Onboard one with: intent onboard <path>`);
     return 0;
   }
-  const rows = repos.map((r) => [r.repoId, r.stack, `${r.defaultBranch}@${r.headSha.slice(0, 8)}`, String(r.warnings.length), r.sourcePath]);
-  for (const l of table(["repo", "stack", "branch", "warnings", "source"], rows)) ctx.out(l);
+  const rows = repos.map((r) => [r.repoId, r.stack, `${r.defaultBranch}@${r.headSha.slice(0, 8)}`, String(r.warnings.length), isHostExecApproved(r) ? "yes" : "NO", r.sourcePath]);
+  for (const l of table(["repo", "stack", "branch", "warnings", "host-exec", "source"], rows)) ctx.out(l);
   return 0;
 }
 
@@ -602,6 +627,7 @@ async function cmdSync(ctx: Ctx): Promise<number> {
 
 const HANDLERS: Record<string, (ctx: Ctx) => Promise<number>> = {
   onboard: cmdOnboard,
+  "approve-host-exec": cmdApproveHostExec,
   new: cmdNew,
   run: cmdRun,
   status: cmdStatus,

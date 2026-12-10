@@ -202,7 +202,7 @@ describe("baseline with real commands (dependency-free node:test repo)", () => {
   it("records a passing baseline, runs on a history-free snapshot, cleans the temp dir", async () => {
     const { dir } = client(files({ "package.json": NODE_TEST_PKG, "test/a.test.js": PASSING }));
     const data = dataDir();
-    const c = await onboardRepo({ sourcePath: dir, dataDir: data, runBaseline: true, timeouts: { test: 120_000 } });
+    const c = await onboardRepo({ sourcePath: dir, dataDir: data, runBaseline: true, approveHostExec: true, timeouts: { test: 120_000 } });
     expect(c.commands.test?.baseline).toBe("pass");
     expect(c.commands.test?.baselineTail).toMatch(/pass/i);
     expect(c.warnings.some((w) => /baseline RED|TIMEOUT|not run/.test(w))).toBe(false);
@@ -211,7 +211,7 @@ describe("baseline with real commands (dependency-free node:test repo)", () => {
 
   it("records a pre-existing failure instead of hiding it", async () => {
     const { dir } = client(files({ "package.json": NODE_TEST_PKG, "test/a.test.js": FAILING }));
-    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, timeouts: { test: 120_000 } });
+    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, timeouts: { test: 120_000 } });
     expect(c.commands.test?.baseline).toBe("fail");
     expect(c.commands.test?.baselineTail).toMatch(/boom|not ok|fail/i);
     expect(c.warnings.some((w) => /baseline RED: test/.test(w))).toBe(true);
@@ -244,7 +244,7 @@ describe("baseline with injected runner", () => {
           hasPkg: fs.existsSync(path.join(c.cwd, "package.json")),
         }),
     );
-    const c = await onboardRepo({ sourcePath: dir, dataDir: data, runBaseline: true, run, timeouts: { test: 1234, lint: 777 } });
+    const c = await onboardRepo({ sourcePath: dir, dataDir: data, runBaseline: true, approveHostExec: true, run, timeouts: { test: 1234, lint: 777 } });
 
     expect(calls.map((x) => x.cmd)).toEqual(["npm ci", "npm run build", "npm run typecheck", "npm run lint", "npm test"]);
     expect(seen.every((s) => s.cwdExists && s.commits === 1 && s.hasPkg)).toBe(true);
@@ -267,7 +267,7 @@ describe("baseline with injected runner", () => {
   it("setup failure: commands are not_run and the failure is stated", async () => {
     const { dir } = fullRepo();
     const { run, calls } = fakeRun([[/^npm ci$/, { code: 1, tail: "ENOTFOUND registry" }]]);
-    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, run });
+    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, run });
     expect(calls.map((x) => x.cmd)).toEqual(["npm ci"]);
     expect(c.commands.test?.baseline).toBe("not_run");
     expect(c.commands.build?.baseline).toBe("not_run");
@@ -279,7 +279,7 @@ describe("baseline with injected runner", () => {
     const c = await onboardRepo({
       sourcePath: dir,
       dataDir: dataDir(),
-      runBaseline: true,
+      runBaseline: true, approveHostExec: true,
       run: () => {
         throw new Error("spawn exploded");
       },
@@ -291,7 +291,7 @@ describe("baseline with injected runner", () => {
   it("async runners are supported; baseline not requested leaves not_run and says so", async () => {
     const { dir } = client(files({ "package.json": NODE_TEST_PKG, "test/a.test.js": PASSING }));
     const calls: string[] = [];
-    const c1 = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, run: async (cmd) => (calls.push(cmd), ok("async ok")) });
+    const c1 = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, run: async (cmd) => (calls.push(cmd), ok("async ok")) });
     expect(c1.commands.test).toMatchObject({ baseline: "pass", baselineTail: "async ok" });
     const c2 = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), run: async (cmd) => (calls.push(`unexpected ${cmd}`), ok()) });
     expect(calls).toEqual(["npm test"]);
@@ -307,7 +307,7 @@ describe("baseline with injected runner", () => {
     const data = dataDir();
     const seenMarker: string[] = [];
     const { run, calls } = fakeRun([], (c) => seenMarker.push(fs.readFileSync(path.join(c.cwd, "node_modules", "left", "marker.txt"), "utf8")));
-    const c = await onboardRepo({ sourcePath: dir, dataDir: data, runBaseline: true, linkDeps: true, run });
+    const c = await onboardRepo({ sourcePath: dir, dataDir: data, runBaseline: true, approveHostExec: true, linkDeps: true, run });
     expect(c.linkDeps).toBe(true);
     expect(calls.map((x) => x.cmd)).not.toContain("npm ci");
     expect(seenMarker.length).toBe(4);
@@ -320,7 +320,7 @@ describe("baseline with injected runner", () => {
   it("linkDeps without a client node_modules falls back to setup", async () => {
     const { dir } = fullRepo();
     const { run, calls } = fakeRun();
-    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, linkDeps: true, run });
+    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, linkDeps: true, run });
     expect(c.linkDeps).toBe(false);
     expect(calls[0]?.cmd).toBe("npm ci");
     expect(c.warnings.some((w) => /no node_modules/.test(w))).toBe(true);
@@ -470,7 +470,7 @@ describe("client checkout is never modified", () => {
     fs.writeFileSync(path.join(dir, "dirty.txt"), "uncommitted"); // untracked work must survive
     sh(dir, "status"); // settle any one-off index refresh before measuring
     const before = fingerprint(dir);
-    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, run: fakeRun().run });
+    const c = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), runBaseline: true, approveHostExec: true, run: fakeRun().run });
     expect(c.commands.test?.baseline).toBe("pass");
     expect(fingerprint(dir)).toBe(before);
     expect(fs.readFileSync(path.join(dir, "dirty.txt"), "utf8")).toBe("uncommitted");
@@ -481,7 +481,7 @@ describe("persistence", () => {
   it("persists validated JSON at repos/<id>/repo.json and round-trips", async () => {
     const { dir } = client(files({ "package.json": NODE_TEST_PKG, "test/a.test.js": PASSING }));
     const data = dataDir();
-    const c = await onboardRepo({ sourcePath: dir, repoId: "my-repo", dataDir: data, runBaseline: true, run: fakeRun().run });
+    const c = await onboardRepo({ sourcePath: dir, repoId: "my-repo", dataDir: data, runBaseline: true, approveHostExec: true, run: fakeRun().run });
     const file = path.join(data, "repos", "my-repo", "repo.json");
     expect(repoConfigPath(data, "my-repo")).toBe(file);
     expect(fs.existsSync(file)).toBe(true);

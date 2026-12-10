@@ -4,12 +4,14 @@ import { listCommittedFiles, runShell, snapshotRepo, type ShellResult } from "..
 import { RepoConfigSchema, type CommandCfg, type RepoConfig } from "../schemas/index.ts";
 import { detectStack } from "./detect.ts";
 import { buildRepoMap } from "./map.ts";
-import { assertRepoId, saveRepoConfig } from "./store.ts";
+import { assertHostExecApproved, defaultApprover } from "./hostexec.ts";
+import { assertRepoId, loadRepoConfig, saveRepoConfig } from "./store.ts";
 import { defaultRepoId, resolveSource } from "./source.ts";
 
 export { detectStack, type DetectedStack, type PackageManager } from "./detect.ts";
 export { buildRepoMap, type RepoMap } from "./map.ts";
 export { defaultRepoId, resolveSource, sanitizeRepoName } from "./source.ts";
+export { HostExecRefused, approveHostExec, assertHostExecApproved, assertHostExecFlag, defaultApprover, isHostExecApproved, revokeHostExec } from "./hostexec.ts";
 export { listRepos, loadRepoConfig, repoConfigPath, saveRepoConfig } from "./store.ts";
 
 /** Injectable command runner (default: `runShell`, scrubbed env + hard timeout). */
@@ -34,8 +36,13 @@ export interface OnboardOptions {
   dataDir: string;
   /** Branch/tag/sha to onboard; default: the default branch tip (not necessarily the checked-out HEAD). */
   ref?: string;
-  /** Execute setup + detected commands on a history-free snapshot and record results. Default false (no client code is run). */
+  /** Execute setup + detected commands on a history-free snapshot and record results. Default false (no client code is run). Needs host-exec approval. */
   runBaseline?: boolean;
+  /**
+   * Record per-repo consent to run this repo's code on the host (no sandbox). Required for `runBaseline` unless the repo
+   * already carries an approval from an earlier onboarding. `by` defaults to the OS user.
+   */
+  approveHostExec?: boolean | { by: string };
   /**
    * Junction/symlink the client checkout's `node_modules` into the baseline snapshot instead of running setupCmd
    * (fast/offline, but the deps come from the client's working tree and may not match the committed lockfile). Default false.
@@ -82,6 +89,13 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
   const timeouts: OnboardTimeouts = { ...DEFAULT_TIMEOUTS, ...opts.timeouts };
   const run = opts.run ?? runShell;
   const warnings: string[] = [...src.warnings];
+
+  // host-execution consent: explicit flag wins; otherwise a previous approval for this repoId is kept (re-onboarding must not silently revoke it)
+  const previous = loadRepoConfig(opts.dataDir, repoId);
+  const hostExec: RepoConfig["hostExec"] = opts.approveHostExec
+    ? { approved: true, by: typeof opts.approveHostExec === "object" ? opts.approveHostExec.by : defaultApprover(), at: new Date().toISOString() }
+    : previous?.hostExec;
+  if (opts.runBaseline) assertHostExecApproved({ repoId, hostExec }, "run the onboarding baseline (setup/build/test commands)");
   const sha7 = src.headSha.slice(0, 8);
 
   const files = listCommittedFiles(src.sourcePath, src.headSha);
@@ -129,6 +143,7 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
     stack: det.stack,
     ...(det.setupCmd ? { setupCmd: det.setupCmd } : {}),
     linkDeps,
+    ...(hostExec ? { hostExec } : {}),
     commands,
     map,
     warnings,

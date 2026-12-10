@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runShell } from "../eval/gitutil.ts";
 import { createFactoryRuntime, loadModelsConfig, resolveModel, type FactoryModelRuntime } from "../models/registry.ts";
-import { loadRepoConfig } from "../onboard/index.ts";
+import { assertHostExecApproved, loadRepoConfig } from "../onboard/index.ts";
 import { openStore } from "../store/index.ts";
 import type { WorkerResult } from "../worker/types.ts";
 import { loadPipelineConfig } from "./config.ts";
@@ -108,10 +108,17 @@ export async function buildDeps(o: BuildDepsOptions): Promise<PipelineDeps> {
     shell: runShell,
     now: () => new Date(),
     log: (msg) => console.error(msg),
-    loadRepo: (repoId) => {
-      const r = loadRepoConfig(paths.dataDir, repoId);
-      if (!r) throw new Error(`repo "${repoId}" is not onboarded in ${paths.dataDir} (run: intent onboard <path> --repo-id ${repoId})`);
-      return r;
-    },
+    loadRepo: (repoId) => loadApprovedRepo(paths.dataDir, repoId),
   };
+}
+
+/**
+ * The single gate in front of every pipeline stage (gates, worker bash, baseline-aware commands all run behind a stage that
+ * loads its repo here): an onboarded repo without a host-execution approval is refused, with a clear error.
+ */
+export function loadApprovedRepo(dataDir: string, repoId: string) {
+  const r = loadRepoConfig(dataDir, repoId);
+  if (!r) throw new Error(`repo "${repoId}" is not onboarded in ${dataDir} (run: intent onboard <path> --repo-id ${repoId})`);
+  assertHostExecApproved(r, "run work orders (gates, tests and worker commands execute repo code)");
+  return r;
 }
