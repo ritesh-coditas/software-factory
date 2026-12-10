@@ -3,7 +3,7 @@ import { git } from "../eval/gitutil.ts";
 import { matchesAny } from "../worker/scope.ts";
 import { PlanSchema, planOrder, validatePlan, SpecSchema, type Plan, type Spec } from "../schemas/index.ts";
 import { buildContextPack } from "./context.ts";
-import { resolveRoles } from "./config.ts";
+import { maxTokensFor, resolveRoles } from "./config.ts";
 import { clip, lastEvent, pinBase, recordUsage } from "./common.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type Stage, type StageResult } from "./types.ts";
 
@@ -154,7 +154,7 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     maxRepairs: llm.maxRepairs,
     timeoutMs: llm.timeoutMs,
     temperature: llm.temperature,
-    maxTokens: llm.maxTokens,
+    maxTokens: maxTokensFor(deps.config, "planner"),
   });
   recordUsage(deps, wo.id, "plan", res.model, res.usage, res.ok ? "passed" : "failed");
   if (!res.ok) return { type: "escalate", payload: { reason: `planner model failed: ${res.error.kind}: ${clip(res.error.message, 300)}` }, usage: res.usage };

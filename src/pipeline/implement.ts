@@ -1,14 +1,15 @@
 import { learningsFor } from "./memory.ts";
-import { actionFor, classifyWorkerFailure, INFRA_WORKER_CLASSES, shouldAbortWorkOrder } from "./policy.ts";
+import { actionFor, classifyGates, classifyWorkerFailure, INFRA_WORKER_CLASSES, shouldAbortWorkOrder, type FailureClass } from "./policy.ts";
+import { detectNoProgress, failingTestsOf, gateFailureDigest, type RoundInfo } from "./progress.ts";
 import fs from "node:fs";
 import path from "node:path";
-import { DEFAULT_PROTECTED_GLOBS, rankCandidates, runGates, type RankedCandidate } from "../gates/index.ts";
+import { checkScope, DEFAULT_PROTECTED_GLOBS, rankCandidates, runGates, type RankedCandidate } from "../gates/index.ts";
 import { PlanSchema, planOrder, type GateResult, type Plan, type Task } from "../schemas/index.ts";
 import { branchName, changedFiles, commitAll, createWorktree, diffStat, headSha, listWorktrees, removeWorktree } from "../vcs/index.ts";
 import { IDENTITY_ENV, rmDir, samePath, tryGit } from "../vcs/util.ts";
 import type { WorkerResult, WorkerTask } from "../worker/types.ts";
 import { clip, ensureIntegration, lastEvent, type Integration } from "./common.ts";
-import { coderForCandidate, resolveRoles, type ResolvedRoles } from "./config.ts";
+import { coderForCandidate, resolveRoles, thinkingFor, type ResolvedRoles } from "./config.ts";
 import { buildContextPack } from "./context.ts";
 import { baselineFor, taskGateDefs } from "./gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type BaseArtifact, type ImplementationLedger, type LedgerEntry, type ModelRef, type PipelineDeps, type Stage, type StageContext, type StageResult } from "./types.ts";
@@ -39,6 +40,11 @@ interface WorkUnit {
   id: string;
   goal: string;
   whitelist: string[];
+  /**
+   * The last unit of the plan (or a fix-up): after it the integration gates run, where the acceptance tests are REQUIRED, so for this
+   * unit a red acceptance gate disqualifies the candidate here instead of being discovered one expensive loop later.
+   */
+  final?: boolean;
 }
 
 interface Outcome {
@@ -60,6 +66,11 @@ interface Outcome {
   modelsTried: string[];
   /** infrastructure-level failure (worker threw / provider error) as opposed to a plain gate failure */
   errored: boolean;
+  /** The worker submitted `status: blocked` (+ its summary): evidence for the no-progress detector. */
+  workerBlocked: boolean;
+  workerSummary?: string;
+  /** Changed files exist but every one is outside the allowed scope. */
+  outOfScopeOnly: boolean;
 }
 
 type TaskResult = { ok: true; entry: LedgerEntry } | { ok: false; reason: string };
@@ -120,7 +131,7 @@ async function runImplement(ctx: StageContext): Promise<StageResult> {
   /* ---- phase A: first pass (every plan task not yet in the ledger) ---- */
   for (const task of order) {
     if (ledger.entries.some((e) => e.taskId === task.id)) continue;
-    const r = await implementUnit(unit, { id: task.id, goal: task.goal, whitelist: task.filesWhitelist });
+    const r = await implementUnit(unit, { id: task.id, goal: task.goal, whitelist: task.filesWhitelist, final: task.id === order[order.length - 1]?.id });
     if (!r.ok) return { type: "implementation_failed", payload: { taskId: task.id, reason: r.reason } };
     upsert(r.entry);
   }
@@ -183,7 +194,7 @@ function buildFixUp(deps: PipelineDeps, woId: string, order: Task[], ev: NonNull
   const goal = `${goals}\n\nThe change for this task was already merged into the code in your working directory, but it has problems.\nFix these problems:\n${clip(feedback, 6000)}`;
   const whitelist = [...new Set(scope.flatMap((t) => t.filesWhitelist))];
   const id = named.length === 1 && ev.type === "review_rework" ? named[0]!.id : `F${ev.seq}`;
-  return { id, goal, whitelist };
+  return { id, goal, whitelist, final: true };
 }
 
 /* ------------------------------------------------------------------ */
@@ -205,6 +216,7 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
   const maxRound = deps.config.maxFixRounds;
   const run = nextRunNumber(deps, wo.id, w.id);
   const history: string[] = [];
+  const progress: RoundInfo[] = [];
   let feedback = "";
 
   for (let round = 0; round <= maxRound; round++) {
@@ -237,12 +249,42 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
     // a provider/config failure on every candidate (bad key, unknown model, ...) will not be fixed by another round
     const abort = shouldAbortWorkOrder(outcomes.map((o) => classifyWorkerFailure({ status: o.workerStatus as never, failure: o.failure as never, scopeViolations: [], changedFiles: o.changed })));
     if (abort) return { ok: false, reason: clip(abort + ": " + history.join(" | "), 3000) };
+    // No-progress detector: decided in code from what the candidates did, never by asking a model. Escalate instead of burning rounds.
+    if (!mergeError) {
+      progress.push(ranked.map((r) => roundInfoOf(byId.get(r.candidate.id)!)));
+      const verdict = detectNoProgress(progress, { noProgressRounds: deps.config.noProgressRounds });
+      if (verdict.noProgress) {
+        deps.log(`implement ${w.id}: ${verdict.reason}`);
+        return { ok: false, reason: clip(`${verdict.reason} | ${history.join(" | ")}`, 3000) };
+      }
+    }
     // feedback for the next round comes from the BEST candidate of this round
     const best = byId.get(ranked[0]!.candidate.id)!;
     feedback = clip([mergeError ?? "", gateFeedback(best.gates)].filter(Boolean).join("\n"), 4000);
     deps.log(`implement ${w.id}: round ${round} produced no qualified candidate`);
   }
   return { ok: false, reason: clip(`no candidate passed the required gates in ${maxRound + 1} round(s): ${history.join(" | ")}`, 3000) };
+}
+
+/** What the no-progress detector needs to know about one finished candidate. */
+function roundInfoOf(o: Outcome): RoundInfo[number] {
+  const classes: FailureClass[] = classifyGates(o.gates);
+  if (o.workerStatus !== "submitted" && o.workerStatus !== "not_run" && o.workerStatus !== "threw") {
+    const c = classifyWorkerFailure({ status: o.workerStatus as never, failure: o.failure as never, scopeViolations: [], changedFiles: o.changed });
+    if (!classes.includes(c)) classes.unshift(c);
+  }
+  const tests = failingTestsOf(o.gates);
+  return {
+    model: o.modelName,
+    failureClasses: classes,
+    ...(tests.length ? { failingTests: tests } : {}),
+    changedFiles: o.changed,
+    workerBlocked: o.workerBlocked,
+    ...(o.workerSummary ? { workerSummary: o.workerSummary } : {}),
+    outOfScopeOnly: o.outOfScopeOnly,
+    errored: o.errored,
+    ...(gateFailureDigest(o.gates) ? { digest: gateFailureDigest(o.gates)! } : {}),
+  };
 }
 
 /** Unique per (work order, unit) across re-runs: one more than the highest `u<N>` seen in the store for this unit. */
@@ -277,6 +319,8 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     failure: "none",
     modelsTried: [modelName],
     errored: false,
+    workerBlocked: false,
+    outOfScopeOnly: false,
   };
   const fail = (detail: string): void => {
     out.gates = [{ name: "worker", status: "fail", required: true, durationMs: 0, detail }, ...out.gates.filter((g) => g.name !== "worker")];
@@ -323,7 +367,7 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     let current = model;
     let retries = 0;
     for (;;) {
-      result = await withTimeout(deps.worker(task, current, { agentDir: deps.paths.agentDir, transcriptPath }), task.budget.timeoutMs + WORKER_TIMEOUT_GRACE_MS, "worker");
+      result = await withTimeout(deps.worker(task, current, { agentDir: deps.paths.agentDir, transcriptPath, ...(thinkingFor(deps.config, "coder") ? { thinkingLevel: thinkingFor(deps.config, "coder") } : {}) }), task.budget.timeoutMs + WORKER_TIMEOUT_GRACE_MS, "worker");
       acc.tokensIn += result.metrics?.tokensIn ?? 0;
       acc.tokensOut += result.metrics?.tokensOut ?? 0;
       acc.costUsd += result.metrics?.costUsd ?? 0;
@@ -372,6 +416,8 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     commitAll(out.wtPath, `factory: ${w.id} ${candId}`);
     out.changed = changedFiles(out.wtPath, baseSha);
     out.diff = diffStat(out.wtPath, baseSha);
+    const scopeOf = (p: string) => checkScope({ changed: [p], whitelist: w.whitelist, protectedGlobs: DEFAULT_PROTECTED_GLOBS, acceptanceTests: acceptance.files }).ok;
+    out.outOfScopeOnly = out.changed.length > 0 && !out.changed.some(scopeOf);
   } catch (e) {
     out.errored = true;
     fail(`could not commit the candidate's work: ${(e as Error).message}`);
@@ -381,7 +427,11 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   const workerProblems: string[] = [];
   if (result) {
     if (result.status !== "submitted") workerProblems.push(`worker ended with status ${result.status}${result.failure && result.failure !== "none" ? ` (${result.failure})` : ""}${result.error ? `: ${clip(result.error, 300)}` : ""}`);
-    else if (result.submitted?.status === "blocked") workerProblems.push(`worker reported it is blocked: ${clip(result.submitted.summary, 300)}`);
+    else if (result.submitted?.status === "blocked") {
+      out.workerBlocked = true;
+      out.workerSummary = clip(result.submitted.summary ?? "", 300);
+      workerProblems.push(`worker reported it is blocked: ${out.workerSummary}`);
+    }
     if (result.scopeViolations && result.scopeViolations.length > 0) workerProblems.push(`worker touched files out of scope: ${result.scopeViolations.slice(0, 10).join(", ")}`);
   }
   if (out.changed.length === 0 && !out.errored) workerProblems.push("worker produced no changes");
@@ -395,7 +445,8 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
         run: deps.shell,
         ctx: { baseRef: baseSha, whitelist: w.whitelist, acceptanceTests: acceptance.files, protectedGlobs: [...DEFAULT_PROTECTED_GLOBS], limits: deps.config.diffLimits },
       });
-      out.gates = gates;
+      // The last unit must leave the acceptance tests green (integration requires it): a red acceptance gate disqualifies here.
+      out.gates = w.final ? gates.map((g) => (g.name === "acceptance" && !g.required ? { ...g, required: true } : g)) : gates;
     } catch (e) {
       out.errored = true;
       fail(`gates crashed: ${(e as Error).message}`);

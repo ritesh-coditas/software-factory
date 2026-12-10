@@ -4,6 +4,15 @@
   "maxFixRounds": 1,
   "llm": { "timeoutMs": 180000, "maxRepairs": 2, "temperature": 0.2, "maxTokens": 4096 },
   "worker": { "maxTurns": 30, "maxTokens": 300000, "timeoutMs": 900000 },
+  "reasoning": {
+    "_comment": "Optional per-role knobs (M8 item 4), all optional; delete this block for the old behaviour. maxTokens = completion budget of that role's JSON calls (overrides llm.maxTokens; a reply cut off at max_tokens is still retried at 2x then 4x). thinking = off|low|medium|high, only the coder (pi worker) uses it. Values below equal the current defaults.",
+    "triage": { "maxTokens": 4096 },
+    "spec": { "maxTokens": 4096 },
+    "testAuthor": { "maxTokens": 4096 },
+    "planner": { "maxTokens": 4096 },
+    "reviewer": { "maxTokens": 4096 },
+    "coder": { "thinking": "off" }
+  },
   "roles": {
     "triage": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }, { "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }],
     "spec": [{ "provider": "nim", "id": "minimaxai/minimax-m3.1-flash" }, { "provider": "nim", "id": "nvidia/nemotron-3.5-lightning-30b-a3b" }],

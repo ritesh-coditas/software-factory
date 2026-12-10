@@ -1,7 +1,7 @@
 import { learningsFor } from "./memory.ts";
 import { z } from "zod";
 import { buildContextPack } from "./context.ts";
-import { resolveRoles } from "./config.ts";
+import { maxTokensFor, resolveRoles } from "./config.ts";
 import { clip, lastEvent, pinBase, recordUsage } from "./common.ts";
 import type { PipelineDeps, StageContext, Usage } from "./types.ts";
 
@@ -158,7 +158,7 @@ export async function decomposeIntent(ctx: StageContext): Promise<DecomposeResul
     maxRepairs: llm.maxRepairs,
     timeoutMs: llm.timeoutMs,
     temperature: llm.temperature,
-    maxTokens: llm.maxTokens,
+    maxTokens: maxTokensFor(deps.config, "planner"),
   });
   recordUsage(deps, wo.id, "decompose", res.model, res.usage, res.ok ? "passed" : "failed");
   if (!res.ok) return { ok: false, reason: `${res.error.kind}: ${clip(res.error.message, 300)}`, usage: res.usage };

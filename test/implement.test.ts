@@ -3,13 +3,14 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { implementStage } from "../src/pipeline/implement.ts";
 import { ensureIntegration, type Integration } from "../src/pipeline/common.ts";
+import type { PipelineConfig } from "../src/pipeline/config.ts";
 import { acceptanceCmd } from "../src/pipeline/gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type ImplementationLedger, type PipelineDeps, type StageResult, type WorkerRunner } from "../src/pipeline/types.ts";
 import type { EventType, GateResult, Plan, RepoConfig, WorkOrder } from "../src/schemas/index.ts";
 import { commitAll, headSha, listWorktrees } from "../src/vcs/index.ts";
 import { tryGit } from "../src/vcs/util.ts";
 import type { WorkerResult, WorkerTask } from "../src/worker/types.ts";
-import { ACCEPTANCE_TEST, fakeWorker, fingerprintRepo, makeFixture, SLUG_FIXED, type Fixture } from "./helpers/pipelineFixture.ts";
+import { ACCEPTANCE_TEST, fakeWorker, fingerprintRepo, makeFixture, SLUG_BUGGY, SLUG_FIXED, type Fixture } from "./helpers/pipelineFixture.ts";
 
 // context.ts is owned by another module; its output is irrelevant to this stage's control flow.
 vi.mock("../src/pipeline/context.ts", () => ({
@@ -43,7 +44,7 @@ interface Setup {
   run: () => Promise<StageResult>;
 }
 
-async function setup(worker: WorkerRunner, opts: { tasks?: Plan["tasks"]; repoPatch?: Partial<RepoConfig["commands"]>; noPlan?: boolean } = {}): Promise<Setup> {
+async function setup(worker: WorkerRunner, opts: { tasks?: Plan["tasks"]; repoPatch?: Partial<RepoConfig["commands"]>; noPlan?: boolean; config?: Partial<Omit<PipelineConfig, "worker">> & { worker?: Partial<PipelineConfig["worker"]> } } = {}): Promise<Setup> {
   const fx = shared;
   const wo = fx.newWorkOrder();
   const repo: RepoConfig = opts.repoPatch ? { ...fx.repo, commands: { ...fx.repo.commands, ...opts.repoPatch } } : fx.repo;
@@ -56,7 +57,8 @@ async function setup(worker: WorkerRunner, opts: { tasks?: Plan["tasks"]; repoPa
   const acceptance: AcceptanceTestsArtifact = { files: [TEST_FILE], cmd, specVersion: 1, commitSha, redEvidence: "red on base" };
   fx.store.putArtifact(wo.id, ARTIFACT.acceptanceTests, acceptance);
   if (!opts.noPlan) fx.store.putArtifact(wo.id, ARTIFACT.plan, { tasks: opts.tasks ?? [T1] });
-  const deps: PipelineDeps = { ...fx.deps, worker };
+  const config: PipelineConfig = { ...fx.deps.config, ...opts.config, worker: { ...fx.deps.config.worker, ...opts.config?.worker } };
+  const deps: PipelineDeps = { ...fx.deps, worker, config };
   return { fx, wo, deps, repo, integ, acceptance, run: () => implementStage({ deps, wo: fx.store.getWorkOrder(wo.id)!, repo }) };
 }
 
@@ -143,7 +145,7 @@ describe("implementStage", () => {
     expect((await s.run()).type).toBe("implementation_completed");
     expect(readInteg(s, "src/slug.js")).toBe(SLUG_FIXED);
     expect(ledgerOf(s)!.entries[0]).toMatchObject({ candidateId: "u0r0c1", model: "fake/coder-b" });
-    expect(attempts(s).map((a) => [a.candidateId, a.status])).toEqual([["u0r0c0", "discarded"], ["u0r0c1", "selected"]]);
+    expect(attempts(s).map((a) => [a.candidateId, a.status])).toEqual([["u0r0c0", "failed"], ["u0r0c1", "selected"]]); // the only/last unit: a red acceptance gate disqualifies
   });
 
   it.each([
@@ -386,5 +388,221 @@ describe("implementStage", () => {
     const r2 = await implementStage({ deps: shared.deps, wo: wo2, repo: shared.repo });
     expect(r2.type).toBe("escalate");
     expect(String(r2.payload.reason)).toMatch(/acceptance_tests/);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* worker provider failures follow the policy table (M8 item 3)         */
+/* ------------------------------------------------------------------ */
+
+const METRICS = { turns: 1, toolCalls: 0, toolErrors: 0, guardBlocks: 0, tokensIn: 10, tokensOut: 0, cacheRead: 0, costUsd: 0, wallMs: 1 };
+function failing(task: WorkerTask, model: { provider: string; id: string }, status: WorkerResult["status"], failure: WorkerResult["failure"]): WorkerResult {
+  return { taskId: task.id, model: `${model.provider}/${model.id}`, status, failure, changedFiles: [], scopeViolations: [], metrics: { ...METRICS }, events: [], error: `${failure} from the provider` };
+}
+/** A worker whose behaviour per call is scripted: `null` = delegate to a good worker that applies SLUG_FIXED. */
+function scriptedWorker(script: (task: WorkerTask, model: { provider: string; id: string }, call: number) => WorkerResult | null): WorkerRunner & { calls: Array<{ model: string }> } {
+  const good = fakeWorker(() => ({ "src/slug.js": SLUG_FIXED }));
+  const calls: Array<{ model: string }> = [];
+  const w = (async (task: WorkerTask, model: { provider: string; id: string }, o: { agentDir: string; transcriptPath?: string }) => {
+    calls.push({ model: `${model.provider}/${model.id}` });
+    return script(task, model, calls.length) ?? good(task, model, o as never);
+  }) as unknown as WorkerRunner & { calls: Array<{ model: string }> };
+  w.calls = calls;
+  return w;
+}
+const FAST = { worker: { transientBackoffMs: 0 } };
+const detailOf = (s: Setup, candId: string) => attempts(s).find((a) => a.candidateId === candId)!.detail as { modelsTried?: string[]; workerStatus: string; failure: string };
+
+describe("implementStage: provider failures inside a candidate follow actionFor", () => {
+  it("(a) one rate limit then success: the same model is retried, no model switch, tokens of both runs are summed", async () => {
+    const w = scriptedWorker((task, model, call) => (call === 1 ? failing(task, model, "error", "provider_rate_limit") : null));
+    const s = await setup(w, { config: FAST });
+    expect((await s.run()).type).toBe("implementation_completed");
+    expect(w.calls.map((c) => c.model)).toEqual(["fake/coder-a", "fake/coder-a", "fake/coder-b"]);
+    const at = attempts(s);
+    expect(at.map((a) => a.status)).not.toContain("error");
+    expect(at.map((a) => a.status)).not.toContain("failed");
+    expect(at.find((a) => a.candidateId === "u0r0c0")).toMatchObject({ model: "fake/coder-a", tokensIn: 1010 });
+    expect(detailOf(s, "u0r0c0").modelsTried).toBeUndefined();
+    expect(detailOf(s, "u0r0c0").workerStatus).toBe("submitted");
+  });
+
+  it.each([["provider_server_error"], ["provider_network"]] as const)("(a) %s is retried like a rate limit", async (failure) => {
+    const w = scriptedWorker((task, model, call) => (call <= 2 ? failing(task, model, "error", failure) : null));
+    const s = await setup(w, { config: FAST });
+    expect((await s.run()).type).toBe("implementation_completed");
+    expect(w.calls.slice(0, 3).map((c) => c.model)).toEqual(["fake/coder-a", "fake/coder-a", "fake/coder-a"]);
+    expect(detailOf(s, "u0r0c0").modelsTried).toBeUndefined();
+  });
+
+  it("(b) a persistent rate limit on model A: retries per the table, then the SAME candidate switches to model B and records modelsTried", async () => {
+    const w = scriptedWorker((task, model) => (model.id === "coder-a" ? failing(task, model, "error", "provider_rate_limit") : null));
+    const s = await setup(w, { config: FAST });
+    expect((await s.run()).type).toBe("implementation_completed");
+    // candidate 0: coder-a x3 (1 + 2 retries from the policy table) then coder-b; candidate 1 is coder-b straight away
+    expect(w.calls.map((c) => c.model)).toEqual(["fake/coder-a", "fake/coder-a", "fake/coder-a", "fake/coder-b", "fake/coder-b"]);
+    const d = detailOf(s, "u0r0c0");
+    expect(d.modelsTried).toEqual(["fake/coder-a", "fake/coder-b"]);
+    expect(d.workerStatus).toBe("submitted");
+    expect(attempts(s).find((a) => a.candidateId === "u0r0c0")!.status).not.toBe("error");
+    expect(detailOf(s, "u0r0c1").modelsTried).toBeUndefined();
+  });
+
+  it("(b) retries are capped by worker.transientRetries even when the table would allow more", async () => {
+    const w = scriptedWorker((task, model) => (model.id === "coder-a" ? failing(task, model, "error", "provider_rate_limit") : null));
+    const s = await setup(w, { config: { worker: { transientBackoffMs: 0, transientRetries: 0 } } });
+    expect((await s.run()).type).toBe("implementation_completed");
+    expect(w.calls.map((c) => c.model)).toEqual(["fake/coder-a", "fake/coder-b", "fake/coder-b"]); // no retry on A: straight to the switch
+    expect(detailOf(s, "u0r0c0").modelsTried).toEqual(["fake/coder-a", "fake/coder-b"]);
+  });
+
+  it("(c) every coder model rate limited, 3 candidates: each candidate tries both models then fails; the round aborts the work order (provider unavailable)", async () => {
+    const w = scriptedWorker((task, model) => failing(task, model, "error", "provider_rate_limit"));
+    const s = await setup(w, { config: { ...FAST, bestOfN: 3 } });
+    const r = await s.run();
+    expect(r.type).toBe("implementation_failed");
+    expect(String(r.payload.reason)).toMatch(/provider is unavailable/);
+    expect(String(r.payload.reason)).toMatch(/provider_rate_limit/);
+    // per candidate: 3 runs on the first model + 3 on the other (the table: retry, retry, switch; then escalate = give up)
+    expect(w.calls).toHaveLength(3 * 6);
+    expect(attempts(s).map((a) => a.status)).toEqual(["error", "error", "error"]); // no second round
+    expect(detailOf(s, "u0r0c0").modelsTried).toEqual(["fake/coder-a", "fake/coder-b"]);
+    expect(detailOf(s, "u0r0c1").modelsTried).toEqual(["fake/coder-b", "fake/coder-a"]);
+  });
+
+  it("(c) with 2 candidates the abort rule (>= 3 failed candidates) does not fire: round 1 runs, then implementation_failed", async () => {
+    const w = scriptedWorker((task, model) => failing(task, model, "error", "provider_rate_limit"));
+    const s = await setup(w, { config: FAST });
+    const r = await s.run();
+    expect(r.type).toBe("implementation_failed");
+    expect(String(r.payload.reason)).not.toMatch(/provider is unavailable/);
+    expect(String(r.payload.reason)).not.toMatch(/likely infeasible/); // infra failures are no evidence about the task
+    expect(attempts(s).map((a) => a.status)).toEqual(["error", "error", "error", "error"]);
+    expect(w.calls).toHaveLength(2 * 6 * 2);
+  });
+
+  it.each([
+    ["budget_exceeded", "budget_turns"],
+    ["stalled", "stalled_repeat"],
+    ["error", "unknown"],
+    ["error", "provider_auth"],
+    ["error", "model_not_found"],
+    ["timeout", "timeout"],
+  ] as const)("(d) status %s / failure %s is NOT retried inside the candidate: it is scored and left to ranking", async (status, failure) => {
+    const w = scriptedWorker((task, model) => (model.id === "coder-a" ? failing(task, model, status, failure) : null));
+    const s = await setup(w, { config: FAST });
+    expect((await s.run()).type).toBe("implementation_completed");
+    expect(w.calls.map((c) => c.model)).toEqual(["fake/coder-a", "fake/coder-b"]); // exactly one run per candidate
+    const a0 = attempts(s).find((a) => a.candidateId === "u0r0c0")!;
+    expect(["failed", "error"]).toContain(a0.status);
+    expect(detailOf(s, "u0r0c0").modelsTried).toBeUndefined();
+    expect(detailOf(s, "u0r0c0").workerStatus).toBe(status);
+    expect(ledgerOf(s)!.entries[0]).toMatchObject({ candidateId: "u0r0c1", model: "fake/coder-b" });
+  });
+
+  it("(d) a config failure on every candidate (bad key) aborts after round 0 without retries", async () => {
+    const w = scriptedWorker((task, model) => failing(task, model, "error", "provider_auth"));
+    const s = await setup(w, { config: FAST });
+    const r = await s.run();
+    expect(r.type).toBe("implementation_failed");
+    expect(String(r.payload.reason)).toMatch(/configuration problem/);
+    expect(w.calls).toHaveLength(2);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* no-progress detector (M8 item 2)                                     */
+/* ------------------------------------------------------------------ */
+
+const SLUG_HALF = `export function slugify(s) {\n  return s.toLowerCase().trim().replace(/[^a-z0-9\\s-]/g, "").replace(/\\s+/g, "-");\n}\n`; // AC-1 passes, AC-2 ("a -- b") still fails
+const SLUG_NOOP = `${SLUG_BUGGY}// attempt\n`; // valid code that fixes nothing
+const blockedResult = (task: WorkerTask, model: { provider: string; id: string }, summary: string): WorkerResult => ({
+  taskId: task.id,
+  model: `${model.provider}/${model.id}`,
+  status: "submitted",
+  failure: "none",
+  submitted: { status: "blocked", summary, files_changed: [] },
+  changedFiles: [],
+  scopeViolations: [],
+  metrics: { ...METRICS },
+  events: [],
+});
+
+describe("implementStage: no-progress detector", () => {
+  it("two blocked reports end the unit after ONE round with an 'infeasible or ambiguous' reason carrying the summaries", async () => {
+    const w = scriptedWorker((task, model) => blockedResult(task, model, model.id === "coder-a" ? "AC-1 contradicts AC-2" : "needs a credential I do not have"));
+    const s = await setup(w, { config: { maxFixRounds: 2 } });
+    const r = await s.run();
+    expect(r.type).toBe("implementation_failed");
+    const reason = String(r.payload.reason);
+    expect(reason.startsWith("likely infeasible or ambiguous:")).toBe(true);
+    expect(reason).toContain("AC-1 contradicts AC-2");
+    expect(reason).toContain("needs a credential");
+    expect(reason).toContain("fake/coder-a");
+    expect(w.calls).toHaveLength(2); // one round of best-of-2, not 3 rounds
+    expect(attempts(s).map((a) => (a.detail as { round: number }).round)).toEqual([0, 0]);
+  });
+
+  it("every candidate changing nothing escalates after one round", async () => {
+    const w = fakeWorker(() => null);
+    const s = await setup(w, { config: { maxFixRounds: 2 } });
+    const r = await s.run();
+    expect(r.type).toBe("implementation_failed");
+    expect(String(r.payload.reason)).toMatch(/^likely infeasible or ambiguous: all 2 candidates changed nothing/);
+    expect(w.calls).toHaveLength(2);
+  });
+
+  it("noProgressRounds: 0 switches the detector off (all rounds run)", async () => {
+    const w = fakeWorker(() => null);
+    const s = await setup(w, { config: { maxFixRounds: 2, noProgressRounds: 0 } });
+    const r = await s.run();
+    expect(r.type).toBe("implementation_failed");
+    expect(String(r.payload.reason)).not.toMatch(/likely infeasible/);
+    expect(w.calls).toHaveLength(2 * 3);
+  });
+
+  it("noProgressRounds: 2 needs a second signalling round", async () => {
+    const w = fakeWorker(() => null);
+    const s = await setup(w, { config: { maxFixRounds: 3, noProgressRounds: 2 } });
+    const r = await s.run();
+    expect(String(r.payload.reason)).toMatch(/^likely infeasible or ambiguous:.*signal in rounds 0-1/);
+    expect(w.calls).toHaveLength(2 * 2);
+  });
+
+  it("a real bug-fix that makes progress between rounds is NOT escalated early: round 0 nothing passes, round 1 fixes AC-1, round 2 fixes AC-2", async () => {
+    // acceptance is the last (only) unit's required gate; node --test names the failing tests in its output
+    const w = fakeWorker((_t, _m, call) => {
+      const round = Math.floor((call - 1) / 2);
+      return { "src/slug.js": round === 0 ? SLUG_NOOP : round === 1 ? SLUG_HALF : SLUG_FIXED };
+    });
+    const s = await setup(w, { config: { maxFixRounds: 2 } });
+    const r = await s.run();
+    expect(r).toEqual({ type: "implementation_completed", payload: { tasks: 1 } });
+    expect(w.calls).toHaveLength(6);
+    expect(ledgerOf(s)!.entries[0]).toMatchObject({ rounds: 2 });
+    expect(readInteg(s, "src/slug.js")).toBe(SLUG_FIXED);
+  });
+
+  it("the same failure with the same failing tests in round 1 is stuck: escalated after 2 of 3 rounds with the evidence", async () => {
+    const w = fakeWorker(() => ({ "src/slug.js": SLUG_HALF }));
+    const s = await setup(w, { config: { maxFixRounds: 2 } });
+    const r = await s.run();
+    expect(r.type).toBe("implementation_failed");
+    const reason = String(r.payload.reason);
+    expect(reason).toMatch(/^likely infeasible or ambiguous: no candidate improved on the previous round/);
+    expect(reason).toContain("gate_acceptance");
+    expect(reason).toMatch(/AC-2/);
+    expect(w.calls).toHaveLength(4);
+  });
+
+  it("the last unit must make the acceptance tests pass (required there); an earlier unit may leave them red", async () => {
+    const w = fakeWorker((task) => (task.id === "T1" ? { "src/slug.js": SLUG_HALF } : { "src/util.js": `export const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);\nexport const id = (x) => x;\n` }));
+    const s = await setup(w, { tasks: [T1, T2] });
+    const r = await s.run();
+    // T1 (not last) merges although AC-2 is still red; T2 (last) cannot make it green: escalates here instead of one integration loop later
+    expect(r.type).toBe("implementation_failed");
+    expect(r.payload.taskId).toBe("T2");
+    expect(ledgerOf(s)!.entries.map((e) => e.taskId)).toEqual(["T1"]);
+    expect(String(r.payload.reason)).toMatch(/required gate "acceptance" fail/);
   });
 });

@@ -2,13 +2,13 @@ import { learningsFor } from "./memory.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { checkRedOnBase } from "../gates/red.ts";
+import { checkRedStable } from "../gates/red.ts";
 import { checkScope, normalizeRepoPath } from "../gates/scopeGate.ts";
 import { SpecSchema, type RepoConfig, type Spec } from "../schemas/index.ts";
 import { commitAll, headSha, leftovers } from "../vcs/hygiene.ts";
 import { tryGit } from "../vcs/util.ts";
 import { clip, ensureIntegration, lastEvent, recordUsage, type Integration } from "./common.ts";
-import { resolveRoles } from "./config.ts";
+import { maxTokensFor, resolveRoles } from "./config.ts";
 import { buildContextPack } from "./context.ts";
 import { acceptanceCmd } from "./gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
@@ -94,7 +94,10 @@ export interface HarnessCheckInput {
 }
 export interface HarnessCheckResult {
   ok: boolean;
+  /** Every violation; unnamed-AC and vacuous ones carry their stable prefix ("unnamed AC:", "vacuous:"). */
   violations: string[];
+  /** The same violations grouped by cause, without prefixes (see `composeReason`). */
+  byKind: { harness: string[]; unnamed: string[]; vacuous: string[] };
   /** Normalised files (only meaningful when ok). */
   files: TestFile[];
 }
@@ -124,11 +127,152 @@ export function checkTestFiles(input: HarnessCheckInput): HarnessCheckResult {
     const secret = findSecret(f.content);
     if (secret) violations.push(`"${rel}" contains something that looks like a secret (${secret})`);
   }
+  const byKind: Record<"harness" | "unnamed" | "vacuous", string[]> = { harness: [...violations], unnamed: [], vacuous: [] };
+  const recognised = files.filter((f) => detectFramework(f) !== undefined);
+  const unrecognised = files.filter((f) => detectFramework(f) === undefined);
   for (const ac of input.spec.acceptance) {
-    const re = new RegExp(`(?<![\\w-])${ac.id}(?!\\d)`);
-    if (!files.some((f) => re.test(f.content))) violations.push(`acceptance criterion ${ac.id} has no test: add a test whose name starts with "${ac.id}"`);
+    const mention = new RegExp(`(?<![\\w-])${ac.id}(?!\\d)`);
+    const named = recognised.some((f) => hasNamedTest(f, ac.id)) || unrecognised.some((f) => mention.test(f.content));
+    if (named) continue;
+    // With a recognised framework a bare mention (comment, string in a body) is not a test; an unknown stack keeps the lenient check.
+    if (recognised.length === 0) {
+      byKind.unnamed.push(`acceptance criterion ${ac.id} has no test: add a test whose name starts with "${ac.id}"`);
+    } else {
+      const mentioned = files.some((f) => mention.test(f.content));
+      byKind.unnamed.push(`acceptance criterion ${ac.id} has no test ${mentioned ? "NAMED for it (the id only appears inside a body or comment)" : "at all"}: add a test whose name starts with "${ac.id}", e.g. test("${ac.id} <behaviour>", ...)`);
+    }
   }
-  return { ok: violations.length === 0, violations, files };
+  for (const f of recognised) {
+    const v = vacuousReason(f);
+    if (v) byKind.vacuous.push(`"${f.path}" ${v}`);
+  }
+  const all = [...byKind.harness, ...byKind.unnamed.map((v) => `${REJECTION_PREFIX.unnamed} ${v}`), ...byKind.vacuous.map((v) => `${REJECTION_PREFIX.vacuous} ${v}`)];
+  return { ok: all.length === 0, violations: all, byKind, files };
+}
+
+/** Stable reason prefixes: the escalation / E0 reports group `tests_invalid` reasons by these. */
+export const REJECTION_PREFIX = {
+  harness: "harness check failed:",
+  unnamed: "unnamed AC:",
+  vacuous: "vacuous:",
+  flaky: "flaky:",
+  red: "not red:",
+  model: "test author model failed:",
+} as const;
+export type RejectionKind = keyof typeof REJECTION_PREFIX;
+
+/** Join violations into one reason: segments (one per kind) separated by " | ", each starting with its stable prefix. */
+export function composeReason(byKind: HarnessCheckResult["byKind"]): string {
+  const seg: string[] = [];
+  if (byKind.harness.length) seg.push(`${REJECTION_PREFIX.harness} ${byKind.harness.join("; ")}`);
+  if (byKind.unnamed.length) seg.push(`${REJECTION_PREFIX.unnamed} ${byKind.unnamed.join("; ")}`);
+  if (byKind.vacuous.length) seg.push(`${REJECTION_PREFIX.vacuous} ${byKind.vacuous.join("; ")}`);
+  return seg.join(" | ");
+}
+
+/** Number of rejected attempts per kind, from the `reason` strings of the tests_invalid events (an attempt counts once per kind it shows). */
+export function rejectionCounts(reasons: readonly string[]): Record<RejectionKind, number> {
+  const counts = { harness: 0, unnamed: 0, vacuous: 0, flaky: 0, red: 0, model: 0 } as Record<RejectionKind, number>;
+  for (const r of reasons) {
+    const clean = r.split("\n")[0] ?? "";
+    for (const k of Object.keys(REJECTION_PREFIX) as RejectionKind[]) {
+      const p = REJECTION_PREFIX[k];
+      if (clean.startsWith(p) || clean.includes(` | ${p}`)) counts[k]++;
+    }
+  }
+  return counts;
+}
+
+export function formatRejectionCounts(counts: Record<RejectionKind, number>): string {
+  const parts = (Object.keys(counts) as RejectionKind[]).filter((k) => counts[k] > 0).map((k) => `${k}=${counts[k]}`);
+  return parts.length ? `[rejections so far: ${parts.join(", ")}]` : "";
+}
+
+type Framework = "js" | "py" | "go" | "rust";
+
+/** Recognise a test file's framework from its extension and content; undefined = unknown stack (lenient checks only). */
+export function detectFramework(f: TestFile): Framework | undefined {
+  const ext = /\.([A-Za-z0-9]+)$/.exec(f.path)?.[1]?.toLowerCase() ?? "";
+  const c = f.content;
+  if (["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"].includes(ext) && /\b(?:test|it)(?:\.\w+)*\s*\(\s*["'`]/.test(c)) return "js";
+  if (ext === "py" && /^[ \t]*(?:async\s+)?def\s+test\w*\s*\(/m.test(c)) return "py";
+  if (ext === "go" && /\bfunc\s+Test\w*\s*\(\s*\w+\s+\*testing\.T/.test(c)) return "go";
+  if (ext === "rs" && /#\[(?:\w+::)*test\b/.test(c)) return "rust";
+  return undefined;
+}
+
+const AC_NUM = (id: string): string | undefined => /(\d+)$/.exec(id)?.[1]?.replace(/^0+(?=\d)/, "");
+
+/** Does `f` contain a test whose NAME (title string / function name / docstring) carries the criterion id? */
+export function hasNamedTest(f: TestFile, id: string): boolean {
+  const n = AC_NUM(id);
+  const fw = detectFramework(f);
+  if (n === undefined || fw === undefined) return false;
+  const c = f.content;
+  const titleStart = new RegExp(`^[\\s\\[(#]*ac[-_ ]?0*${n}(?!\\d)`, "i");
+  const titleAny = new RegExp(`(?<![A-Za-z0-9])ac[-_ ]?0*${n}(?!\\d)`, "i");
+  if (fw === "js") {
+    const re = /\b(?:test|it|describe|suite|specify)(?:\.\w+)*\s*\(\s*(["'`])((?:\\.|(?!\1)[^\\])*?)\1/g;
+    for (const m of c.matchAll(re)) if (titleStart.test(m[2]!)) return true;
+    return false;
+  }
+  if (fw === "py") {
+    if (new RegExp(`\\bdef\\s+test_*ac_?0*${n}(?!\\d)`, "i").test(c)) return true;
+    if (new RegExp(`\\bclass\\s+Test_*ac_?0*${n}(?!\\d)`, "i").test(c)) return true;
+    const re = /\bdef\s+test\w*\s*\([^)]*\)[^:\n]*:[ \t]*\r?\n?\s*[rRuU]?("""|'''|"|')([\s\S]*?)\1/g;
+    for (const m of c.matchAll(re)) if (titleAny.test(m[2]!)) return true;
+    return false;
+  }
+  if (fw === "go") {
+    if (new RegExp(`\\bfunc\\s+Test_*ac_?0*${n}(?!\\d)`, "i").test(c)) return true;
+    for (const m of c.matchAll(/\.Run\(\s*"((?:\\.|[^"\\])*)"/g)) if (titleStart.test(m[1]!)) return true;
+    return false;
+  }
+  return new RegExp(`\\bfn\\s+(?:test_)?ac_?0*${n}(?!\\d)`, "i").test(c);
+}
+
+/** Drop comment lines and block comments (assertion words inside comments must not count). */
+function stripComments(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*(?:\/\/|#).*$/gm, "");
+}
+
+const IMPORT_LINE = /^\s*(?:import\b|from\b|use\b|package\b|(?:const|let|var)\s+[\w${},\s:]+=\s*require\()/;
+const ASSERT_LINE: RegExp[] = [
+  /\bassert\w*\s*(?:[.(!]|\s+[^\s=,])/,
+  /\bexpect\s*[(!]/,
+  /\.should\b|\bshould[.(]/,
+  /\.(?:to|not)[A-Z]\w*\s*\(/,
+  /\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\b/,
+  /\bt\.(?:ok|is|not|equal|deepEqual|same|true|false|truthy|falsy|throws|notThrows|throwsAsync|snapshot|pass|fail)\s*\(/,
+  /\bpanic!|\bunreachable!/,
+  /\bpytest\.raises|\bself\.assert|\.(?:throws|rejects|doesNotThrow|doesNotReject)\b|\brequire\.\w+\s*\(|\bverify\w*\s*\(/,
+];
+const LIT = `(true|false|True|False|\\d+(?:\\.\\d+)?|"[^"\\\\]*"|'[^'\\\\]*')`;
+const LINE_END = `(?:\\)\\s*)*[;,]?\\s*(?:\\/\\/.*)?$`;
+const TRIVIAL_LINE: RegExp[] = [
+  new RegExp(`\\bassert\\w*(?:\\.\\w+)?\\s*!?\\s*\\(\\s*(?:true|True|1|!0)\\s*(?:,\\s*(?:"[^"]*"|'[^']*'))?\\s*\\)\\s*${LINE_END}`),
+  new RegExp(`\\bexpect\\s*\\(\\s*(?:true|1|!0)\\s*\\)\\s*\\.\\s*(?:toBe(?:Truthy|Defined)?|toEqual)\\s*\\(\\s*(?:true|1)?\\s*\\)\\s*${LINE_END}`),
+  new RegExp(`\\bassert\\w*(?:\\.\\w+)?\\s*!?\\s*\\(\\s*${LIT}\\s*,\\s*\\1\\s*[,)]`),
+  new RegExp(`\\bassert\\w*(?:\\.\\w+)?\\s*!?\\s*\\(\\s*${LIT}\\s*===?\\s*\\1\\s*\\)`),
+  new RegExp(`\\bexpect\\s*\\(\\s*${LIT}\\s*\\)\\s*\\.\\s*(?:not\\s*\\.\\s*)?\\w+\\s*\\(\\s*\\1\\s*\\)`),
+  new RegExp(`^\\s*assert\\s+(?:True|1|${LIT}\\s*==\\s*\\1)\\s*(?:,.*)?$`),
+];
+
+/** Why a (recognised) test file is clearly empty/vacuous, or undefined when it is fine. Deliberately conservative. */
+export function vacuousReason(f: TestFile): string | undefined {
+  const lines = stripComments(f.content).split(/\r?\n/);
+  let assertions = 0;
+  let real = 0;
+  for (const line of lines) {
+    if (IMPORT_LINE.test(line)) continue;
+    if (!ASSERT_LINE.some((re) => re.test(line))) continue;
+    assertions++;
+    // `expect(true).toBe(true)` style one-liners count as trivial only when the whole line is a trivial assertion.
+    if (!TRIVIAL_LINE.some((re) => re.test(line))) real++;
+  }
+  if (assertions === 0) return "has no assertions (no assert/expect/should/t.Error/assert! ...): the tests cannot fail, so they judge nothing";
+  if (real === 0) return "only asserts trivial constants (true, 1 === 1, ...): the tests judge nothing";
+  return undefined;
 }
 
 function trackedFiles(cwd: string): string[] {
@@ -245,25 +389,29 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       maxRepairs: llm.maxRepairs,
       timeoutMs: llm.timeoutMs,
       temperature: llm.temperature,
-      maxTokens: llm.maxTokens,
+      maxTokens: maxTokensFor(deps.config, "testAuthor"),
     });
     recordUsage(deps, wo.id, "test_author", res.model, res.usage, res.ok ? "passed" : "failed");
     if (!res.ok) {
-      const msg = `test author model failed: ${res.error.kind}: ${clip(res.error.message, 300)}`;
+      const msg = `${REJECTION_PREFIX.model} ${res.error.kind}: ${clip(res.error.message, 300)}`;
       // Unusable output from a weak model is a retryable test failure (rotates the model); infrastructure failures are not.
       if (res.error.kind === "invalid_json" || res.error.kind === "schema") return { type: "tests_invalid", payload: { reason: msg }, actor: "model", usage: res.usage };
       return escalate(msg, res.usage);
     }
     const usage = res.usage;
     const putAttempt = (a: TestAttempt) => deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { ...a, model: res.model, notes: res.value.notes });
+    const priorReasons = deps.store.listEvents(wo.id).filter((e) => e.type === "tests_invalid").map((e) => String((e.payload as { reason?: unknown }).reason ?? ""));
     const invalid = (reason: string, a: Omit<TestAttempt, "reason">): StageResult => {
-      putAttempt({ ...a, reason });
-      return { type: "tests_invalid", payload: { reason }, actor: "model", usage };
+      // The counts (this rejection included) make the escalation report groupable by cause: the stored payload is just { reason }.
+      const counts = formatRejectionCounts(rejectionCounts([...priorReasons, reason]));
+      const full = counts ? `${reason}\n${counts}` : reason;
+      putAttempt({ ...a, reason: full });
+      return { type: "tests_invalid", payload: { reason: full }, actor: "model", usage };
     };
 
     // 1. Harness checks, before anything touches the disk.
     const check = checkTestFiles({ files: res.value.files, spec, testDirs: repo.map.testDirs, existing, maxFileChars: deps.config.testAuthor.maxFileChars });
-    if (!check.ok) return invalid(`harness check failed: ${check.violations.join("; ")}`, { files: res.value.files });
+    if (!check.ok) return invalid(composeReason(check.byKind), { files: res.value.files });
     const files = check.files;
     const paths = files.map((f) => f.path);
 
@@ -274,14 +422,24 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       fs.writeFileSync(abs, f.content);
     }
     const cmd = acceptanceCmd(repo, paths)!;
-    const red = await checkRedOnBase({ run: deps.shell, cmd, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs });
+    const keep = new Set(paths);
+    // The first run must be red for the right reason; further runs on the same unchanged base must agree with it (flake check).
+    const red = await checkRedStable({
+      run: deps.shell,
+      cmd,
+      cwd: integ.path,
+      timeoutMs: repo.commands.test?.timeoutMs,
+      runs: deps.config.testAuthor.redRuns,
+      between: () => dropRunSideEffects(integ, keep),
+    });
     if (!red.ok) {
       resetToBase(integ);
-      return invalid(`${red.detail}\n${clip(red.outputTail, 1500)}`, { files, cmd, outputTail: red.outputTail, redClass: red.reason });
+      const prefix = red.flaky ? "" : `${REJECTION_PREFIX.red} `;
+      return invalid(`${prefix}${red.detail}\n${clip(red.outputTail, 1500)}`, { files, cmd, outputTail: red.outputTail, redClass: red.reason });
     }
 
     // 3. Keep only the authored files, commit them on the integration branch (every candidate inherits them).
-    dropRunSideEffects(integ, new Set(paths));
+    dropRunSideEffects(integ, keep);
     const commitSha = commitAll(integ.path, `factory: acceptance tests for ${wo.id}`) ?? headSha(integ.path);
     putAttempt({ files, cmd, outputTail: red.outputTail, redClass: red.reason });
     const body: AcceptanceTestsArtifact = { files: paths, cmd, specVersion: specArt.version, commitSha, redEvidence: red.outputTail };

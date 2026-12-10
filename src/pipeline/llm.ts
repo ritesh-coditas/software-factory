@@ -32,6 +32,9 @@ const REPAIR_PROBLEM_MAX = 1500;
 const TIMEOUT_GRACE_MS = 200;
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_REPAIRS = 2;
+/** Marker texts of the two "empty reply" bad_response kinds (reasoning model spent max_tokens before any content). */
+const TOKEN_CUTOFF = "response cut off at max_tokens";
+const NO_CONTENT = "response has no message content";
 
 function truncate(s: string, max: number): string {
   return s.length <= max ? s : `${s.slice(0, max)}...[truncated]`;
@@ -112,7 +115,7 @@ export function httpTransport(env: NodeJS.ProcessEnv = process.env): Transport {
       // reasoning_content (if any) is deliberately ignored: only the final content is the answer.
       const content = contentText(p?.choices?.[0]?.message?.content);
       if (content.trim() === "") {
-        const why = p?.choices?.[0]?.finish_reason === "length" ? `${TOKEN_CUTOFF} before any content (reasoning used the budget)` : "response has no message content";
+        const why = p?.choices?.[0]?.finish_reason === "length" ? `${TOKEN_CUTOFF} before any content (reasoning used the budget)` : NO_CONTENT;
         throw new TransportError("bad_response", why, res.status);
       }
       const u = p.usage;
@@ -290,6 +293,10 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
     let attempts = 0;
     let current: ModelRef = o.model;
     let lastRaw: string | undefined;
+    /** Empty / cut-off replies (F4). Kept off `usage` until the first one so unaffected calls look exactly as before. */
+    const countEmpty = () => {
+      usage.emptyContent = (usage.emptyContent ?? 0) + 1;
+    };
     const fail = (kind: JsonErrorKind, message: string): JsonResult<T> => ({
       ok: false,
       error: { kind, message: truncate(scrub(message), ERROR_MESSAGE_MAX) },
@@ -349,6 +356,7 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
             if (te.kind === "bad_response") {
               lastFailure = { kind: "invalid_json", message: `bad response from ${refKey(m)}: ${te.message}` };
               if (te.message.includes(TOKEN_CUTOFF)) tokenBoost = Math.min(tokenBoost * 2, 4);
+              if (te.message.includes(TOKEN_CUTOFF) || te.message.includes(NO_CONTENT)) countEmpty();
               if (repairsLeft > 0) {
                 repairsLeft--;
                 continue; // retry the same request: there is no reply to feed back
@@ -380,6 +388,7 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
           if (candidate?.cost) usage.usd += (tokensIn / 1e6) * candidate.cost.input + (tokensOut / 1e6) * candidate.cost.output;
 
           lastRaw = resp.content;
+          if (resp.content.trim() === "") countEmpty(); // a transport that hands back an empty reply instead of throwing
           const v = validateReply<T>(resp.content, o.schema);
           if (v.ok) return { ok: true, value: v.value, usage: { ...usage }, attempts, model: refKey(m) };
 
@@ -567,7 +576,6 @@ function renderZod(schema: ZodTypeAny, ind: string, depth: number): string {
 }
 
 /** Compact human-readable JSON shape of a zod schema, for prompts. Never throws. */
-const TOKEN_CUTOFF = "response cut off at max_tokens";
 
 export function describeZod(schema: ZodTypeAny): string {
   try {

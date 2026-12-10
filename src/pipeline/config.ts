@@ -1,9 +1,25 @@
 import fs from "node:fs";
 import { z } from "zod";
 import { candidateKey, type ModelsConfig } from "../models/registry.ts";
-import type { ModelRef } from "./types.ts";
+import type { ModelRef, ThinkingLevel } from "./types.ts";
 
 const ModelRefSchema = z.object({ provider: z.string().min(1), id: z.string().min(1) });
+
+export const THINKING_LEVELS = ["off", "low", "medium", "high"] as const satisfies readonly ThinkingLevel[];
+
+/**
+ * Per-role reasoning budget (PLAN-PHASE2 M8 item 4 / F4). Everything optional: an unset knob keeps the old behaviour.
+ *  - maxTokens: completion budget for the role's JSON calls (overrides llm.maxTokens; the 2x/4x cut-off retry still applies on top).
+ *  - thinking: reasoning level handed to the coding agent (only the `coder` role runs a pi worker; JSON roles ignore it).
+ */
+export const RoleBudgetSchema = z.object({
+  maxTokens: z.number().int().positive().optional(),
+  thinking: z.enum(THINKING_LEVELS).optional(),
+});
+export type RoleBudget = z.output<typeof RoleBudgetSchema>;
+
+export const ROLE_NAMES = ["triage", "spec", "testAuthor", "planner", "coder", "reviewer"] as const;
+export type RoleName = (typeof ROLE_NAMES)[number];
 
 export const REVIEW_CHECKS = ["criteria", "convention", "security", "scope_creep"] as const;
 export type ReviewCheck = (typeof REVIEW_CHECKS)[number];
@@ -18,6 +34,14 @@ export const PipelineConfigSchema = z.object({
   bestOfN: z.number().int().min(1).max(8).default(3),
   /** Gate-feedback rounds per task after the first round (K). */
   maxFixRounds: z.number().int().min(0).max(5).default(2),
+  /**
+   * No-progress detector (implement stage): number of CONSECUTIVE rounds showing a no-progress signal (every candidate changed nothing /
+   * >= 2 reported `blocked` / every candidate only edited out-of-scope files / the best candidate fails exactly like the previous round)
+   * after which the unit is escalated as "likely infeasible or ambiguous" instead of burning the remaining rounds. Default 1 = escalate
+   * at the first such round. 0 = detector off (always run all rounds). A normal bug-fix that fails a gate but changes something in
+   * round 0 is NOT a signal; only a repeat of the same failure in a later round is.
+   */
+  noProgressRounds: z.number().int().min(0).max(5).default(1),
   llm: z
     .object({
       timeoutMs: z.number().int().positive().default(120_000),
@@ -37,6 +61,17 @@ export const PipelineConfigSchema = z.object({
       transientBackoffMs: z.number().int().min(0).default(20_000),
     })
     .default({}),
+  /** Optional per-role maxTokens / thinking level (see RoleBudgetSchema). Absent = old behaviour. */
+  reasoning: z
+    .object({
+      triage: RoleBudgetSchema.optional(),
+      spec: RoleBudgetSchema.optional(),
+      testAuthor: RoleBudgetSchema.optional(),
+      planner: RoleBudgetSchema.optional(),
+      coder: RoleBudgetSchema.optional(),
+      reviewer: RoleBudgetSchema.optional(),
+    })
+    .optional(),
   /** Role -> models. When a role is omitted, `resolveRoles` derives it from models.json. */
   roles: z
     .object({
@@ -54,11 +89,28 @@ export const PipelineConfigSchema = z.object({
   reviewChecks: z.array(z.enum(REVIEW_CHECKS)).min(1).default([...REVIEW_CHECKS]),
   context: z.object({ maxChars: z.number().int().positive().default(24_000), maxFiles: z.number().int().positive().default(8) }).default({}),
   /** Cap on the size of any one file written by the test author (chars). */
-  testAuthor: z.object({ maxFileChars: z.number().int().positive().default(20_000), maxFiles: z.number().int().positive().default(4) }).default({}),
+  testAuthor: z
+    .object({
+      maxFileChars: z.number().int().positive().default(20_000),
+      maxFiles: z.number().int().positive().default(4),
+      /** Runs of the acceptance command on the unchanged base; all must agree (red for the right reason) or the tests are flaky. 1 disables the check. */
+      redRuns: z.number().int().min(1).max(5).default(2),
+    })
+    .default({}),
   lease: z.object({ ttlMs: z.number().int().positive().default(120_000) }).default({}),
 });
 export type PipelineConfig = z.output<typeof PipelineConfigSchema>;
 export type PipelineConfigInput = z.input<typeof PipelineConfigSchema>;
+
+/** max_tokens for a role's JSON calls: the role override, else llm.maxTokens (identical to the old behaviour when unset). */
+export function maxTokensFor(config: PipelineConfig, role: RoleName): number {
+  return config.reasoning?.[role]?.maxTokens ?? config.llm.maxTokens;
+}
+
+/** Thinking level for a role's coding-agent runs; undefined = not configured (runWorker then defaults to "off"). */
+export function thinkingFor(config: PipelineConfig, role: RoleName): ThinkingLevel | undefined {
+  return config.reasoning?.[role]?.thinking;
+}
 
 export interface ResolvedRoles {
   triage: ModelRef[];

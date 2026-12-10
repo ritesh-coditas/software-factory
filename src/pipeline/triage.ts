@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { resolveRoles } from "./config.ts";
+import { maxTokensFor, resolveRoles } from "./config.ts";
 import { clip, recordUsage } from "./common.ts";
 import { ARTIFACT_DECOMPOSITION, decomposeIntent, rejectionNotes, type DecompositionArtifact } from "./decompose.ts";
 import { addUsage, ARTIFACT, type Stage, type StageResult, type TriageArtifact } from "./types.ts";
@@ -53,7 +53,7 @@ export const triageStage: Stage = async ({ deps, wo, repo }): Promise<StageResul
     maxRepairs: llm.maxRepairs,
     timeoutMs: llm.timeoutMs,
     temperature: llm.temperature,
-    maxTokens: llm.maxTokens,
+    maxTokens: maxTokensFor(deps.config, "triage"),
   });
   recordUsage(deps, wo.id, "triage", res.model, res.usage, res.ok ? "passed" : "failed");
   if (!res.ok) return { type: "escalate", payload: { reason: `triage model failed: ${res.error.kind}: ${clip(res.error.message, 300)}` }, usage: res.usage };

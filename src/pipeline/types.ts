@@ -18,6 +18,9 @@ import type { PipelineConfig } from "./config.ts";
 /* Models + usage                                                      */
 /* ------------------------------------------------------------------ */
 
+/** Reasoning level for a coding-agent run (subset of the pi levels). */
+export type ThinkingLevel = "off" | "low" | "medium" | "high";
+
 /** A concrete model: `provider` is a key of models.json `providers`, `id` the provider's model id. */
 export interface ModelRef {
   provider: string;
@@ -28,6 +31,8 @@ export interface Usage {
   tokensIn: number;
   tokensOut: number;
   usd: number;
+  /** JSON calls only: replies that were empty / cut off at max_tokens (reasoning ate the budget). Absent = 0. */
+  emptyContent?: number;
 }
 export const ZERO_USAGE: Usage = { tokensIn: 0, tokensOut: 0, usd: 0 };
 export function addUsage(a: Usage, b: Usage): Usage {
@@ -112,7 +117,7 @@ export interface LlmClient {
 /* ------------------------------------------------------------------ */
 
 /** Runs one coding-agent task in `task.cwd`. Default impl wraps runWorker(); tests inject a fake that writes files. */
-export type WorkerRunner = (task: WorkerTask, model: ModelRef, opts: { agentDir: string; transcriptPath?: string }) => Promise<WorkerResult>;
+export type WorkerRunner = (task: WorkerTask, model: ModelRef, opts: { agentDir: string; transcriptPath?: string; thinkingLevel?: ThinkingLevel }) => Promise<WorkerResult>;
 
 /* ------------------------------------------------------------------ */
 /* Paths + deps                                                        */

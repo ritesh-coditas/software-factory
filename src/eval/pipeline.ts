@@ -30,6 +30,8 @@ export interface StageUsage {
   tokensIn: number;
   tokensOut: number;
   usd: number;
+  /** JSON stages: replies that were empty / cut off at max_tokens (F4). Absent = 0. */
+  emptyContent?: number;
 }
 
 export interface PipelineEvalRecord {
@@ -141,6 +143,12 @@ export function fromWorkerRecord(r: EvalRecord): PipelineEvalRecord {
   };
 }
 
+/** Empty / cut-off reply count a JSON stage stored in attempts.detail (recordUsage); 0 when absent. */
+function emptyContentOf(detail: unknown): number {
+  const n = detail && typeof detail === "object" ? (detail as { emptyContent?: unknown }).emptyContent : undefined;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 function usageByStage(deps: PipelineDeps, woId: string): { perStage: Record<string, StageUsage>; tokensIn: number; tokensOut: number; usd: number } {
   const perStage: Record<string, StageUsage> = {};
   let tokensIn = 0;
@@ -154,6 +162,8 @@ function usageByStage(deps: PipelineDeps, woId: string): { perStage: Record<stri
     u.tokensIn += a.tokensIn;
     u.tokensOut += a.tokensOut;
     u.usd += a.usd;
+    const empty = stage === "implement" ? 0 : emptyContentOf(a.detail);
+    if (empty > 0) u.emptyContent = (u.emptyContent ?? 0) + empty;
     tokensIn += a.tokensIn;
     tokensOut += a.tokensOut;
     usd += a.usd;

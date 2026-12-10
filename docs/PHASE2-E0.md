@@ -67,6 +67,16 @@ The report evaluates these mechanically; the decision is the human's. Never eval
 - Cost: `$` is 0 unless `cost` is configured per candidate in `config/models.json`; tokens are always recorded.
 - A harness error (snapshot, setup, judge setup failed) counts as non-yield and is counted in "harness errors"; the valid-run rate target is ≥ 95 %.
 
+## Reasoning budget knobs (M8 item 4, F4)
+
+Reasoning models can spend all of `max_tokens` on reasoning and return empty content. The JSON client already retries a cut-off reply with a doubled budget (2x, then 4x). Two optional, backwards-compatible knobs and one metric make that tunable and measurable:
+
+- `reasoning.<role>.maxTokens` in the pipeline config (roles: `triage`, `spec`, `testAuthor`, `planner`, `reviewer`, `coder`): completion budget for that role's JSON calls; unset = `llm.maxTokens`. The 2x/4x retry multiplies this value. Helper: `maxTokensFor(config, role)`.
+- `reasoning.coder.thinking` (`off|low|medium|high`): thinking level handed to the pi worker (`thinkingFor(config, "coder")`, passed as `thinkingLevel` in the worker opts). Unset = `off`, as before. JSON stages have no thinking control; the key is ignored for them.
+- Empty-content rate: each JSON call counts replies that were empty or cut off at `max_tokens` (`Usage.emptyContent`, stored in `attempts.detail.emptyContent`). `pipeline-report.md` prints "Empty-content rate" per arm = empty replies / JSON calls (worker calls excluded). A rate that stays high after raising `maxTokens` means the model is the problem, not the budget.
+
+All keys are optional; removing them restores the previous behaviour exactly. See the commented example in `config/pipeline.live.json`.
+
 ## Results
 
 _Not run._ Paste `pipeline-report.md` here, then write the decisions against K1–K3.

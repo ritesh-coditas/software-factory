@@ -127,8 +127,8 @@ describe("testAuthorStage", () => {
   });
 
   it("wrong-reason red (missing module, syntax error) => tests_invalid", async () => {
-    const missing = { files: [{ path: TEST_PATH, content: `import test from "node:test";\nimport { nope } from "../src/does-not-exist.js";\ntest("AC-1 a", () => nope());\ntest("AC-2 b", () => nope());\n` }] };
-    const syntax = { files: [{ path: TEST_PATH, content: `import test from "node:test";\ntest("AC-1 a", () => {\ntest("AC-2 b", () => {});\n` }] };
+    const missing = { files: [{ path: TEST_PATH, content: `import test from "node:test";\nimport { nope } from "../src/does-not-exist.js";\nimport assert from "node:assert/strict";\ntest("AC-1 a", () => assert.equal(nope(), 1));\ntest("AC-2 b", () => assert.equal(nope(), 2));\n` }] };
+    const syntax = { files: [{ path: TEST_PATH, content: `import test from "node:test";\nimport assert from "node:assert/strict";\ntest("AC-1 a", () => {\n  assert.equal(1, 2);\ntest("AC-2 b", () => {});\n` }] };
     for (const bad of [missing, syntax]) {
       const { f, run } = await setup([{ role, replies: [bad] }]);
       const res = await run();

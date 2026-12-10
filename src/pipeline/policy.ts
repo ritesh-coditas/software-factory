@@ -238,6 +238,66 @@ export function actionFor(cls: FailureClass, ctx: PolicyContext): PolicyDecision
 /** Worker failures that are about the provider, not about the patch: retried / model-switched inside one candidate. */
 export const INFRA_WORKER_CLASSES: readonly FailureClass[] = ["provider_rate_limit", "provider_server_error", "provider_network"];
 
+/* ------------------------------------------------------------------ */
+/* wiring table: who acts on each failure class                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The places that actually execute a policy decision:
+ *  - llm_transport:  llm.ts `completeJson` transport errors (retry with backoff on the same model, next model in the chain, give up)
+ *  - llm_repair:     llm.ts JSON repair loop (bad/invalid JSON: retry with the validation problem as feedback, then next model)
+ *  - worker_infra:   implement.ts `runCandidate` provider failures of a coder run (retry with backoff, switch coder model in the same worktree, give up)
+ *  - ranking:        implement.ts scores the candidate as failed (disqualified); best-of-N across other models/candidates takes over
+ *  - round_feedback: implement.ts next round gets the best candidate's gate output as feedback (<= maxFixRounds)
+ *  - no_progress:    implement.ts `detectNoProgress` stops the rounds and escalates as "likely infeasible or ambiguous"
+ *  - abort_check:    implement.ts `shouldAbortWorkOrder` after a round (config problems / provider down)
+ *  - escalate_only:  nothing retries: a stage escalates to a human (reason is classified for the escalation report)
+ */
+export const WIRING_SITES = ["llm_transport", "llm_repair", "worker_infra", "ranking", "round_feedback", "no_progress", "abort_check", "escalate_only"] as const;
+export type WiringSite = (typeof WIRING_SITES)[number];
+
+/** Policy actions each wiring site is able to carry out. `actionFor` must never return anything else for a class wired to that site. */
+export const SITE_ACTIONS: Readonly<Record<WiringSite, readonly PolicyAction[]>> = {
+  llm_transport: ["retry", "switch_model", "escalate"],
+  llm_repair: ["retry", "retry_with_feedback", "switch_model", "escalate"],
+  worker_infra: ["retry", "switch_model", "escalate"],
+  ranking: ["retry_with_feedback", "switch_model", "escalate", "retry"],
+  round_feedback: ["retry_with_feedback", "switch_model", "escalate", "retry"],
+  no_progress: ["escalate"],
+  abort_check: ["escalate"],
+  escalate_only: ["escalate"],
+};
+
+export interface WiringEntry {
+  sites: readonly WiringSite[];
+  note: string;
+}
+
+/** EVERY failure class -> the wired site(s) that act on it. Checked by test/policy-wiring.test.ts (a new class without an entry fails the build). */
+export const WIRING: Readonly<Record<FailureClass, WiringEntry>> = {
+  provider_auth: { sites: ["llm_transport", "abort_check"], note: "llm.ts fails the call without retrying; a round where every candidate has this class aborts the work order" },
+  provider_rate_limit: { sites: ["llm_transport", "worker_infra", "abort_check"], note: "backoff retry, then next model; worker runs likewise inside one candidate; >=3 candidates all unavailable aborts" },
+  provider_server_error: { sites: ["llm_transport", "worker_infra", "abort_check"], note: "same handling as provider_rate_limit (retry, switch, abort)" },
+  provider_network: { sites: ["llm_transport", "worker_infra", "abort_check"], note: "same handling as provider_rate_limit (retry, switch, abort)" },
+  model_not_found: { sites: ["abort_check"], note: "config problem: a round where every candidate has this class aborts the work order (llm.ts rejects unknown providers before calling)" },
+  context_overflow: { sites: ["ranking", "round_feedback"], note: "KNOWN GAP: the table says `replan`, which no site executes; the candidate is scored failed and the next round retries (bounded by maxFixRounds)" },
+  timeout: { sites: ["llm_transport", "ranking", "round_feedback"], note: "llm.ts retries once then switches model; a timed-out worker is scored failed and the round gets feedback" },
+  budget: { sites: ["ranking", "round_feedback"], note: "worker out of turns/tokens: candidate disqualified; the other candidate (other model) and the next round take over" },
+  stalled: { sites: ["ranking", "round_feedback"], note: "worker stalled: candidate disqualified, same handling as budget" },
+  contract_no_submit: { sites: ["ranking", "round_feedback"], note: "as budget (changes made without a submit are still disqualified)" },
+  empty_output: { sites: ["llm_repair", "ranking", "round_feedback"], note: "llm.ts treats an empty reply as a repairable invalid reply; an empty worker run is scored failed" },
+  invalid_json: { sites: ["llm_repair"], note: "llm.ts repair loop: re-ask with the validation problem, then the next model, then fail the call" },
+  gate_build: { sites: ["ranking", "round_feedback", "no_progress"], note: "candidate disqualified; best candidate's output is fed back; the same failure again escalates" },
+  gate_typecheck: { sites: ["ranking", "round_feedback", "no_progress"], note: "same handling as gate_build (disqualify, feed back, escalate on repeat)" },
+  gate_lint: { sites: ["ranking", "round_feedback", "no_progress"], note: "same handling as gate_build (disqualify, feed back, escalate on repeat)" },
+  gate_test: { sites: ["ranking", "round_feedback", "no_progress"], note: "as gate_build; newly passing tests count as progress" },
+  gate_acceptance: { sites: ["ranking", "round_feedback", "no_progress"], note: "required on the last unit of a plan; as gate_test" },
+  scope_violation: { sites: ["ranking", "round_feedback", "no_progress"], note: "candidate disqualified; edits ONLY outside scope by every candidate escalates" },
+  no_change: { sites: ["ranking", "round_feedback", "no_progress"], note: "candidate disqualified; every candidate changing nothing escalates" },
+  merge_conflict: { sites: ["escalate_only"], note: "deliver stage escalates a rebase conflict; the escalation report classifies it" },
+  unknown: { sites: ["ranking", "round_feedback"], note: "unclassified worker failure: scored failed, next round gets feedback (llm.ts never produces it: every transport kind is classified)" },
+};
+
 const CONFIG_CLASSES: readonly FailureClass[] = ["provider_auth", "model_not_found"];
 const TRANSIENT_CLASSES: readonly FailureClass[] = ["provider_rate_limit", "provider_server_error", "provider_network"];
 

@@ -1,7 +1,7 @@
 import { learningsFor } from "./memory.ts";
 import { z } from "zod";
 import { buildContextPack } from "./context.ts";
-import { resolveRoles } from "./config.ts";
+import { maxTokensFor, resolveRoles } from "./config.ts";
 import { clip, lastEvent, pinBase, recordUsage } from "./common.ts";
 import { SpecSchema, type Spec } from "../schemas/index.ts";
 import { ARTIFACT, type Stage, type StageResult } from "./types.ts";
@@ -103,7 +103,7 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     maxRepairs: llm.maxRepairs,
     timeoutMs: llm.timeoutMs,
     temperature: llm.temperature,
-    maxTokens: llm.maxTokens,
+    maxTokens: maxTokensFor(deps.config, "spec"),
   });
   recordUsage(deps, wo.id, "spec", res.model, res.usage, res.ok ? "passed" : "failed");
   if (!res.ok) return { type: "escalate", payload: { reason: `spec model failed: ${res.error.kind}: ${clip(res.error.message, 300)}` }, usage: res.usage };

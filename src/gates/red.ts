@@ -140,3 +140,34 @@ export async function checkRedOnBase(opts: { run?: ShellRunner; cmd: string; cwd
           : `red for the WRONG reason (${c.kind}): ${c.evidence.join("; ") || "no recognisable test failure"}`;
   return { ok: c.kind === "assertion", reason: c.kind, detail, exitCode, outputTail: r.tail.slice(-2048) };
 }
+
+export interface RedStableResult extends RedOnBaseResult {
+  /** How many confirmation runs were executed (1 when the first run was already not red-for-the-right-reason). */
+  runs: number;
+  /** Set when a later run disagreed with the first (classification or exit code): the tests are non-deterministic on base. */
+  flaky?: boolean;
+}
+
+/**
+ * `checkRedOnBase`, repeated `runs` times on the SAME unchanged base. The first run must be red for the right reason; every further run must
+ * give the same classification and the same exit code, otherwise the tests are flaky (a flaky test is a useless judge). Never throws.
+ * `between` runs before each repeat (e.g. to drop snapshot/cache files the previous run left behind).
+ */
+export async function checkRedStable(opts: { run?: ShellRunner; cmd: string; cwd: string; timeoutMs?: number; runs?: number; between?: () => void }): Promise<RedStableResult> {
+  const runs = Math.max(1, Math.floor(opts.runs ?? 1));
+  const first = await checkRedOnBase(opts);
+  if (!first.ok || runs === 1) return { ...first, runs: 1 };
+  for (let i = 2; i <= runs; i++) {
+    try {
+      opts.between?.();
+    } catch {
+      /* best effort */
+    }
+    const next = await checkRedOnBase(opts);
+    if (next.reason !== first.reason || next.exitCode !== first.exitCode) {
+      const detail = `flaky: run 1 was red for the right reason (${first.reason}, exit ${first.exitCode}) but run ${i} on the same unchanged base was ${next.reason} (exit ${next.exitCode}); the tests are not deterministic. ${next.detail}`;
+      return { ok: false, reason: next.reason, detail, exitCode: next.exitCode, outputTail: next.outputTail, runs: i, flaky: true };
+    }
+  }
+  return { ...first, runs };
+}

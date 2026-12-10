@@ -4,7 +4,7 @@ import path from "node:path";
 import { candidateKey } from "../models/registry.ts";
 import { PlanSchema, ReviewVerdictSchema, SpecSchema, type Plan, type ReviewVerdict, type Spec } from "../schemas/index.ts";
 import { clip, recordUsage } from "./common.ts";
-import { familyOf, resolveRoles, type ReviewCheck } from "./config.ts";
+import { familyOf, maxTokensFor, resolveRoles, type ReviewCheck } from "./config.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type IntegrationArtifact, type ModelRef, type PipelineDeps, type Stage, type StageContext, type StageResult } from "./types.ts";
 
 /**
@@ -181,7 +181,7 @@ export const reviewStage: Stage = async (ctx) => {
         maxRepairs: deps.config.llm.maxRepairs,
         timeoutMs: deps.config.llm.timeoutMs,
         temperature: 0,
-        maxTokens: deps.config.llm.maxTokens,
+        maxTokens: maxTokensFor(deps.config, "reviewer"),
       });
       const used = chain.find((m) => candidateKey(m) === res.model || m.id === res.model);
       const modelName = used ? candidateKey(used) : res.model || candidateKey(chain[0]!);

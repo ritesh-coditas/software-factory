@@ -24,6 +24,8 @@ export interface ArmSummary {
   /** Cluster-bootstrap CI of per-case yield (cases, not runs, are the resampling unit). */
   yieldBootstrap: { mean: number; lo: number; hi: number };
   perStageTokens: Record<string, { calls: number; tokens: number }>;
+  /** F4: empty / cut-off replies over JSON model calls (every stage except the pi worker). */
+  emptyContent: { empty: number; calls: number; rate: number };
 }
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -41,6 +43,15 @@ export function summarizeArm(records: PipelineEvalRecord[], arm: Arm): ArmSummar
     const p = (perStageTokens[s] ??= { calls: 0, tokens: 0 });
     p.calls += u.calls;
     p.tokens += u.tokensIn + u.tokensOut;
+  }
+  let emptyN = 0;
+  let jsonCalls = 0;
+  for (const r of rs) {
+    for (const [stage, u] of Object.entries(r.perStage)) {
+      if (stage === "implement" || stage === "worker") continue;
+      jsonCalls += u.calls;
+      emptyN += u.emptyContent ?? 0;
+    }
   }
   const boot = clusterBootstrapCI(rs.map((r) => ({ cluster: r.caseId, x: r.mergeable ? 1 : 0 })));
   return {
@@ -60,6 +71,7 @@ export function summarizeArm(records: PipelineEvalRecord[], arm: Arm): ArmSummar
     rateLimited: { llm: rs.reduce((a, r) => a + r.rateLimited.llm, 0), worker: rs.reduce((a, r) => a + r.rateLimited.worker, 0) },
     yieldBootstrap: { mean: boot.mean, lo: boot.lo, hi: boot.hi },
     perStageTokens,
+    emptyContent: { empty: emptyN, calls: jsonCalls, rate: jsonCalls ? emptyN / jsonCalls : 0 },
   };
 }
 
@@ -120,6 +132,7 @@ export function renderPipelineReport(records: PipelineEvalRecord[], meta: { date
     L.push(`| ${s.arm} | ${s.runs} (${s.cases}) | ${fmtRate(s.yield)} | ${s.reached ? fmtRate(s.precision) : "n/a (nothing delivered)"} | ${s.falseAccepts} of ${s.reached} | ${fmtRate(s.escalationRate)} | ${s.harnessErrors} | ${Math.round(s.tokens.mean)} / ${Math.round(s.tokens.p50)} / ${Math.round(s.tokens.p95)} | ${s.usd.total.toFixed(4)} | ${s.wallS.p50.toFixed(0)}s / ${s.wallS.p95.toFixed(0)}s | ${s.rateLimited.llm}/${s.rateLimited.worker} |`);
   }
   L.push("", "Yield bootstrap (resampling unit = case): " + sums.map((s) => `${s.arm} ${pct(s.yieldBootstrap.mean)} [${pct(s.yieldBootstrap.lo)}, ${pct(s.yieldBootstrap.hi)}]`).join("; "), "");
+  L.push(`Empty-content rate (JSON calls whose reply was empty / cut off at max_tokens; tune per-role maxTokens, see docs/PHASE2-E0.md): ` + sums.map((s) => `${s.arm} ${s.emptyContent.calls ? `${s.emptyContent.empty}/${s.emptyContent.calls} (${pct(s.emptyContent.rate)})` : "n/a (no JSON calls)"}`).join("; "), "");
   const valid = records.filter((r) => !r.harnessError).length;
   L.push(`Valid runs: ${valid}/${records.length} (${pct(records.length ? valid / records.length : 1)}); target >= 95%. Harness errors count as non-yield above and are never dropped.`, "");
 
