@@ -3,7 +3,7 @@ import { loadDotEnv } from "./env.ts";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
-import { candidateKey, fetchCatalog, loadModelsConfig, ModelsConfigSchema, providerKey, type ModelsConfig } from "./models/registry.ts";
+import { candidateKey, fetchCatalog, hasModelCatalog, loadModelsConfig, ModelsConfigSchema, providerKey, type ModelsConfig } from "./models/registry.ts";
 import { MOCK_PERSONAS, mockConfig, startMockServer } from "./spike/mock-server.ts";
 import { loadCases, saveCases } from "./eval/cases.ts";
 import { collectCases, listCandidates, MINE_DEFAULTS } from "./eval/mine.ts";
@@ -80,6 +80,11 @@ async function modelsList(argv: string[]) {
   for (const [name, p] of Object.entries(cfg.providers)) {
     if (!providerKey(p)) {
       console.log(`\n[${name}] skipped: ${p.apiKeyEnv} not set`);
+      continue;
+    }
+    if (!hasModelCatalog(p)) {
+      console.log(`
+[${name}] no model-list endpoint (${p.api}); configured: ${cfg.candidates.filter((c) => c.provider === name).map((c) => c.id).join(", ") || "none"}`);
       continue;
     }
     try {

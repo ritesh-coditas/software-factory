@@ -16,7 +16,8 @@ const ProviderCfg = z.object({
   apiKeyEnv: z.string().optional(),
   /** For local/mock endpoints only. */
   apiKeyLiteral: z.string().optional(),
-  api: z.enum(["openai-completions", "openai-responses"]).default("openai-completions"),
+  /** "bedrock-converse-stream" = AWS Bedrock Converse (pi's native adapter): key = Bedrock API key (bearer token), region from the baseUrl host. */
+  api: z.enum(["openai-completions", "openai-responses", "bedrock-converse-stream"]).default("openai-completions"),
   compat: z.record(z.unknown()).optional(),
 });
 export type ProviderCfg = z.infer<typeof ProviderCfg>;
@@ -50,6 +51,9 @@ export function loadModelsConfig(file: string): ModelsConfig {
   }
   return cfg;
 }
+
+/** Whether the provider serves an OpenAI-style GET {baseUrl}/models list. AWS Bedrock does not (its catalog is a separate control-plane API). */
+export const hasModelCatalog = (p: Pick<ProviderCfg, "api">): boolean => p.api !== "bedrock-converse-stream";
 
 export const candidateKey = (c: { provider: string; id: string }) => `${c.provider}/${c.id}`;
 
@@ -179,7 +183,7 @@ export async function preflight(cfg: ModelsConfig, env: NodeJS.ProcessEnv = proc
   const catalogs = new Map<string, string[] | Error>();
   const { unresolved } = resolveProviderUrls(cfg, env);
   for (const [name, p] of Object.entries(cfg.providers)) {
-    if (!providerKey(p, env) || unresolved[name]) continue;
+    if (!providerKey(p, env) || unresolved[name] || !hasModelCatalog(p)) continue;
     try {
       catalogs.set(name, await fetchCatalog(p, env, AbortSignal.timeout(20_000)));
     } catch (e) {
@@ -191,6 +195,7 @@ export async function preflight(cfg: ModelsConfig, env: NodeJS.ProcessEnv = proc
     if (!providerKey(p, env)) return { candidate, status: "no_key", detail: `${p.apiKeyEnv ?? "key"} not set` };
     const missingUrlVar = unresolved[candidate.provider];
     if (missingUrlVar) return { candidate, status: "no_key", detail: missingUrlVar };
+    if (!hasModelCatalog(p)) return { candidate, status: "ok", detail: "no catalog endpoint; the model id is checked by the first call" };
     const cat = catalogs.get(candidate.provider);
     if (cat instanceof Error) return { candidate, status: "catalog_error", detail: cat.message };
     if (cat && !cat.includes(candidate.id)) return { candidate, status: "not_in_catalog" };
