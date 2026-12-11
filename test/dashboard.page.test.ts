@@ -4,24 +4,6 @@ import { PAGE_TEMPLATE, renderPage } from "../src/dashboard/page.ts";
 const page = renderPage("TESTNONCE");
 const css = [...page.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n");
 
-const NAMED = (
-  "aliceblue antiquewhite aqua aquamarine azure beige bisque blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan " +
-  "darkblue darkcyan darkgoldenrod darkgreen darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkturquoise darkviolet deeppink deepskyblue " +
-  "dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod green greenyellow honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon " +
-  "lightblue lightcoral lightcyan lightgoldenrodyellow lightgreen lightpink lightsalmon lightseagreen lightskyblue lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue " +
-  "mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered " +
-  "orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna " +
-  "skyblue slateblue snow springgreen steelblue tan teal thistle tomato turquoise violet wheat whitesmoke yellow yellowgreen linktext visitedtext activetext buttonface highlight highlighttext field accentcolor"
-).split(" ");
-
-/** Hex digits of a #rgb/#rgba/#rrggbb/#rrggbbaa colour -> true if r=g=b. */
-function grayHex(hex: string): boolean {
-  const d = hex.slice(1);
-  if (d.length === 3 || d.length === 4) return d[0] === d[1] && d[1] === d[2];
-  if (d.length === 6 || d.length === 8) return d.slice(0, 2) === d.slice(2, 4) && d.slice(2, 4) === d.slice(4, 6);
-  return false;
-}
-
 describe("dashboard page: static security rules", () => {
   it("has no HTML sinks, javascript: urls, eval or inline handlers", () => {
     for (const sink of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "javascript:"]) expect(page, sink).not.toContain(sink);
@@ -50,16 +32,48 @@ describe("dashboard page: static security rules", () => {
   });
 
   it("stays bounded", () => {
-    expect(page.split("\n").length).toBeLessThan(1100);
+    expect(page.split("\n").length).toBeLessThan(1400);
   });
 });
 
-describe("dashboard page: monochrome theme", () => {
-  it("is light only: no dark scheme and no OS-driven switching", () => {
+describe("dashboard page: theme and layout", () => {
+  const js = [...page.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n");
+
+  it("has a light and a dark palette, defaulting to the OS and remembered per browser", () => {
     expect(css).toContain("color-scheme: light;");
-    expect(css).not.toContain("color-scheme: light dark");
-    expect(css).not.toContain("prefers-color-scheme");
-    expect(css).toContain("--bg: #fff;");
+    expect(css).toMatch(/:root\.dark \{ color-scheme: dark;/);
+    for (const v of ["--bg", "--bg2", "--fg", "--mut", "--acc", "--ok", "--warn", "--bad"]) expect(css).toContain(v + ":");
+    expect(js).toContain("prefers-color-scheme: dark");
+    expect(js).toContain("sf.theme");
+    expect(page).toContain('data-theme="light"');
+    expect(page).toContain('data-theme="dark"');
+  });
+
+  it("uses system font stacks only (no web-font download)", () => {
+    expect(css).toContain("--sans:");
+    expect(css).toContain("--mono:");
+    expect(css).not.toMatch(/@font-face/i);
+  });
+
+  it("respects reduced motion", () => {
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)/);
+    expect(css).toMatch(/@keyframes rise/);
+  });
+
+  it("every card can be minimized, maximized and resized on its own", () => {
+    const cards = [...page.matchAll(/<section class="card[^"]*" data-card="([a-z]+)"/g)].map((m) => m[1]);
+    expect(cards).toEqual(["needs", "list", "detail", "runner", "funnel", "models", "repos", "newwo", "config"]);
+    expect(css).toMatch(/\.card\.min \.cw \{ grid-template-rows: 0fr/);
+    expect(css).toMatch(/\.card\.max \{ position: fixed/);
+    expect(css).toMatch(/\.cb \{[^}]*resize: vertical/);
+    expect(js).toContain("function setMin(");
+    expect(js).toContain("function setMax(");
+  });
+
+  it("shows work orders by pipeline stage, as a module -> task tree, and as a table", () => {
+    for (const v of ["board", "tree", "table"]) expect(page).toContain('data-view="' + v + '"');
+    for (const id of ["board", "tree", "tablev", "rows", "family", "dhead"]) expect(page).toContain('id="' + id + '"');
+    for (const stage of ["Triage", "Spec", "Tests", "Plan", "Implement", "Integrate", "Review", "Deliver", "Decompose"]) expect(js).toContain("l: '" + stage + "'");
   });
 
   it("has the repo onboarding form wired to POST /api/repos", () => {
@@ -68,42 +82,8 @@ describe("dashboard page: monochrome theme", () => {
     expect(page).toContain("confirmRunClientCode");
   });
 
-  it("uses only grey colours in the CSS", () => {
-    expect(css.length).toBeGreaterThan(500);
-    const bad: string[] = [];
-    for (const m of css.matchAll(/#[0-9a-fA-F]+\b/g)) if (!grayHex(m[0])) bad.push(m[0]);
-    for (const m of css.matchAll(/\b(rgba?)\(([^)]*)\)/gi)) {
-      const ch = m[2]!.split(/[\s,/]+/).filter(Boolean).slice(0, 3).map((x) => x.trim());
-      if (!(ch.length === 3 && ch[0] === ch[1] && ch[1] === ch[2])) bad.push(m[0]);
-    }
-    for (const m of css.matchAll(/\b(hsla?)\(([^)]*)\)/gi)) {
-      const ch = m[2]!.split(/[\s,/]+/).filter(Boolean);
-      if (!/^0(%|deg)?$/.test(ch[1] ?? "x")) bad.push(m[0]);
-    }
-    // functional colours other than rgb/hsl/var are not allowed (hwb, lab, lch, oklab, oklch, color-mix, color())
-    for (const m of css.matchAll(/\b(hwb|lab|lch|oklab|oklch|color-mix|color|light-dark)\(/gi)) bad.push(m[0]);
-    // named colours: look at declaration values and selectors-free tokens
-    const decls = [...css.matchAll(/([a-z-]+)\s*:\s*([^;{}]+)(?=;|})/gi)];
-    for (const [, prop, value] of decls) {
-      if (prop!.startsWith("--") && !/^--(bg|fg|mut|bd|bd2|sel|pane)$/.test(prop!)) continue;
-      const stripped = value!.replace(/#[0-9a-fA-F]+\b/g, " ").replace(/"[^"]*"/g, " ").replace(/\b(rgba?|hsla?)\([^)]*\)/gi, " ");
-      for (const tok of stripped.toLowerCase().match(/[a-z]+/g) ?? []) if (NAMED.includes(tok) && !["transparent"].includes(tok)) bad.push(prop + ": " + tok);
-    }
-    expect(bad).toEqual([]);
-  });
-
-  it("rejects the LinkText keyword and detects colour in the checker itself", () => {
-    expect(css).not.toMatch(/linktext/i);
-    expect(grayHex("#fff")).toBe(true);
-    expect(grayHex("#c60")).toBe(false);
-    expect(grayHex("#3a7bd522")).toBe(false);
-    expect(grayHex("#8884")).toBe(true);
-    expect(grayHex("#e33")).toBe(false);
-  });
-
-  it("does not set colour through JS either", () => {
-    const js = /<script[^>]*>([\s\S]*)<\/script>/.exec(page)![1]!;
+  it("never writes inline styles from JS (CSP: nonce'd stylesheet only)", () => {
     expect(js).not.toMatch(/\.style\./);
-    expect(js).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(js).not.toMatch(/setAttribute\(\s*'style'/);
   });
 });
