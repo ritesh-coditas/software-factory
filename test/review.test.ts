@@ -294,3 +294,17 @@ describe("review stage", () => {
     }
   });
 });
+
+describe("dropAllowedScopeFindings (run 5: scope_creep flagged the factory's own locked and pinned tests)", () => {
+  it("drops findings on allowed files and keeps the rest", async () => {
+    const { dropAllowedScopeFindings } = await import("../src/pipeline/review.ts");
+    const findings = [
+      { severity: "major", file: "tests/unit/renderer/all-bills-route.test.ts", message: "new test file not in allowed files" },
+      { severity: "major", file: ".\\tests\\unit\\renderer\\report-screens-format.test.ts", message: "test edited" },
+      { severity: "major", file: "src/other.ts", message: "unrelated refactor" },
+      { severity: "minor", message: "no file" },
+    ];
+    const kept = dropAllowedScopeFindings(findings, ["tests/unit/renderer/all-bills-route.test.ts", "tests/unit/renderer/report-screens-format.test.ts"]);
+    expect(kept.map((f) => f.file)).toEqual(["src/other.ts", undefined]);
+  });
+});

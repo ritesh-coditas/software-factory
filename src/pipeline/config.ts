@@ -112,6 +112,22 @@ export const PipelineConfigSchema = z.object({
       excerptPad: z.number().int().min(0).max(80).default(8),
     })
     .default({}),
+  /**
+   * Agentic authoring: the spec and the acceptance tests are written by a pi session that reads the code itself and
+   * submits through a checked submit_result (the factory re-verifies everything). "oneshot" = the JSON call fed by a scout.
+   */
+  authoring: z
+    .object({
+      spec: z.enum(["oneshot", "agent"]).default("oneshot"),
+      tests: z.enum(["oneshot", "agent"]).default("oneshot"),
+      maxTurns: z.number().int().positive().default(40),
+      maxTokens: z.number().int().positive().default(400_000),
+      timeoutMs: z.number().int().positive().default(20 * 60_000),
+      /** Existing tests shown in full to the test author as the style to copy. */
+      exemplars: z.number().int().min(0).max(4).default(2),
+      exemplarMaxChars: z.number().int().positive().default(6_000),
+    })
+    .default({}),
 });
 export type PipelineConfig = z.output<typeof PipelineConfigSchema>;
 export type PipelineConfigInput = z.input<typeof PipelineConfigSchema>;

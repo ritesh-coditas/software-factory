@@ -12,7 +12,8 @@ export const MOCK_PERSONAS = ["good", "malformed", "loop", "rogue", "nosubmit", 
 export type MockPersona = (typeof MOCK_PERSONAS)[number];
 
 export type Call = { name: string; args: unknown };
-export type Action = { text: string } | { calls: Call[] } | { httpStatus: number };
+/** `truncated`: the reply was cut off at the output cap (finish_reason "length"), as a model that only thinks. */
+export type Action = { text: string; truncated?: boolean } | { calls: Call[] } | { httpStatus: number };
 
 /** Hook for tests: script a model per request. Used by models named `mock-custom*`. */
 export type CustomScript = (ctx: { messages: Array<{ role: string; content?: unknown }>; step: number; model: string }) => Action;
@@ -204,7 +205,7 @@ export async function startMockServer(opts: { custom?: CustomScript } = {}): Pro
           JSON.stringify({
             ...base,
             object: "chat.completion",
-            choices: [{ index: 0, message: { role: "assistant", content: "text" in action ? action.text : null, tool_calls: toolCalls }, finish_reason: toolCalls ? "tool_calls" : "stop" }],
+            choices: [{ index: 0, message: { role: "assistant", content: "text" in action ? action.text : null, tool_calls: toolCalls }, finish_reason: toolCalls ? "tool_calls" : "truncated" in action && action.truncated ? "length" : "stop" }],
             usage,
           }),
         );
@@ -215,7 +216,7 @@ export async function startMockServer(opts: { custom?: CustomScript } = {}): Pro
       const send = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);
       if ("text" in action) {
         send({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: action.text }, finish_reason: null }] });
-        send({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+        send({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "truncated" in action && action.truncated ? "length" : "stop" }] });
       } else {
         send({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: null, tool_calls: toolCalls }, finish_reason: null }] });
         send({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] });

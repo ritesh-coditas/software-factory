@@ -316,3 +316,69 @@ describe("prompt hygiene", () => {
     expect(all).not.toMatch(/FAKE_KEY|API_KEY|apiKey|sk-[A-Za-z0-9]{8,}|Bearer /i);
   });
 });
+
+describe("spec as an agent session (authoring.spec = agent)", () => {
+  it("in-session check rejects invented paths and preservation criteria; the accepted draft is stored; no one-shot call", async () => {
+    const transport = scriptedTransport([]);
+    const checks: string[][] = [];
+    const worker = (async (task: import("../src/worker/types.ts").WorkerTask, model: { provider: string; id: string }) => {
+      expect(task.tools).toEqual(["read", "grep", "find", "ls"]);
+      checks.push(await task.submit!.check({ ...SPEC, affectedAreas: ["src/nowhere/slug.js"], acceptance: [...SPEC.acceptance, { id: "AC-3", given: "other text", when: "slugify is called", then: "the output is unchanged" }], newFiles: [], findings: [] }));
+      checks.push(await task.submit!.check({ ...SPEC, newFiles: [], findings: [{ question: "where is slugify?", answer: "src/slug.js", evidence: ["src/slug.js:1"] }] }));
+      return {
+        taskId: task.id, model: `${model.provider}/${model.id}`, status: "submitted", failure: "none", authored: {}, changedFiles: [], scopeViolations: [], events: [],
+        metrics: { turns: 5, toolCalls: 7, toolErrors: 0, guardBlocks: 0, tokensIn: 4000, tokensOut: 600, cacheRead: 0, costUsd: 0, wallMs: 5 },
+      };
+    }) as unknown as import("../src/pipeline/types.ts").WorkerRunner;
+    fx = await makeFixture({ transport, worker, config: { authoring: { spec: "agent" } } });
+    const wo = fx.newWorkOrder();
+    const r = await specStage({ deps: fx.deps, wo: fx.store.getWorkOrder(wo.id)!, repo: fx.repo });
+    expect(r).toMatchObject({ type: "spec_drafted", payload: { specVersion: 1 } });
+    expect(checks[0]!.join("\n")).toMatch(/src\/nowhere\/slug\.js/);
+    expect(checks[0]!.join("\n")).toMatch(/AC-3 "then" reads as "existing behaviour stays the same"/);
+    expect(checks[1]).toEqual([]);
+    const stored = SpecSchema.parse(fx.store.getArtifact(wo.id, ARTIFACT.spec)!.body);
+    expect(stored.findings?.[0]?.verified).toBe(true);
+    expect(transport.calls).toHaveLength(0);
+  });
+});
+
+describe("criteria that need a rendered screen (no DOM test library)", async () => {
+  const { specDraftProblems } = await import("../src/pipeline/spec.ts");
+  const { treeFromFiles } = await import("../src/pipeline/testrefs.ts");
+  const { renderWord, hasDomTesting } = await import("../src/pipeline/testtiers.ts");
+  const tree = treeFromFiles(["src/slug.js", "package.json"]);
+  const ui = { ...SPEC, acceptance: [...SPEC.acceptance, { id: "AC-3", given: "the new All bills screen", when: "it is opened", then: "it lists every bill and shows the total" }] };
+  it("are rejected in-session when the repo cannot render UI, accepted when it can", () => {
+    expect(specDraftProblems(ui, tree, { domTesting: false }).problems.join()).toMatch(/AC-3 needs a rendered screen \("shows"\)/);
+    expect(specDraftProblems(ui, tree, { domTesting: true }).problems).toEqual([]);
+    expect(specDraftProblems(SPEC, tree, { domTesting: false }).problems).toEqual([]);
+  });
+  it("renderWord / hasDomTesting", () => {
+    expect(renderWord({ when: "the user clicks All bills", then: "x" })).toBe("clicks");
+    expect(renderWord({ when: "EXTRA_SHELL_ROUTES is read", then: "it contains /reports/all-bills" })).toBeUndefined();
+    expect(hasDomTesting("/definitely/not/here")).toBeUndefined();
+  });
+
+  it("a tests_untestable verdict is the spec's rework feedback", async () => {
+    const transport = scriptedTransport([]);
+    let goal = "";
+    const worker = (async (task: import("../src/worker/types.ts").WorkerTask, model: { provider: string; id: string }) => {
+      goal = task.goal;
+      await task.submit!.check({ ...SPEC, newFiles: [], findings: [{ question: "q", answer: "a", evidence: ["src/slug.js:1"] }] });
+      return {
+        taskId: task.id, model: `${model.provider}/${model.id}`, status: "submitted", failure: "none", authored: {}, changedFiles: [], scopeViolations: [], events: [],
+        metrics: { turns: 2, toolCalls: 2, toolErrors: 0, guardBlocks: 0, tokensIn: 10, tokensOut: 1, cacheRead: 0, costUsd: 0, wallMs: 1 },
+      };
+    }) as unknown as import("../src/pipeline/types.ts").WorkerRunner;
+    fx = await makeFixture({ transport, worker, config: { authoring: { spec: "agent" } } });
+    const wo = fx.newWorkOrder();
+    walk(fx, wo.id, [...TO_SPEC_DRAFTING, ["spec_drafted", { specVersion: 1 }], ["spec_approved", { by: "h", specVersion: 1 }]]);
+    fx.store.putArtifact(wo.id, ARTIFACT.spec, SPEC);
+    fx.store.applyTransition(wo.id, "tests_untestable", { reason: "AC-2 cannot be tested", criteria: [{ ac: "AC-2", why: "needs a DOM", suggestion: "assert the exported constant" }] });
+    const r = await specStage({ deps: fx.deps, wo: fx.store.getWorkOrder(wo.id)!, repo: fx.repo });
+    expect(r.type).toBe("spec_drafted");
+    expect(goal).toMatch(/REJECTED \(the test author could not test it\)/);
+    expect(goal).toMatch(/AC-2 cannot be tested here: needs a DOM Suggested instead: assert the exported constant/);
+  });
+});

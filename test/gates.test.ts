@@ -27,6 +27,7 @@ import {
   type ShellRunner,
 } from "../src/gates/index.ts";
 import { GateResultSchema, type GateResult } from "../src/schemas/index.ts";
+import { newDiagnostics, parseDiagnostics } from "../src/gates/diagnostics.ts";
 import { buildRepo } from "./eval-fixture.ts";
 
 const gate = (name: string, over: Partial<GateDef> = {}): GateDef => defineGate({ name, kind: "command", cmd: `cmd-${name}`, phase: "task", timeoutMs: 1000, required: true, ...over });
@@ -84,14 +85,66 @@ describe("runGates (injected runner)", () => {
     expect(f.calls).toEqual(["cmd-ok", "cmd-bad", "cmd-slow", "cmd-killed", "cmd-throw"]);
   });
 
-  it("supports async runners and bounds outputTail to ~2KB keeping the END of the output", async () => {
-    const big = "x".repeat(10_000) + "THE-END";
+  it("supports async runners and bounds outputTail keeping the HEAD (first errors) and the END of the output", async () => {
+    const big = "FIRST-ERROR" + "x".repeat(20_000) + "THE-END";
     const run: ShellRunner = async () => res(1, big);
     const [r] = await runGates({ defs: [gate("a")], cwd: ".", run });
     expect(r!.outputTail!.length).toBeLessThanOrEqual(OUTPUT_TAIL_MAX);
     expect(r!.outputTail!.endsWith("THE-END")).toBe(true);
-    expect(r!.outputTail!.startsWith("...(truncated)")).toBe(true);
+    expect(r!.outputTail!.startsWith("FIRST-ERROR")).toBe(true);
+    expect(r!.outputTail!).toContain("...(truncated)...");
     expect(boundTail("short")).toBe("short");
+  });
+
+  describe("delta judgement when the gate was already red on base (run wo_eb63: ~60 pre-existing typecheck errors)", () => {
+    const cwd = path.resolve("w");
+    const baseOut = [
+      "tests/integration/a.test.ts(3,7): error TS7006: Parameter 'x' implicitly has an 'any' type.",
+      "tests/unit/printing/b.test.ts(9,1): error TS2353: Object literal may only specify known properties.",
+    ].join("\n");
+    const base = parseDiagnostics(baseOut, cwd);
+    const opts = (out: string) => ({ defs: [gate("typecheck")], cwd, run: (() => res(2, out.slice(-50), { out })) as ShellRunner, baseline: { typecheck: "fail" as const }, baseDiagnostics: { typecheck: base } });
+
+    it("only pre-existing errors (even moved to other lines): excused", async () => {
+      const moved = baseOut.replace("(3,7)", "(40,7)");
+      const [r] = await runGates(opts(moved));
+      expect(r).toMatchObject({ status: "fail", baselineBroken: true });
+      expect(r!.detail).toMatch(/no new diagnostics: all 2 were already present on base/);
+    });
+
+    it("an error the candidate added: blamed, listed first, pre-existing ones ignored", async () => {
+      const [r] = await runGates(opts(`${baseOut}\nsrc/renderer/x.tsx(1,1): error TS2322: Type 'string' is not assignable to type 'number'.`));
+      expect(r!.baselineBroken).toBeUndefined();
+      expect(r!.detail).toMatch(/^1 new diagnostic\(s\) not present on base \(2 pre-existing ones ignored\)/);
+      expect(r!.outputTail!.startsWith("new diagnostics:\nsrc/renderer/x.tsx: TS2322 Type 'string'")).toBe(true);
+    });
+
+    it("unparseable output keeps the old all-or-nothing rule", async () => {
+      const [r] = await runGates(opts("something went wrong"));
+      expect(r!.baselineBroken).toBe(true);
+    });
+  });
+
+  describe("parseDiagnostics", () => {
+    it("reads tsc (plain and --pretty) and eslint stylish, relative to cwd, errors only", () => {
+      const cwd = path.resolve("C:/w/repo");
+      const out = [
+        "src/a.ts(1,2): error TS2304: Cannot find name 'x'.",
+        "src/b.ts:3:4 - error TS2339: Property 'split' does not exist on type '{}'.",
+        "",
+        path.join(cwd, "tests", "unit", "c.test.ts"),
+        "  1:1  error    Run autofix to sort these imports!  simple-import-sort/imports",
+        "  2:5  warning  Unexpected console statement  no-console",
+        "",
+        "✖ 2 problems (1 error, 1 warning)",
+      ].join("\n");
+      expect(parseDiagnostics(out, cwd)).toEqual([
+        "src/a.ts|TS2304|Cannot find name 'x'.",
+        "src/b.ts|TS2339|Property 'split' does not exist on type '{}'.",
+        "tests/unit/c.test.ts|simple-import-sort/imports|Run autofix to sort these imports!",
+      ]);
+      expect(newDiagnostics(["a", "a", "b"], ["a"])).toEqual(["a", "b"]);
+    });
   });
 
   it("command gate without cmd is an error result, not a throw", async () => {
@@ -695,6 +748,16 @@ describe("rankCandidates / pickBest", () => {
     expect(rankCandidates([regress])[0]!.disqualified).toBe(true);
   });
 
+  it("among disqualified candidates: real work before an empty diff, then fewer blocking problems (run wo_eb63)", () => {
+    // glm timed out with no change; minimax made the correct one-line fix but typecheck was red; nemotron broke two gates.
+    const empty = cand("u0r0c0-glm", [g("worker", "fail", true, { detail: "worker produced no changes" })], 0, 0, 0, 10);
+    const right = cand("u0r0c1-minimax", [g("build", "pass"), g("typecheck", "fail", true, { detail: "exit code 2" })], 1, 1, 1, 900);
+    const worse = cand("u0r0c2-nemotron", [g("build", "fail"), g("typecheck", "fail", true)], 3, 2, 2, 500);
+    const r = rankCandidates([empty, right, worse]);
+    expect(r.map((x) => x.candidate.id)).toEqual(["u0r0c1-minimax", "u0r0c2-nemotron", "u0r0c0-glm"]);
+    expect(r.every((x) => x.disqualified)).toBe(true);
+  });
+
   it("pickBest: undefined when all disqualified or no candidates; does not mutate input", () => {
     const bad1 = cand("a", [g("t", "fail")]);
     const bad2 = cand("b", [g("t", "error")]);
@@ -716,5 +779,16 @@ describe("rankCandidates / pickBest", () => {
     ]);
     expect(r.map((x) => x.candidate.id)).toEqual(["ok", "nan"]);
     expect(r[0]!.candidate.extra).toBe(2);
+  });
+});
+
+describe("explainRed: ENOENT reads (run wo_eb63 accepted a red caused by reading a guessed path)", async () => {
+  const { explainRed } = await import("../src/gates/red.ts");
+  const out = "FAIL tests/unit/a.test.ts\nError: ENOENT: no such file or directory, open 'C:\\w\\src\\renderer\\pages\\Bills.tsx'\n AssertionError: expected 1 to be 2";
+  it("a read of a missing source file is red for the wrong reason", () => {
+    expect(explainRed(out, 1).kind).toBe("import");
+  });
+  it("a read of a planned new file is the legitimate red", () => {
+    expect(explainRed(out, 1, new Set(["src/renderer/pages/Bills.tsx"])).kind).toBe("assertion");
   });
 });

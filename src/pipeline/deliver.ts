@@ -5,9 +5,9 @@ import { isBlockingFailure, runGates } from "../gates/index.ts";
 import { ReceiptSchema, ReviewVerdictSchema, SpecSchema, type GateResult, type Receipt, type RepoConfig, type ReviewVerdict, type Spec, type WorkOrder } from "../schemas/index.ts";
 import { commitAll, deliveryBranchName, headSha, leftovers, listWorktrees, mergeBaseIsUpToDate, rebaseOnto, refreshRepoCache } from "../vcs/index.ts";
 import { tryGit } from "../vcs/util.ts";
-import { baselineFor, integrationGateDefs, loadBaseGates } from "./gatedefs.ts";
-import { cachePathFor, ensureIntegration, modelsUsed, pinBase, totalUsage } from "./common.ts";
-import { redactSecrets, renderReceiptMarkdown, type ReceiptAttempt, type ReceiptReviewCheck } from "./receipt.ts";
+import { baseDiagnosticsFor, baselineFor, integrationGateDefs, loadBaseGates } from "./gatedefs.ts";
+import { cachePathFor, ENV_ARTIFACT, ensureIntegration, modelsUsed, pinBase, totalUsage } from "./common.ts";
+import { redactSecrets, renderReceiptMarkdown, type ReceiptAttempt, type ReceiptExtra, type ReceiptReviewCheck } from "./receipt.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type BaseArtifact, type IntegrationArtifact, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
 
 /**
@@ -131,6 +131,7 @@ async function deliver(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Pro
     defs: integrationGateDefs(repo, { cmd: acceptance.cmd }, "delivery"),
     cwd: integ.path,
     baseline: baselineFor(repo, loadBaseGates(deps, wo.id)),
+      baseDiagnostics: baseDiagnosticsFor(loadBaseGates(deps, wo.id)),
     run: deps.shell,
     phase: "delivery",
   });
@@ -178,6 +179,7 @@ async function deliver(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Pro
     redEvidence: scrubPaths(acceptance.redEvidence ?? "", deps, repo),
     attemptsSummary: attempts,
     warnings: collectWarnings(deps, repo, models).map((x) => scrubPaths(x, deps, repo)),
+    ...environmentFor(deps, wo.id),
     humanNextSteps: deliveryInstructions(deps, wo, repo, branch),
   });
   const receiptPath = path.join(deps.paths.receiptsDir, wo.id, "receipt.md");
@@ -194,3 +196,12 @@ export const deliverStage: Stage = async ({ deps, wo, repo }) => {
     return escalate(`delivery failed: ${(e as Error).message}`);
   }
 };
+
+/** The environment section of the receipt (install mode): what the gates actually ran with. */
+function environmentFor(deps: PipelineDeps, woId: string): Pick<ReceiptExtra, "environment"> {
+  const env = deps.store.getArtifact<{ toolchain: Record<string, string>; links: string[]; setupCmd: string; warnings: string[] }>(woId, ENV_ARTIFACT)?.body;
+  if (!env) return {};
+  const base = loadBaseGates(deps, woId);
+  const baseGates = Object.fromEntries(Object.entries(base?.results ?? {}).map(([n, r]) => [n, { status: r.status, ...(r.diagnostics?.length ? { diagnostics: r.diagnostics.length } : {}) }]));
+  return { environment: { toolchain: env.toolchain ?? {}, links: env.links ?? [], setupCmd: env.setupCmd ?? "", warnings: env.warnings ?? [], baseGates } };
+}

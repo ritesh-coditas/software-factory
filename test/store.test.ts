@@ -536,3 +536,19 @@ describe("leases", () => {
     expect(a.acquireLease("repo:1", "worker-a", 30_000)).not.toBeNull();
   });
 });
+
+describe("keepLease (run 5: a blocked event loop let the lease expire with no other runner)", () => {
+  it("renews a live lease, re-acquires an expired one nobody took, and fails once another runner holds it", async () => {
+    const { keepLease } = await import("../src/pipeline/orchestrator.ts");
+    const c = { t: Date.parse("2026-01-01T00:00:00.000Z"), now: () => new Date(c.t), advance: (ms: number) => (c.t += ms) };
+    const s = mem({ now: c.now });
+    s.acquireLease("wo:1", "alice", 1_000);
+    expect(keepLease(s, "wo:1", "alice", 1_000)).toBe(true);
+    c.advance(5_000); // expired, nobody else took it
+    expect(keepLease(s, "wo:1", "alice", 1_000)).toBe(true);
+    expect(s.getLease("wo:1")!.owner).toBe("alice");
+    c.advance(5_000);
+    expect(s.acquireLease("wo:1", "bob", 1_000)).toMatchObject({ owner: "bob" });
+    expect(keepLease(s, "wo:1", "alice", 1_000)).toBe(false);
+  });
+});

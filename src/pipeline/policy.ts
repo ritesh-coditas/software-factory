@@ -63,6 +63,7 @@ const REASON_TO_CLASS: Record<Exclude<FailureReason, "none">, FailureClass> = {
   timeout: "timeout",
   stalled_repeat: "stalled",
   stalled_no_tools: "stalled",
+  thinking_loop: "stalled",
   provider_auth: "provider_auth",
   provider_rate_limit: "provider_rate_limit",
   provider_server_error: "provider_server_error",

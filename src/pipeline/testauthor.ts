@@ -2,18 +2,22 @@ import { learningsFor } from "./memory.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { checkRedOnBase } from "../gates/red.ts";
+import { renderTestCmd } from "../eval/testcmd.ts";
+import { checkRedOnBase, type RedOnBaseResult } from "../gates/red.ts";
 import { checkScope, normalizeRepoPath } from "../gates/scopeGate.ts";
 import { SpecSchema, type RepoConfig, type Spec } from "../schemas/index.ts";
 import { commitAll, headSha, leftovers } from "../vcs/hygiene.ts";
 import { tryGit } from "../vcs/util.ts";
-import { clip, ensureIntegration, humanNotesBlock, lastEvent, recordUsage, type Integration } from "./common.ts";
+import { clip, earlierFailuresBlock, ensureIntegration, humanNotesBlock, lastEvent, reasonsSince, recordUsage, type Integration } from "./common.ts";
 import { resolveRoles } from "./config.ts";
 import { buildContextPack } from "./context.ts";
 import { acceptanceCmd, baseGateStatus, type BaseGates, type StaticGateName } from "./gatedefs.ts";
 import { scoutRepo, type ScoutReport } from "./scout.ts";
 import { loadAliases, repoPathRefs, resolveImports, treeFromFiles, underAny, type AliasRule } from "./testrefs.ts";
-import { ARTIFACT, type AcceptanceTestsArtifact, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
+import { ARTIFACT, type AcceptanceTestsArtifact, type ModelRef, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
+import { Type } from "typebox";
+import type { WorkerTask } from "../worker/types.ts";
+import { domTestingNote, hasDomTesting } from "./testtiers.ts";
 
 /** Artifact kind: one entry per test-author attempt (files, command, output tail, red class), used for retry prompts and audit. */
 export const TEST_ATTEMPT_ARTIFACT = "test_attempt";
@@ -192,6 +196,8 @@ function retryBlock(deps: PipelineDeps, woId: string): string | undefined {
   const lines = [`Your PREVIOUS attempt was REJECTED. Reason:\n${clip(reason, 2500)}`];
   const advice = retryAdvice(reason, deps.store.getArtifact<TestAttempt>(woId, TEST_ATTEMPT_ARTIFACT)?.body?.redClass);
   if (advice) lines.push(`What to do: ${advice}`);
+  const history = earlierFailuresBlock(reasonsSince(deps, woId, "tests_invalid", "spec_approved"));
+  if (history) lines.push(history);
   if (prev) {
     lines.push(`Previous files (do not repeat the mistake):\n${clip(prev.files.map((f) => `--- ${f.path}\n${f.content}`).join("\n"), 6000)}`);
     if (prev.cmd) lines.push(`Command that was run: ${prev.cmd}`);
@@ -240,6 +246,7 @@ function buildPrompt(deps: PipelineDeps, wo: { id: string; title: string; intent
     const pinned = [...(scout?.keyFiles.map((f) => f.path) ?? []), ...spec.affectedAreas.map((a) => normalizeRepoPath(a)).filter((a): a is string => !!a && existing.includes(a))];
     pack = buildContextPack({
       repo,
+      codeOnly: true,
       source: { kind: "dir", dir: integ.path },
       query: `${wo.title}\n${wo.intent}\n${spec.problem}\n${spec.acceptance.map((a) => `${a.given} ${a.when} ${a.then}`).join("\n")}`,
       pinnedFiles: pinned,
@@ -347,6 +354,336 @@ export async function staticGateProblems(
   return undefined;
 }
 
+/**
+ * Run the repo's lint auto-fix (`commands.lintFix`, a {files} template) on just the authored files, already written in
+ * `cwd`, and return them with the fixed content read back. The test author cannot run tools, so it otherwise learns one
+ * auto-fixable rule per retry: in a live run 2 of 8 attempts died on import order and redundant type assertions alone.
+ * Never throws; the exit code is ignored (what cannot be fixed is reported by the static gate that follows).
+ */
+export async function autofixAuthoredFiles<F extends { path: string; content: string }>(
+  deps: Pick<PipelineDeps, "shell">,
+  repo: RepoConfig,
+  cwd: string,
+  files: readonly F[],
+): Promise<{ files: F[]; changed: number; changedPaths: string[] }> {
+  const t = repo.commands.lintFix;
+  if (!t || !t.includes("{files}") || files.length === 0) return { files: [...files], changed: 0, changedPaths: [] };
+  try {
+    await deps.shell(renderTestCmd(t, files.map((f) => f.path)), cwd, repo.commands.lint?.timeoutMs ?? 300_000);
+  } catch {
+    return { files: [...files], changed: 0, changedPaths: [] };
+  }
+  const changedPaths: string[] = [];
+  const out = files.map((f) => {
+    const now = readFileIn(cwd, f.path);
+    if (now === undefined || now === f.content) return f;
+    changedPaths.push(f.path);
+    return { ...f, content: now };
+  });
+  return { files: out, changed: changedPaths.length, changedPaths };
+}
+
+/** Retry advice when a gate failed on auto-fixed files: the errors refer to text the model did not write. */
+export function autofixNote(cmd: string, paths: readonly string[]): string {
+  return (
+    `Note: before the gates ran, the repository's lint auto-fix (\`${cmd}\`) rewrote ${paths.join(", ")}, so the errors above may be in code the fixer changed ` +
+    "(for example, a type assertion it removed as unnecessary). Do not resubmit the same construct: write it so it needs no fix, e.g. narrow with a typed helper or String(...) instead of an assertion."
+  );
+}
+
+/** Everything the deterministic verification of authored tests needs (fixed for one stage run). */
+export interface VerifyCtx {
+  deps: PipelineDeps;
+  repo: RepoConfig;
+  spec: Spec;
+  integ: Integration;
+  existing: string[];
+  aliases: AliasRule[];
+  targets: string[];
+  base: BaseGates;
+  woId: string;
+}
+
+export type VerifiedTests =
+  | { ok: true; files: TestFile[]; paths: string[]; cmd: string; red: RedOnBaseResult }
+  | { ok: false; reason: string; attempt: Omit<TestAttempt, "reason"> };
+
+/**
+ * The factory's verdict on a set of authored test files (one-shot JSON or an agent session; same rules either way):
+ * harness checks, lint auto-fix, red for the right reason on base, every file red on its own, static gates clean.
+ * The files are (re)written on the integration worktree. `resetOnFail` puts the worktree back at base on rejection;
+ * an agent session keeps its files so it can fix them in place.
+ */
+export async function verifyAuthoredTests(ctx: VerifyCtx, raw: TestFile[], opts: { resetOnFail: boolean }): Promise<VerifiedTests> {
+  const { deps, repo, spec, integ, existing, aliases, targets, base } = ctx;
+  const fail = (reason: string, attempt: Omit<TestAttempt, "reason">): VerifiedTests => {
+    if (opts.resetOnFail) resetToBase(integ);
+    return { ok: false, reason, attempt };
+  };
+  // 1. Harness checks, before anything touches the disk.
+  const check = checkTestFiles({ files: raw, spec, testDirs: repo.map.testDirs, existing, maxFileChars: deps.config.testAuthor.maxFileChars, aliases, targets });
+  if (!check.ok) return { ok: false, reason: `harness check failed: ${check.violations.join("; ")}`, attempt: { files: raw } };
+  let files = check.files;
+  const paths = files.map((f) => f.path);
+
+  // 2. Write them on the integration worktree and require "red for the right reason".
+  for (const f of files) {
+    const abs = path.join(integ.path, f.path);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, f.content);
+  }
+  // 2a. Let the repo's own linter fix what it can before anything judges the files, and keep the fixed text.
+  const fixedFiles = await autofixAuthoredFiles(deps, repo, integ.path, files);
+  if (fixedFiles.changed > 0) deps.log(`test author ${ctx.woId}: lint auto-fix changed ${fixedFiles.changed} of ${files.length} file(s)`);
+  files = fixedFiles.files;
+  const cmd = acceptanceCmd(repo, paths)!;
+  const tree = treeFromFiles(existing);
+  const plannedModules = new Set(files.flatMap((f) => resolveImports(f.content, f.path, tree, aliases, new Set(spec.newFiles ?? [])).filter((i) => i.planned).map((i) => i.spec)));
+  for (const n of spec.newFiles ?? []) plannedModules.add(n);
+  const red = await checkRedOnBase({ run: deps.shell, cmd, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs, plannedModules });
+  if (!red.ok) return fail(`${red.detail}\n${clip(red.outputTail, 1500)}`, { files, cmd, outputTail: red.outputTail, redClass: red.reason });
+
+  // 2b. Every file must be red on its own (a file that already passes asserts nothing new), when the runner takes file args.
+  if (files.length > 1 && repo.commands.testTargeted?.includes("{files}")) {
+    for (const f of files) {
+      const one = await checkRedOnBase({ run: deps.shell, cmd: acceptanceCmd(repo, [f.path])!, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs, plannedModules });
+      if (one.reason === "not_red") return fail(`"${f.path}" passes on base on its own: it tests nothing new (tautological)`, { files, cmd, outputTail: one.outputTail, redClass: "not_red" });
+    }
+  }
+
+  // 2c. The tests must pass the repo's own static gates wherever the base does: the files are locked afterwards.
+  const stat = await staticGateProblems(deps, repo, integ.path, paths, base, plannedModules);
+  if (stat) {
+    const fixNote = fixedFiles.changed > 0 ? `\n${autofixNote(repo.commands.lintFix!, fixedFiles.changedPaths)}` : "";
+    return fail(`your test files break the repository's ${stat.gate} (\`${stat.cmd}\`):\n${clip(stat.errors, 2000)}${fixNote}`, { files, cmd: stat.cmd, outputTail: stat.errors, redClass: "static" });
+  }
+  return { ok: true, files, paths, cmd, red };
+}
+
+const GENERIC_SEGMENTS = new Set(["src", "lib", "app", "test", "tests", "unit", "spec", "index", "ts", "tsx", "js", "jsx", "mjs", "py", "the", "e2e", "integration"]);
+const pathWords = (p: string) => p.toLowerCase().split(/[\\/._-]+/).filter((w) => w.length > 2 && !GENERIC_SEGMENTS.has(w));
+
+/** Existing tests that look most like the code under test (shared path words), shortest first on ties. */
+export function pickExemplarTests(tests: readonly string[], targets: readonly string[], n: number, read?: (p: string) => string | undefined): string[] {
+  const words = new Set(targets.flatMap(pathWords));
+  const stems = targets.map((t) => t.replace(/\.(m|c)?[jt]sx?$/, "").split("/").pop()!).filter((x) => x.length > 2);
+  // A test that already imports a file under change shows how that code is tested here (run 5: navigation.test.ts
+  // tests the route tables as plain data, the pattern a node-only tier needs).
+  const imports = (t: string) => {
+    const text = read?.(t);
+    return text ? stems.filter((st) => new RegExp(`from\\s+['"][^'"]*/${st.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}['"]`).test(text)).length : 0;
+  };
+  return [...tests]
+    .filter((t) => !/(^|\/)(e2e|playwright)(\/|$)/i.test(t))
+    .map((t) => ({ t, score: pathWords(t).filter((w) => words.has(w)).length + 3 * imports(t) }))
+    .sort((a, b) => b.score - a.score || a.t.length - b.t.length || a.t.localeCompare(b.t))
+    .slice(0, n)
+    .map((x) => x.t);
+}
+
+/**
+ * The code the spec cited (finding evidence "path:line(-line)"), with line numbers and a little context, merged per
+ * file. The spec session already read it; without it the test author re-read the same five files for 40 turns (run 5 R5-2).
+ */
+export function evidenceExcerpts(root: string, spec: Spec, opts: { pad?: number; maxRangeLines?: number; maxChars?: number } = {}): string {
+  const pad = opts.pad ?? 8;
+  const maxRange = opts.maxRangeLines ?? 60;
+  const maxChars = opts.maxChars ?? 14_000;
+  const ranges = new Map<string, Array<[number, number]>>();
+  for (const ev of (spec.findings ?? []).flatMap((f) => f.evidence)) {
+    const m = /^(.+?):(\d+)(?:-(\d+))?$/.exec(ev.replace(/\\/g, "/"));
+    if (!m) continue;
+    const a = Number(m[2]);
+    const b = Math.min(Number(m[3] ?? m[2]), a + maxRange - 1);
+    const list = ranges.get(m[1]!) ?? [];
+    list.push([Math.max(1, a - pad), b + pad]);
+    ranges.set(m[1]!, list);
+  }
+  const parts: string[] = [];
+  let used = 0;
+  for (const [file, list] of ranges) {
+    const text = readFileIn(root, file);
+    if (text === undefined) continue;
+    const lines = text.split(/\r?\n/);
+    list.sort((x, y) => x[0] - y[0]);
+    const merged: Array<[number, number]> = [];
+    for (const r of list) {
+      const last = merged.at(-1);
+      if (last && r[0] <= last[1] + 1) last[1] = Math.max(last[1], r[1]);
+      else merged.push([r[0], r[1]]);
+    }
+    const body = merged
+      .map(([a, b]) => lines.slice(a - 1, Math.min(b, lines.length)).map((l, i) => `${String(a + i).padStart(4)}| ${l}`).join("\n"))
+      .join("\n   ...\n");
+    const block = `--- ${file}\n${body}`;
+    if (used + block.length > maxChars) {
+      parts.push(`--- ${file} (not shown: excerpt budget used up; read it if needed)`);
+      continue;
+    }
+    used += block.length;
+    parts.push(block);
+  }
+  return parts.join("\n\n");
+}
+
+const AGENT_SYSTEM = `ROLE: test_author
+You write automated ACCEPTANCE TESTS for one software work request, inside the real repository, BEFORE the code is changed. No human is available.
+How to work:
+1. Read the code each acceptance criterion names: grep for its labels / names / routes, read the lines around each hit. Read the example tests.
+2. Write NEW test files with the write tool, in the test directory, copying the example tests' style exactly (imports, path aliases, helpers, typing, environment).
+3. Run your tests with the command you are given. They must FAIL now with an ASSERTION failure (expected X, got Y). A syntax error, a bad import or a missing file is the WRONG red: fix it.
+4. Run the typecheck / lint commands you are given and fix every error in YOUR files.
+5. Call submit_result with the paths of your test files. The factory re-runs every check; if it answers NOT accepted, fix the problems and submit again.
+Rules:
+- Every acceptance criterion AC-n has at least one test whose NAME starts with its id, e.g. it('AC-1 shows all bills', ...). Do not invent extra behaviour.
+- Assert the NEW behaviour the spec asks for, with concrete inputs and exact expected outputs. Never assert today's behaviour; a criterion that only says something stays unchanged cannot fail today: test the new behaviour instead.
+- Import the real code under test (the files the criterion names) with its real export names: open the file and check before importing. You may import exactly the paths listed under "Files the change will create" even though they do not exist yet.
+- Test only what runs in the repository's test environment (if the unit tests run in plain node, test pure functions/config/route data, not rendered DOM).
+- Prefer calling real functions over regex checks on source text; never read a file that does not exist.
+- Assert ONLY what the criterion says; a correct change must pass without breaking unrelated existing behaviour.
+- Create NEW test files only; never modify existing files or source code.
+- If a criterion CANNOT be tested in this repository's test setup (e.g. it needs a rendered screen and the tests cannot render UI), do not keep trying: call submit_result with files: [] and untestable: [{ac, why, suggestion}] (suggest a testable restatement). The criterion goes back to the spec writer.
+- Read files with read / grep / outline (not bash cat / sed); use bash only to run tests and checks. Do not re-read code already shown to you in the task.
+- No network, no randomness, no sleeping, no secrets.`;
+
+/** The test author as a pi session: it reads the code, writes and runs its tests, and submits; the factory verifies in-session. */
+async function authorTestsWithAgent(
+  ctx: VerifyCtx,
+  wo: { id: string; title: string; intent: string },
+  model: ModelRef,
+  cmdExample: string,
+): Promise<{
+  verified?: Extract<VerifiedTests, { ok: true }>;
+  untestable?: Array<{ ac: string; why: string; suggestion?: string }>;
+  reason?: string;
+  lastAttempt?: Omit<TestAttempt, "reason">;
+  usage: { tokensIn: number; tokensOut: number; usd: number };
+  model: string;
+}> {
+  const { deps, repo, spec, integ, existing } = ctx;
+  const cfg = deps.config.authoring;
+  const modelName = `${model.provider}/${model.id}`;
+  const existingTests = existing.filter((f) => isTestPath(f, repo.map.testDirs));
+  const exemplars = pickExemplarTests(existingTests, ctx.targets, cfg.exemplars, (p) => readFileIn(integ.path, p));
+  const domNote = domTestingNote(hasDomTesting(integ.path));
+  const exemplarText = exemplars
+    .map((p) => {
+      const t = readFileIn(integ.path, p);
+      return t ? `--- ${p}\n${clip(t, cfg.exemplarMaxChars)}` : "";
+    })
+    .filter(Boolean)
+    .join("\n\n");
+  const staticCmds = (["typecheck", "lint"] as const)
+    .map((g) => repo.commands[g]?.cmd)
+    .filter((c): c is string => !!c);
+  const notes = humanNotesBlock(deps, wo.id);
+  const goal = [
+    `# Work request\nTitle: ${wo.title}\n${clip(wo.intent, 4000)}`,
+    ...(notes ? [notes] : []),
+    `# Spec\n${specText(spec)}`,
+    ...(spec.findings?.length ? [`# Verified facts about the code\n${spec.findings.map((f) => `- ${f.question} -> ${f.answer}${f.evidence.length ? ` (evidence: ${f.evidence.join(", ")})` : ""}`).join("\n")}`] : []),
+    ...(spec.affectedAreas.length ? [`# Files the change will edit\n${spec.affectedAreas.join("\n")}`] : []),
+    ...((() => {
+      const ex = evidenceExcerpts(integ.path, spec);
+      return ex ? [`# Code the spec cites (verified excerpts with line numbers; do not re-read these lines)\n${ex}`] : [];
+    })()),
+    ...(spec.newFiles?.length ? [`# Files the change will create (they do NOT exist yet; you may import exactly these paths)\n${spec.newFiles.join("\n")}`] : []),
+    [
+      "# Test setup",
+      `- run your tests with: ${cmdExample.replace("{files}", "<your test files>")}`,
+      ...(staticCmds.length ? [`- static checks your files must pass: ${staticCmds.join("  |  ")}`] : []),
+      ...(repo.commands.lintFix ? [`- the factory runs this auto-fix on your files before checking: ${repo.commands.lintFix.replace("{files}", "<your files>")}`] : []),
+      `- test directories: ${repo.map.testDirs.join(", ") || "test/"}`,
+      ...(domNote ? [`- ${domNote}`] : []),
+      `- at most ${deps.config.testAuthor.maxFiles} files, each at most ${deps.config.testAuthor.maxFileChars} characters`,
+    ].join("\n"),
+    ...(exemplarText ? [`# Example tests from this repository (copy their style, imports and environment)\n${exemplarText}`] : []),
+    ...(repo.brief ? [`# Repository brief\n${repo.brief}`] : []),
+  ];
+  const retry = retryBlock(deps, wo.id);
+  if (retry) goal.push(`# Earlier sessions\n${retry}`);
+
+  let verified: Extract<VerifiedTests, { ok: true }> | undefined;
+  let lastAttempt: Omit<TestAttempt, "reason"> | undefined;
+  let untestable: Array<{ ac: string; why: string; suggestion?: string }> | undefined;
+  const whitelist = [...new Set([...repo.map.testDirs.map((d) => `${d.replace(/\\/g, "/").replace(/\/+$/, "")}/**`), "**/__tests__/**", "**/*.test.*", "**/*.spec.*", "test/**", "tests/**"])];
+  const task: WorkerTask = {
+    id: "test_author",
+    cwd: integ.path,
+    mode: "author",
+    goal: goal.join("\n\n"),
+    systemPrompt: AGENT_SYSTEM,
+    tools: ["read", "grep", "find", "ls", "write", "edit", "bash"],
+    filesWhitelist: whitelist,
+    protectedFiles: existingTests.map((p) => p.replace(/[*?]/g, "?")),
+    budget: { maxTurns: cfg.maxTurns, maxTokens: cfg.maxTokens, timeoutMs: cfg.timeoutMs },
+    retry: { maxRetries: deps.config.worker.providerRetries, baseDelayMs: deps.config.worker.providerRetryBaseMs },
+    ...(repo.commands.lintFile ? { editCheckCmd: repo.commands.lintFile } : {}),
+    exploreNudgeAt: Math.max(8, Math.floor(cfg.maxTurns * 0.3)),
+    submit: {
+      label: "Submit acceptance tests",
+      description: "Finish: submit the NEW test files you wrote (repo-relative paths). The factory runs them and the static checks; problems come back to you.",
+      guidelines: ["Only submit after you ran your tests and saw them fail with assertion failures."],
+      parameters: Type.Object({
+        files: Type.Array(Type.String({ description: "Repo-relative path of a test file you wrote" }), { description: "Your new test files" }),
+        notes: Type.Optional(Type.String({ description: "One sentence on what the tests cover" })),
+        untestable: Type.Optional(
+          Type.Array(
+            Type.Object({
+              ac: Type.String({ description: "AC id, e.g. AC-4" }),
+              why: Type.String({ description: "Why it cannot be tested in this repository's test setup" }),
+              suggestion: Type.Optional(Type.String({ description: "A testable restatement of the criterion" })),
+            }),
+            { description: "ONLY when criteria cannot be tested here: submit with files: [] and list them" },
+          ),
+        ),
+      }),
+      check: async (payload) => {
+        const p = payload as { files?: unknown; untestable?: Array<{ ac?: unknown; why?: unknown; suggestion?: unknown }> };
+        const list = Array.isArray(p.files) ? p.files.map(String) : [];
+        if (list.length === 0 && Array.isArray(p.untestable) && p.untestable.length > 0) {
+          const ids = new Set(spec.acceptance.map((a) => a.id));
+          const items = p.untestable.map((u) => ({ ac: String(u.ac ?? ""), why: String(u.why ?? "").trim(), ...(u.suggestion ? { suggestion: String(u.suggestion) } : {}) }));
+          const bad = items.filter((u) => !ids.has(u.ac) || u.why.length < 10);
+          if (bad.length) return [`untestable: every entry needs a real criterion id (${[...ids].join(", ")}) and a reason (at least a sentence)`];
+          untestable = items;
+          return [];
+        }
+        if (list.length === 0) return ["files is empty: list the test files you wrote (or, if criteria cannot be tested here, submit files: [] with untestable)"];
+        const raw: TestFile[] = [];
+        const missing: string[] = [];
+        for (const f of list) {
+          const rel = f.replace(/\\/g, "/").replace(/^\.\//, "");
+          const content = readFileIn(integ.path, rel);
+          if (content === undefined) missing.push(`"${rel}" does not exist: write it first`);
+          else raw.push({ path: rel, content });
+        }
+        if (missing.length) return missing;
+        const v = await verifyAuthoredTests(ctx, raw, { resetOnFail: false });
+        if (v.ok) {
+          verified = v;
+          return [];
+        }
+        verified = undefined;
+        lastAttempt = v.attempt;
+        deps.log(`test author ${wo.id}: in-session check rejected: ${clip(v.reason, 200)}`);
+        const advice = retryAdvice(v.reason, v.attempt.redClass);
+        return [clip(v.reason, 3000), ...(advice ? [`What to do: ${advice}`] : [])];
+      },
+    },
+  };
+  const n = deps.store.listAttempts(wo.id, { taskId: "test_author" }).length + 1;
+  const transcriptPath = path.join(deps.paths.transcriptsDir, wo.id, "test_author", `session-${n}.jsonl`);
+  fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
+  deps.log(`test author ${wo.id}: agent session with ${modelName}`);
+  const r = await deps.worker(task, model, { agentDir: deps.paths.agentDir, transcriptPath });
+  const usage = { tokensIn: r.metrics.tokensIn, tokensOut: r.metrics.tokensOut, usd: r.metrics.costUsd };
+  if (r.authored !== undefined && verified) return { verified, usage, model: modelName };
+  if (r.authored !== undefined && untestable) return { untestable, usage, model: modelName };
+  const why = r.lastRejection?.length ? `last check: ${r.lastRejection.join("; ")}` : r.error ? `error: ${clip(r.error, 300)}` : "no accepted submit";
+  return { reason: `test author session ended without accepted tests (${r.status}${r.failure !== "none" ? `/${r.failure}` : ""}; ${r.metrics.turns} turns): ${why}`, lastAttempt, usage, model: modelName };
+}
+
 export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageResult> => {
   const escalate = (reason: string, usage?: StageResult["usage"]): StageResult => ({ type: "escalate", payload: { reason }, usage });
   try {
@@ -367,11 +704,37 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
     const base = await baseGateStatus(deps, wo.id, repo, integ.path, integ.baseSha);
     const aliases = loadAliases((rel) => readFileIn(integ.path, rel), existing.filter((f) => !f.includes("/")));
     const targets = [...spec.affectedAreas, ...(spec.newFiles ?? []), ...(spec.findings ?? []).flatMap((f) => f.evidence.map((e) => e.replace(/:\d+(?:-\d+)?$/, "")))].filter((t) => !isTestPath(t, repo.map.testDirs));
+    const ctx: VerifyCtx = { deps, repo, spec, integ, existing, aliases, targets, base, woId: wo.id };
 
     const retries = deps.store.listEvents(wo.id).filter((e) => e.type === "tests_invalid").length;
     const primary = roles[retries % roles.length]!;
     const fallbackModels = roles.filter((m) => m !== primary);
     const cmdExample = repo.commands.testTargeted ?? repo.commands.test?.cmd ?? "(unknown)";
+
+    // 3. Keep only the authored files, commit them on the integration branch (every candidate inherits them).
+    const accept = (v: Extract<VerifiedTests, { ok: true }>, model: string, usage: StageResult["usage"], notes?: string): StageResult => {
+      dropRunSideEffects(integ, new Set(v.paths));
+      const commitSha = commitAll(integ.path, `factory: acceptance tests for ${wo.id}`) ?? headSha(integ.path);
+      deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { files: v.files, cmd: v.cmd, outputTail: v.red.outputTail, redClass: v.red.reason, model, notes });
+      const body: AcceptanceTestsArtifact = { files: v.paths, cmd: v.cmd, specVersion: specArt.version, commitSha, redEvidence: v.red.outputTail };
+      deps.store.putArtifact(wo.id, ARTIFACT.acceptanceTests, body);
+      return { type: "tests_authored", payload: { testFiles: v.paths }, actor: "model", usage };
+    };
+
+    if (deps.config.authoring.tests === "agent") {
+      const out = await authorTestsWithAgent(ctx, wo, primary, cmdExample);
+      recordUsage(deps, wo.id, "test_author", out.model, out.usage, out.verified ? "passed" : "failed");
+      if (out.verified) return accept(out.verified, out.model, out.usage);
+      if (out.untestable) {
+        resetToBase(integ);
+        const reason = `the test author reports ${out.untestable.length} criterion/criteria that cannot be tested in this repository's test setup: ${out.untestable.map((u) => u.ac).join(", ")}`;
+        deps.log(`test author ${wo.id}: ${reason}; back to the spec`);
+        return { type: "tests_untestable", payload: { reason, criteria: out.untestable }, actor: "model", usage: out.usage };
+      }
+      resetToBase(integ);
+      deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { ...(out.lastAttempt ?? { files: [] }), reason: out.reason, model: out.model });
+      return { type: "tests_invalid", payload: { reason: out.reason! }, actor: "model", usage: out.usage };
+    }
 
     // Look before writing: a read-only scout finds the real files and lines (reused on retries of the same spec).
     const scout = await scoutRepo(deps, {
@@ -404,59 +767,12 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       return escalate(msg, res.usage);
     }
     const usage = res.usage;
-    const putAttempt = (a: TestAttempt) => deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { ...a, model: res.model, notes: res.value.notes });
-    const invalid = (reason: string, a: Omit<TestAttempt, "reason">): StageResult => {
-      putAttempt({ ...a, reason });
-      return { type: "tests_invalid", payload: { reason }, actor: "model", usage };
-    };
-
-    // 1. Harness checks, before anything touches the disk.
-    const check = checkTestFiles({ files: res.value.files, spec, testDirs: repo.map.testDirs, existing, maxFileChars: deps.config.testAuthor.maxFileChars, aliases, targets });
-    if (!check.ok) return invalid(`harness check failed: ${check.violations.join("; ")}`, { files: res.value.files });
-    const files = check.files;
-    const paths = files.map((f) => f.path);
-
-    // 2. Write them on the integration worktree (pristine base) and require "red for the right reason".
-    for (const f of files) {
-      const abs = path.join(integ.path, f.path);
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs, f.content);
+    const v = await verifyAuthoredTests(ctx, res.value.files, { resetOnFail: true });
+    if (!v.ok) {
+      deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { ...v.attempt, reason: v.reason, model: res.model, notes: res.value.notes });
+      return { type: "tests_invalid", payload: { reason: v.reason }, actor: "model", usage };
     }
-    const cmd = acceptanceCmd(repo, paths)!;
-    const tree = treeFromFiles(existing);
-    const plannedModules = new Set(files.flatMap((f) => resolveImports(f.content, f.path, tree, aliases, new Set(spec.newFiles ?? [])).filter((i) => i.planned).map((i) => i.spec)));
-    const red = await checkRedOnBase({ run: deps.shell, cmd, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs, plannedModules });
-    if (!red.ok) {
-      resetToBase(integ);
-      return invalid(`${red.detail}\n${clip(red.outputTail, 1500)}`, { files, cmd, outputTail: red.outputTail, redClass: red.reason });
-    }
-
-    // 2b. Every file must be red on its own (a file that already passes asserts nothing new), when the runner takes file args.
-    if (files.length > 1 && repo.commands.testTargeted?.includes("{files}")) {
-      for (const f of files) {
-        const one = await checkRedOnBase({ run: deps.shell, cmd: acceptanceCmd(repo, [f.path])!, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs, plannedModules });
-        if (one.reason === "not_red") {
-          resetToBase(integ);
-          return invalid(`"${f.path}" passes on base on its own: it tests nothing new (tautological)`, { files, cmd, outputTail: one.outputTail, redClass: "not_red" });
-        }
-      }
-    }
-
-    // 2c. The tests must pass the repo's own static gates (typecheck, lint) wherever the base does: the files are locked
-    // afterwards, so a type/lint error in them would fail every candidate's required gates forever.
-    const stat = await staticGateProblems(deps, repo, integ.path, paths, base, plannedModules);
-    if (stat) {
-      resetToBase(integ);
-      return invalid(`your test files break the repository's ${stat.gate} (\`${stat.cmd}\`):\n${clip(stat.errors, 2000)}`, { files, cmd: stat.cmd, outputTail: stat.errors, redClass: "static" });
-    }
-
-    // 3. Keep only the authored files, commit them on the integration branch (every candidate inherits them).
-    dropRunSideEffects(integ, new Set(paths));
-    const commitSha = commitAll(integ.path, `factory: acceptance tests for ${wo.id}`) ?? headSha(integ.path);
-    putAttempt({ files, cmd, outputTail: red.outputTail, redClass: red.reason });
-    const body: AcceptanceTestsArtifact = { files: paths, cmd, specVersion: specArt.version, commitSha, redEvidence: red.outputTail };
-    deps.store.putArtifact(wo.id, ARTIFACT.acceptanceTests, body);
-    return { type: "tests_authored", payload: { testFiles: paths }, actor: "model", usage };
+    return accept(v, res.model, usage, res.value.notes);
   } catch (e) {
     return escalate(`test author crashed: ${(e as Error).message}`);
   }

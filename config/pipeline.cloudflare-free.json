@@ -1,0 +1,69 @@
+{
+  "_comment": "Free Cloudflare Workers AI models only: coder-side roles on @cf/zai-org/glm-4.7-flash, reviewer on @cf/google/gemma-4-26b-a4b-it (different family from the coders, as review.ts requires). Select with FACTORY_PIPELINE=config/pipeline.cloudflare-free.json. Unverified end to end.",
+  "bestOfN": 1,
+  "maxFixRounds": 2,
+  "llm": {
+    "timeoutMs": 180000,
+    "maxRepairs": 2,
+    "temperature": 0.2,
+    "maxTokens": 4096
+  },
+  "scout": {
+    "enabled": true,
+    "maxTurns": 16,
+    "timeoutMs": 480000,
+    "maxChars": 16000
+  },
+  "worker": {
+    "maxTurns": 40,
+    "maxTokens": 400000,
+    "timeoutMs": 900000,
+    "providerRetries": 6,
+    "providerRetryBaseMs": 8000,
+    "exploreNudgeAt": 12
+  },
+  "roles": {
+    "triage": [
+      {
+        "provider": "cloudflare",
+        "id": "@cf/zai-org/glm-4.7-flash"
+      }
+    ],
+    "spec": [
+      {
+        "provider": "cloudflare",
+        "id": "@cf/zai-org/glm-4.7-flash"
+      }
+    ],
+    "testAuthor": [
+      {
+        "provider": "cloudflare",
+        "id": "@cf/zai-org/glm-4.7-flash"
+      }
+    ],
+    "planner": [
+      {
+        "provider": "cloudflare",
+        "id": "@cf/zai-org/glm-4.7-flash"
+      }
+    ],
+    "coder": [
+      {
+        "provider": "cloudflare",
+        "id": "@cf/zai-org/glm-4.7-flash"
+      }
+    ],
+    "scout": [
+      {
+        "provider": "cloudflare",
+        "id": "@cf/zai-org/glm-4.7-flash"
+      }
+    ],
+    "reviewer": [
+      {
+        "provider": "cloudflare",
+        "id": "@cf/google/gemma-4-26b-a4b-it"
+      }
+    ]
+  }
+}

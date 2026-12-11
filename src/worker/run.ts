@@ -12,10 +12,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai/compat";
 import { classifyError } from "../models/failure.ts";
-import { createFactoryGuard, newGuardState, scrubEnv, withVenvPath, type GuardOptions } from "./guard.ts";
+import { createFactoryGuard, hasResult, newGuardState, scrubEnv, withVenvPath, type GuardOptions } from "./guard.ts";
 import { buildSystemPrompt, buildUserPrompt } from "./prompt.ts";
 import { matchesAny } from "./scope.ts";
-import { isReadOnlyMode, type FailureReason, type WorkerResult, type WorkerStatus, type WorkerTask } from "./types.ts";
+import { isReadOnlyTask, type FailureReason, type WorkerResult, type WorkerStatus, type WorkerTask } from "./types.ts";
 
 export type ThinkingLevelName = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
@@ -45,8 +45,8 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   const modelName = `${model.provider}/${model.id}`;
   fs.mkdirSync(agentDir, { recursive: true });
 
-  const scout = isReadOnlyMode(task.mode);
-  const systemPrompt = buildSystemPrompt(task.mode ?? "code");
+  const scout = isReadOnlyTask(task);
+  const systemPrompt = task.mode === "author" && task.systemPrompt ? task.systemPrompt : buildSystemPrompt(task.mode ?? "code");
   const resourceLoader = new DefaultResourceLoader({
     cwd: task.cwd,
     agentDir,
@@ -73,7 +73,7 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
     thinkingLevel: opts.thinkingLevel ?? "off",
     modelRuntime,
     resourceLoader,
-    tools: [...(scout ? SCOUT_TOOLS : (task.tools ?? DEFAULT_TOOLS)), "submit_result"],
+    tools: [...(scout ? (task.mode === "author" && task.tools ? task.tools : SCOUT_TOOLS) : (task.tools ?? DEFAULT_TOOLS)), "outline", "submit_result"],
     // A scout never gets bash (not even the scrubbed one) and never gets anything that writes.
     ...(scout ? { excludeTools: ["bash", "edit", "write"] } : { customTools: [bash as unknown as ToolDefinition] }),
     sessionManager: SessionManager.inMemory(task.cwd),
@@ -133,7 +133,7 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   const providerError = thrown ?? (lastAssistant?.stopReason === "error" ? lastAssistant.errorMessage : undefined);
   let status: WorkerStatus;
   let failure: FailureReason = "none";
-  if (state.submitted || state.scout || state.explore) {
+  if (hasResult(state)) {
     status = "submitted";
   } else if (timedOut || state.abortReason === "timeout") {
     status = "timeout";
@@ -144,6 +144,9 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   } else if (state.abortReason === "stalled_repeat") {
     status = "stalled";
     failure = "stalled_repeat";
+  } else if (state.abortReason === "thinking_loop") {
+    status = "stalled";
+    failure = "thinking_loop";
   } else if (providerError) {
     status = "error";
     failure = classifyError(providerError);
@@ -160,6 +163,8 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
     submitted: state.submitted,
     ...(state.scout ? { scout: state.scout } : {}),
     ...(state.explore ? { explore: state.explore } : {}),
+    ...(state.authored !== undefined ? { authored: state.authored } : {}),
+    ...(state.lastRejection ? { lastRejection: state.lastRejection } : {}),
     changedFiles,
     scopeViolations: violations,
     metrics: {

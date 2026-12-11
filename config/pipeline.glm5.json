@@ -1,0 +1,84 @@
+{
+  "_comment": "Copy of config/pipeline.minimax.json with every role except the reviewer on GLM 5 via AWS Bedrock (zai.glm-5, ON_DEMAND in ap-south-1). Created 2026-12-12 mid run 5 because NIM minimax hit too many 429s. Agentic authoring on (authoring.spec/tests = agent). Reviewer bedrock openai.gpt-oss-120b-1:0 (different family from the coder). Select with FACTORY_PIPELINE=config/pipeline.glm5.json; needs AWS_REGION=ap-south-1 + AWS_BEARER_TOKEN_BEDROCK. Live probe 2026-12-12: bugfix_paginate pass, 8 turns.",
+  "bestOfN": 1,
+  "maxFixRounds": 2,
+  "llm": {
+    "timeoutMs": 180000,
+    "maxRepairs": 2,
+    "temperature": 0.2,
+    "maxTokens": 4096
+  },
+  "scout": {
+    "enabled": true,
+    "maxTurns": 16,
+    "timeoutMs": 480000,
+    "maxChars": 16000
+  },
+  "worker": {
+    "maxTurns": 40,
+    "maxTokens": 400000,
+    "timeoutMs": 900000,
+    "providerRetries": 6,
+    "providerRetryBaseMs": 8000,
+    "exploreNudgeAt": 12
+  },
+  "authoring": {
+    "spec": "agent",
+    "tests": "agent",
+    "maxTurns": 40,
+    "maxTokens": 400000,
+    "timeoutMs": 1200000,
+    "exemplars": 2,
+    "exemplarMaxChars": 6000
+  },
+  "roles": {
+    "triage": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "spec": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "testAuthor": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "planner": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "coder": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "scout": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "reviewer": [
+      {
+        "provider": "bedrock",
+        "id": "openai.gpt-oss-120b-1:0"
+      }
+    ],
+    "explorer": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ]
+  }
+}

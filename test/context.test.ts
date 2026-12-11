@@ -289,3 +289,29 @@ describe("buildContextPack", () => {
     }
   });
 });
+
+describe("densestWindowStart / codeOnly (run wo_eb63: the link at line 218 was cut off; design docs filled the pack)", () => {
+  it("centres on the densest cluster of hits, not the first hit", async () => {
+    const { densestWindowStart } = await import("../src/pipeline/context.ts");
+    const lines = Array.from({ length: 400 }, (_, i) => (i === 2 ? "import { Dashboard } from './x'" : i >= 210 && i <= 220 ? "recent bills link to all bills" : "filler"));
+    const start = densestWindowStart(lines, ["bills", "recent", "link"], 160);
+    expect(start).toBeLessThanOrEqual(210);
+    expect(start + 160).toBeGreaterThan(220);
+  });
+
+  it("codeOnly never ranks prose in (pinned files still come in)", () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "factory-ctx-dir-"));
+    try {
+      fs.mkdirSync(path.join(d, "src"));
+      fs.mkdirSync(path.join(d, "docs"));
+      fs.writeFileSync(path.join(d, "docs/bills-design.md"), "all bills all bills all bills report\n");
+      fs.writeFileSync(path.join(d, "src/bills.ts"), "export const allBills = 1; // bills\n");
+      const p = buildContextPack({ repo: repoCfg(), source: { kind: "dir", dir: d }, query: "all bills report", codeOnly: true });
+      expect(p.files).toEqual(["src/bills.ts"]);
+      const pinned = buildContextPack({ repo: repoCfg(), source: { kind: "dir", dir: d }, query: "all bills report", codeOnly: true, pinnedFiles: ["docs/bills-design.md"] });
+      expect(pinned.files).toContain("docs/bills-design.md");
+    } finally {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+});

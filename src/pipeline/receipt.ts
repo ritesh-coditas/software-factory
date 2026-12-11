@@ -95,6 +95,8 @@ export interface ReceiptExtra {
   redEvidence?: string;
   attemptsSummary?: ReceiptAttempt[];
   warnings?: string[];
+  /** The environment the gates ran in: toolchain versions, linked dirs, base gate status (install mode). */
+  environment?: { toolchain: Record<string, string>; links: string[]; setupCmd: string; warnings: string[]; baseGates?: Record<string, { status: string; diagnostics?: number }> };
   humanNextSteps: string[];
 }
 
@@ -178,6 +180,17 @@ export function renderReceiptMarkdown(r: Receipt, extra: ReceiptExtra): string {
   if (extra.attemptsSummary?.length) {
     push("| Step | Model | Status | Tokens in | Tokens out | USD |", "| --- | --- | --- | --- | --- | --- |");
     for (const a of extra.attemptsSummary) push(`| ${cell(a.label)} | ${cell(a.model)} | ${a.status} | ${a.tokensIn} | ${a.tokensOut} | ${a.usd > 0 ? a.usd.toFixed(4) : "n/a"} |`);
+    push("");
+  }
+
+  // Environment
+  if (extra.environment) {
+    const e = extra.environment;
+    push("## Environment", "", `- Setup: \`${redactSecrets(e.setupCmd)}\` (once per base commit, verified)`);
+    push(`- Toolchain: ${Object.entries(e.toolchain).map(([k, v]) => `${k} ${v}`).join(", ") || "(no node toolchain declared)"}`);
+    push(`- Linked into worktrees: ${e.links.join(", ") || "(none)"}`);
+    for (const [n, b] of Object.entries(e.baseGates ?? {})) push(`- Base ${n}: ${b.status}${b.diagnostics ? ` (${b.diagnostics} pre-existing diagnostics, not blamed on the change)` : ""}`);
+    for (const w of e.warnings) push(`- Note: ${redactSecrets(w)}`);
     push("");
   }
 

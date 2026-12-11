@@ -1,5 +1,6 @@
 import { defineGate, type BaselineStatus, type GateDef } from "../gates/defs.ts";
 import { renderTestCmd } from "../eval/testcmd.ts";
+import { parseDiagnostics } from "../gates/diagnostics.ts";
 import type { RepoConfig } from "../schemas/index.ts";
 import type { PipelineDeps } from "./types.ts";
 
@@ -8,7 +9,7 @@ export const BASE_GATES_ARTIFACT = "base_gates";
 
 export interface BaseGates {
   baseSha: string;
-  results: Record<string, { status: "pass" | "fail" | "timeout"; tail: string }>;
+  results: Record<string, { status: "pass" | "fail" | "timeout"; tail: string; diagnostics?: string[] }>;
 }
 
 export type StaticGateName = "build" | "typecheck" | "lint";
@@ -25,14 +26,16 @@ export async function baseGateStatus(deps: Pick<PipelineDeps, "store" | "shell" 
   for (const n of names) {
     const c = repo.commands[n];
     if (!c || out.results[n]) continue;
-    if (c.baseline === "pass" || c.baseline === "fail" || c.baseline === "timeout") {
+    // A known-green baseline needs nothing more; a red one is re-measured here to learn WHICH diagnostics pre-exist.
+    if (c.baseline === "pass" || c.baseline === "timeout") {
       out.results[n] = { status: c.baseline, tail: c.baselineTail ?? "" };
       changed = true;
       continue;
     }
     try {
       const r = await deps.shell(c.cmd, cwd, c.timeoutMs);
-      out.results[n] = { status: r.timedOut ? "timeout" : r.code === 0 ? "pass" : "fail", tail: r.tail.slice(-3000) };
+      const status = r.timedOut ? "timeout" : r.code === 0 ? "pass" : "fail";
+      out.results[n] = { status, tail: r.tail.slice(-3000), ...(status === "fail" ? { diagnostics: parseDiagnostics(r.out ?? r.tail, cwd) } : {}) };
     } catch (e) {
       out.results[n] = { status: "fail", tail: `runner threw: ${(e as Error).message}` };
     }
@@ -40,6 +43,13 @@ export async function baseGateStatus(deps: Pick<PipelineDeps, "store" | "shell" 
     changed = true;
   }
   if (changed) deps.store.putArtifact(woId, BASE_GATES_ARTIFACT, out);
+  return out;
+}
+
+/** Per gate name: diagnostics measured on the base (only gates that were red there and printed parseable diagnostics). */
+export function baseDiagnosticsFor(base?: BaseGates): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [n, r] of Object.entries(base?.results ?? {})) if (r.diagnostics && r.diagnostics.length > 0) out[n] = r.diagnostics;
   return out;
 }
 

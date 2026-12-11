@@ -1,6 +1,6 @@
 import path from "node:path";
-import { listWorktrees, removeWorktree } from "../vcs/worktree.ts";
-import { prepareEnvironment } from "./envsetup.ts";
+import { listWorktrees } from "../vcs/worktree.ts";
+import { ensureGoldenEnv, envLinkSpec, type GoldenEnv } from "./envsetup.ts";
 import { createWorktree, ensureRepoCache, refreshRepoCache, type LinkSpec, type WorktreeRef } from "../vcs/index.ts";
 import type { RepoConfig, WorkOrder } from "../schemas/index.ts";
 import type { Attempt } from "../store/index.ts";
@@ -34,11 +34,27 @@ export interface Integration {
   cache: string;
 }
 
-/** Which ignored directories of the client checkout every factory worktree of this repo gets linked in (undefined = none). */
-export function linkSpecFor(repo: RepoConfig): LinkSpec | undefined {
+/**
+ * Which ignored directories every factory worktree of this repo gets linked in (undefined = none). Install mode: the
+ * work order's verified golden environment (built on first use, see envsetup.ts). Link mode (legacy): the client checkout.
+ */
+export function linkSpecFor(repo: RepoConfig, env?: GoldenEnv): LinkSpec | undefined {
+  if (env) return envLinkSpec(env);
   const paths = [...(repo.linkDeps ? ["node_modules"] : []), ...(repo.linkPaths ?? [])];
   return paths.length > 0 ? { sourceRoot: repo.sourcePath, paths } : undefined;
 }
+
+/** The golden environment of this work order's base (install mode with a setup command), else undefined. Throws when it cannot be built. */
+export function envFor(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): GoldenEnv | undefined {
+  if (repo.envMode !== "install" || !repo.setupCmd) return undefined;
+  const base = pinBase(deps, wo, repo);
+  const env = ensureGoldenEnv(deps, repo, base.cache, base.baseSha);
+  if (!deps.store.getArtifact(wo.id, ENV_ARTIFACT)) deps.store.putArtifact(wo.id, ENV_ARTIFACT, { baseSha: env.baseSha, toolchain: env.toolchain, links: env.links, warnings: env.warnings, setupCmd: env.setupCmd, setupMs: env.setupMs });
+  return env;
+}
+
+/** Artifact recording which environment a work order ran in (toolchain versions, links, warnings): shown in the receipt. */
+export const ENV_ARTIFACT = "environment";
 
 /** Say (once per worktree) when a requested dependency link could not be made: gates would otherwise fail confusingly. */
 export function reportLinks(deps: PipelineDeps, wo: WorkOrder, ref: WorktreeRef): void {
@@ -50,20 +66,10 @@ export function ensureIntegration(deps: PipelineDeps, wo: WorkOrder, repo: RepoC
   const base = pinBase(deps, wo, repo);
   const existing = listWorktrees(base.cache).find((w) => w.branch === `factory/${wo.id}/${INTEGRATION_TASK}/${INTEGRATION_CAND}`);
   if (existing) return { path: existing.path, branch: existing.branch!, baseSha: base.baseSha, cache: base.cache };
-  const links = linkSpecFor(repo);
+  const env = envFor(deps, wo, repo); // throws with the exact reason when the environment cannot be built or verified
+  const links = linkSpecFor(repo, env);
   const ref: WorktreeRef = createWorktree({ cache: base.cache, workRoot: deps.paths.workRoot, woId: wo.id, taskId: INTEGRATION_TASK, candId: INTEGRATION_CAND, baseRef: base.baseSha, ...(links ? { links } : {}) });
   reportLinks(deps, wo, ref);
-  const env = prepareEnvironment(deps, repo, ref.path);
-  if (!env.ok) {
-    // Do not leave a half-installed worktree behind: the next call would find it and skip setup.
-    try {
-      removeWorktree(base.cache, ref);
-    } catch {
-      /* best effort; the error below is what matters */
-    }
-    throw new Error(`${wo.id}: ${env.detail}`);
-  }
-  if (env.ran) deps.log(`${wo.id}: environment ready in integration worktree (${Math.round(env.ms / 1000)}s)`);
   return { path: ref.path, branch: ref.branch, baseSha: base.baseSha, cache: base.cache };
 }
 
@@ -87,6 +93,54 @@ export function modelsUsed(deps: PipelineDeps, woId: string): string[] {
 export function lastEvent(deps: PipelineDeps, woId: string, type: string) {
   const ev = deps.store.listEvents(woId).filter((e) => e.type === type);
   return ev[ev.length - 1];
+}
+
+/** Comparable form of a failure reason: case, numbers (lines, counts, exit codes) and spacing do not make it different. */
+export function reasonSignature(reason: string): string {
+  return reason.toLowerCase().replace(/[a-z]:[\\/][^\s'"`]*[\\/](work|envs)[\\/]\S+?[\\/](?=\S)/g, "").replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+/**
+ * Retry memory: the distinct reasons EARLIER failures of `type` gave (newest first, the latest one excluded because the
+ * caller shows it in full), and whether the last attempts alternate between two failures (A, B, A). Run evidence: every
+ * retry prompt showed only the latest rejection, so the model fixed lint, broke typecheck, fixed typecheck, broke lint
+ * (run 4, 8 attempts on one `import.meta.glob` line).
+ */
+export function earlierFailures(reasons: readonly string[], max = 3): { earlier: string[]; oscillating: boolean } {
+  if (reasons.length < 2) return { earlier: [], oscillating: false };
+  const sigs = reasons.map(reasonSignature);
+  const lastSig = sigs[sigs.length - 1]!;
+  const seen = new Set([lastSig]);
+  const earlier: string[] = [];
+  for (let i = reasons.length - 2; i >= 0 && earlier.length < max; i--) {
+    if (seen.has(sigs[i]!)) continue;
+    seen.add(sigs[i]!);
+    earlier.push(reasons[i]!);
+  }
+  const n = sigs.length;
+  const oscillating = n >= 3 && sigs[n - 1] === sigs[n - 3] && sigs[n - 2] !== sigs[n - 1];
+  return { earlier, oscillating };
+}
+
+/** Prompt block for `earlierFailures` (undefined when there is nothing to add). */
+export function earlierFailuresBlock(reasons: readonly string[], each = 900): string | undefined {
+  const { earlier, oscillating } = earlierFailures(reasons);
+  const out: string[] = [];
+  if (oscillating) {
+    out.push(
+      "WARNING: your last attempts ALTERNATE between two failures: fixing one brings the other back. The two constraints conflict for the construct you keep using. Do not resubmit either version: use a different construct that satisfies BOTH at once (look at how existing code in the repository does it).",
+    );
+  }
+  if (earlier.length) out.push(`Earlier attempts were ALSO rejected, for these different reasons; the new attempt must avoid ALL of them, not only the latest:\n${earlier.map((r) => `- ${clip(r, each).replace(/\n/g, "\n  ")}`).join("\n")}`);
+  return out.length ? out.join("\n\n") : undefined;
+}
+
+/** `field` of every event of `type` after the last event of `since` (all of them when `since` never happened). */
+export function reasonsSince(deps: Pick<PipelineDeps, "store">, woId: string, type: string, since?: string, field = "reason"): string[] {
+  const evs = deps.store.listEvents(woId);
+  let start = 0;
+  if (since) for (let i = evs.length - 1; i >= 0; i--) if (evs[i]!.type === since) { start = i + 1; break; }
+  return evs.slice(start).filter((e) => e.type === type).map((e) => String((e.payload as Record<string, unknown> | undefined)?.[field] ?? ""));
 }
 
 /** Compact failure text so a model/human can read it: bounded, no secrets expected (outputs come from scrubbed runs). */

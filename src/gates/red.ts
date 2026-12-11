@@ -91,6 +91,13 @@ export function explainRed(output: string, exitCode: number | null, plannedModul
     const m = d.re.exec(text);
     if (m) hits[d.kind]!.push(`${d.label}: ${m[0].trim().slice(0, 120)}`);
   }
+  // A test that is red because it reads a file that does not exist (fs.readFileSync of a guessed path) proves nothing
+  // about the behaviour (run wo_eb63 accepted such a red). Reading a file the change will create is a legitimate red.
+  for (const m of text.matchAll(/ENOENT: no such file or directory, (?:open|stat|lstat|scandir|access|readdir) '([^']+)'/g)) {
+    const file = m[1]!;
+    if (isPlanned(file, plannedModules)) hits.assertion!.push(`planned file not yet created: ${file}`);
+    else hits.import!.push(`reads a file that does not exist: ${file}`);
+  }
   for (const re of MODULE_RE) {
     for (const m of text.matchAll(re)) {
       const spec = m[1]!;

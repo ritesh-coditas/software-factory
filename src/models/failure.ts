@@ -35,6 +35,7 @@ export function suggestsModelSwitch(reason: FailureReason): boolean {
     reason === "empty_output" ||
     reason === "stalled_repeat" ||
     reason === "stalled_no_tools" ||
+    reason === "thinking_loop" ||
     reason === "contract_no_submit"
   );
 }

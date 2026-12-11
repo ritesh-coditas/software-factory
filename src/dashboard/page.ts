@@ -1103,7 +1103,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     kv(dl, 'Source', h('span', { class: 'mono' }, r.sourcePath));
     kv(dl, 'Pinned', (r.defaultBranch || '?') + ' @ ' + String(r.headSha).slice(0, 12));
     kv(dl, 'Stack', (r.stack || '?') + ', ' + num(r.fileCount) + ' files');
-    kv(dl, 'Environment', r.envMode === 'install' ? 'installed per worktree: ' + (r.setupCmd || '?') : ((r.linkDeps ? ['node_modules'] : []).concat(r.linkPaths || [])).join(', ') || 'none (build/typecheck/test cannot run in worktrees)');
+    kv(dl, 'Environment', r.envMode === 'install' ? 'installed once per base commit (verified environment): ' + (r.setupCmd || '?') : ((r.linkDeps ? ['node_modules'] : []).concat(r.linkPaths || [])).join(', ') || 'none (build/typecheck/test cannot run in worktrees)');
     const cmds = Object.keys(r.commands || {});
     kv(dl, 'Commands', cmds.length ? list(cmds.map((k) => k + ': ' + r.commands[k].cmd + ' (baseline ' + r.commands[k].baseline + ')')) : 'none detected');
     box.append(h('h3', null, title || 'Repo ' + r.repoId), dl);

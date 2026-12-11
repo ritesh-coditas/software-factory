@@ -44,7 +44,7 @@ export const EDGES: Record<WoState, Partial<Record<EventType, WoState>>> = {
   split: {},
   spec_drafting: { spec_drafted: "awaiting_spec_approval", spec_has_open_questions: "escalated" },
   awaiting_spec_approval: { spec_approved: "test_authoring", spec_rejected: "spec_drafting" },
-  test_authoring: { tests_authored: "exploring", tests_invalid: "test_authoring" },
+  test_authoring: { tests_authored: "exploring", tests_invalid: "test_authoring", tests_untestable: "spec_drafting" },
   exploring: { exploration_completed: "planning" },
   planning: { plan_validated: "implementing", plan_invalid: "planning" },
   implementing: { implementation_completed: "integrating", implementation_failed: "escalated" },
@@ -95,6 +95,7 @@ export function decide(wo: Pick<WorkOrder, "state" | "counters" | "resumeState">
       if (payload.kind === "module" && route === "single") return escalate("triage classified a module but routed it as a single work order");
       return base;
     }
+    case "tests_untestable":
     case "spec_rejected": {
       counters.specRevisions++;
       if (counters.specRevisions > limits.maxSpecRevisions) return escalate(`spec rejected ${counters.specRevisions} times`);

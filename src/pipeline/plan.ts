@@ -4,7 +4,7 @@ import { matchesAny } from "../worker/scope.ts";
 import { PlanSchema, planOrder, validatePlan, SpecSchema, type Plan, type Spec } from "../schemas/index.ts";
 import { buildContextPack } from "./context.ts";
 import { resolveRoles } from "./config.ts";
-import { clip, ensureIntegration, humanNotesBlock, lastEvent, pinBase, recordUsage } from "./common.ts";
+import { clip, earlierFailuresBlock, ensureIntegration, humanNotesBlock, lastEvent, pinBase, reasonsSince, recordUsage } from "./common.ts";
 import { scoutRepo, type ScoutReport } from "./scout.ts";
 import { loadExploration, type Exploration } from "./explore.ts";
 import { isTestPath } from "./testauthor.ts";
@@ -221,6 +221,13 @@ export function baseAliases(cache: string, baseSha: string, tree: RepoTree): Ali
 }
 
 /** Locked acceptance test sources at the commit that added them (empty when unreadable). */
+/** The locked tests' text for the planner (what each task must make pass, and which new files they import). */
+function lockedTestsText(sources: ReadonlyArray<{ path: string; content: string }>, max = 6000): string {
+  if (sources.length === 0) return "";
+  const per = Math.max(800, Math.floor(max / sources.length));
+  return `Locked acceptance tests (the definition of done; plan so each task's tests can pass when it finishes):\n${sources.map((f) => `--- ${f.path}\n${clip(f.content, per)}`).join("\n")}`;
+}
+
 function lockedTestSources(cache: string, tests: AcceptanceTestsArtifact | undefined): Array<{ path: string; content: string }> {
   if (!tests) return [];
   const out: Array<{ path: string; content: string }> = [];
@@ -232,6 +239,41 @@ function lockedTestSources(cache: string, tests: AcceptanceTestsArtifact | undef
     }
   }
   return out;
+}
+
+/**
+ * A task that covers a criterion runs that criterion's locked tests (and the static gates over them). When those tests
+ * import a file the change creates, the creating task must be the task itself or one of its dependencies; otherwise the
+ * covering task is judged before the file exists and can never pass (run 2 N26: the tests imported a file a LATER
+ * task created, so typecheck failed for every candidate of the earlier one).
+ */
+export function testOrderIssues(plan: Plan, newFiles: readonly string[], sources: ReadonlyArray<{ path: string; content: string }>): string[] {
+  if (newFiles.length === 0 || sources.length === 0) return [];
+  const stem = (p: string) => p.replace(/\.(m|c)?[jt]sx?$/, "").split("/").pop()!;
+  const byId = new Map(plan.tasks.map((t) => [t.id, t]));
+  const ancestors = (id: string, seen = new Set<string>()): Set<string> => {
+    for (const d of byId.get(id)?.deps ?? []) if (!seen.has(d)) {
+      seen.add(d);
+      ancestors(d, seen);
+    }
+    return seen;
+  };
+  const issues: string[] = [];
+  for (const t of plan.tasks) {
+    for (const ac of t.covers) {
+      const re = new RegExp(`(?<![\\w-])${ac}(?!\\d)`);
+      for (const src of sources.filter((f) => re.test(f.content))) {
+        for (const nf of newFiles.filter((n) => new RegExp(`['"][^'"]*${stem(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\.[\\w]+)?['"]`).test(src.content))) {
+          const creators = plan.tasks.filter((c) => matchesAny(nf, c.filesWhitelist)).map((c) => c.id);
+          if (creators.length === 0) continue; // reported by the coverage checks
+          const ok = creators.includes(t.id) || creators.some((c) => ancestors(t.id).has(c));
+          if (!ok)
+            issues.push(`${t.id} covers ${ac}, whose locked test ${src.path} imports ${nf}, but ${nf} is created by ${creators.join("/")}: make ${t.id} depend on ${creators[0]} (or create ${nf} in ${t.id})`);
+        }
+      }
+    }
+  }
+  return [...new Set(issues)];
 }
 
 /** What the scout should find out before the plan is written. */
@@ -315,6 +357,7 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
 
   const pack = buildContextPack({
     repo,
+      codeOnly: true,
     source: { kind: "ref", repoDir: base.cache, ref: base.baseSha },
     query: [spec.problem, ...spec.acceptance.map((a) => `${a.given} ${a.when} ${a.then}`), ...spec.affectedAreas].join("\n"),
     extraTerms: spec.affectedAreas,
@@ -337,6 +380,7 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     spec.affectedAreas.length ? `Affected areas (existing; must be whitelisted or excluded): ${spec.affectedAreas.join(", ")}` : "",
     spec.newFiles?.length ? `New files (to create; must be whitelisted): ${spec.newFiles.join(", ")}` : "",
     lockedTests.length ? `Locked acceptance test files (never whitelist these):\n${lockedTests.join("\n")}` : "No acceptance test files exist yet.",
+    lockedTests.length ? lockedTestsText(lockedTestSources(base.cache, tests)) : "",
     map?.text ?? scout?.text ?? "",
     `Repository context:\n${pack.text}`,
   ].filter(Boolean);
@@ -350,6 +394,8 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     const reason = String((prevInvalid.payload as { reason?: unknown }).reason ?? "");
     if (prevPlan) parts.push(`Your previous plan was REJECTED. Previous plan:\n${clip(JSON.stringify(prevPlan.body, null, 2), 4000)}`);
     parts.push(`Why it was rejected (fix every point):\n${clip(reason, 3000)}`);
+    const history = earlierFailuresBlock(reasonsSince(deps, wo.id, "plan_invalid", "plan_validated"));
+    if (history) parts.push(history);
   }
   parts.push(`Return JSON: ${SCHEMA_DESCRIPTION}`);
 
@@ -381,6 +427,7 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   issues.push(...importCoverageIssues(plan, sources, tree, repo.map.testDirs, { aliases: baseAliases(base.cache, base.baseSha, tree), newFiles: spec.newFiles ?? [] }));
   issues.push(...specPathIssues(plan, spec, tree));
   issues.push(...explorationIssues(plan, map));
+  issues.push(...testOrderIssues(plan, spec.newFiles ?? [], sources));
 
   if (issues.length > 0) {
     deps.store.putArtifact(wo.id, PLAN_REJECTED, plan);

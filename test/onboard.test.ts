@@ -73,6 +73,25 @@ describe("detection (no baseline)", () => {
     expect(c.warnings.some((w) => /no lint|no typecheck|no tests/.test(w))).toBe(false);
   });
 
+  it("lint auto-fix: detected from an eslint dependency (per package manager), overridable, can be disabled; never a gate", async () => {
+    const withEslint = { "package.json": pkg({ devDependencies: { vitest: "^1", eslint: "^9" }, scripts: { test: "vitest run", lint: "eslint ." } }), "test/a.test.ts": "export {};\n" };
+    const npm = await detect({ ...withEslint, "package-lock.json": "{}" });
+    expect(npm.commands.lintFix).toBe("npx eslint --fix --fix-type layout,problem {files}");
+    const pnpm = await detect({ ...withEslint, "pnpm-lock.yaml": "lockfileVersion: 9\n" });
+    expect(pnpm.commands.lintFix).toBe("pnpm exec eslint --fix --fix-type layout,problem {files}");
+    // a lint script alone (no eslint dependency) is not enough to guess the fixer
+    const scriptOnly = await detect({ "package.json": pkg({ devDependencies: { vitest: "^1" }, scripts: { test: "vitest run", lint: "eslint ." } }), "test/a.test.ts": "export {};\n" });
+    expect(scriptOnly.commands.lintFix).toBeUndefined();
+
+    const { dir } = client(files({ ...withEslint, "package-lock.json": "{}" }));
+    const over = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), lintFix: "npx eslint --fix --quiet {files}" });
+    expect(over.commands.lintFix).toBe("npx eslint --fix --quiet {files}");
+    expect(over.warnings.some((w) => /lint auto-fix overridden/.test(w))).toBe(true);
+    const off = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), lintFix: null });
+    expect(off.commands.lintFix).toBeUndefined();
+    await expect(onboardRepo({ sourcePath: dir, dataDir: dataDir(), lintFix: "npx eslint --fix ." })).rejects.toThrow(/must contain \{files\}/);
+  });
+
   it("package manager from lockfile and jest/mocha templates", async () => {
     const yarn = await detect({ "package.json": pkg({ devDependencies: { jest: "^29" }, scripts: { test: "jest" } }), "yarn.lock": "", "a.test.js": "" });
     expect(yarn.stack).toBe("node/jest");
@@ -520,5 +539,25 @@ describe("persistence", () => {
     expect(c.repoId).toBe(ida);
     for (const bad of ["../evil", "a/b", "a\\b", "", ".hidden", "x..y"]) await expect(onboardRepo({ sourcePath: a.dir, repoId: bad, dataDir: dataDir() })).rejects.toThrow(/invalid repoId/);
     expect(() => loadRepoConfig(dataDir(), "../etc")).toThrow(/invalid repoId/);
+  });
+});
+
+describe("repo brief checks", async () => {
+  const { briefProblems } = await import("../src/onboard/brief.ts");
+  const files = ["src/renderer/routes.ts", "src/renderer/router.tsx", "tests/unit/renderer/navigation.test.ts", "package.json"];
+  const tests = ["tests/unit/renderer/navigation.test.ts"];
+  const good = "## Layout\n- routes in `src/renderer/routes.ts`, wired in `src/renderer/router.tsx`\n## Commands\n- `npm test`\n## Tests\n- `tests/unit` (node env): copy `tests/unit/renderer/navigation.test.ts`\n## Rules\n- no any";
+  it("accepts a brief with the four sections, real paths and an exemplar test", () => {
+    expect(briefProblems(good, files, tests)).toEqual([]);
+  });
+  it("rejects invented paths, missing sections, no exemplar, and oversize", () => {
+    const p = briefProblems("## Layout\n- `src/pages/Bills.tsx`\n## Tests\n- none", files, tests).join("\n");
+    expect(p).toMatch(/src\/pages\/Bills\.tsx` does not exist/);
+    expect(p).toMatch(/missing section "## Commands"/);
+    expect(p).toMatch(/at least one existing test file/);
+    expect(briefProblems(good + "\nx".repeat(200), files, tests).join()).toMatch(/at most 150/);
+  });
+  it("does not flag import aliases or untracked build outputs (PharmaFlow brief session: @shared/money, release/win-unpacked)", () => {
+    expect(briefProblems(good + "\n- import `@shared/money`; packaged app in `release/win-unpacked`", files, tests)).toEqual([]);
   });
 });

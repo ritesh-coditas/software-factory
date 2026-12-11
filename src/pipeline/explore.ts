@@ -323,6 +323,7 @@ export const exploreStage: Stage = async ({ deps, wo, repo }): Promise<StageResu
     ].filter((p) => tree.files.has(p));
     pack = buildContextPack({
       repo,
+      codeOnly: true,
       source: { kind: "dir", dir: integ.path },
       query: `${wo.title}\n${wo.intent}\n${spec.problem}\n${spec.acceptance.map((a) => `${a.given} ${a.when} ${a.then}`).join("\n")}`,
       pinnedFiles: [...new Set(pinned)].slice(0, 10),

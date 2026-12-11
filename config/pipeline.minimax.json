@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy of config/pipeline.json (Bedrock default) with every role except the reviewer on MiniMax M3.1 Flash served by NVIDIA NIM. Created 2026-12-11 mid-run for wo_61f4aa6b4cf8 (PharmaFlow all-bills run 2) from test_authoring on; spec/triage were drafted on bedrock zai.glm-5. Reviewer stays bedrock openai.gpt-oss-120b-1:0 (different family from the coder, as review.ts requires). Select with FACTORY_PIPELINE=config/pipeline.minimax.json; needs NVIDIA_API_KEY, plus AWS_REGION + AWS_BEARER_TOKEN_BEDROCK for the reviewer.",
+  "_comment": "Copy of config/pipeline.json (Bedrock default) with every role except the reviewer on MiniMax M3.1 Flash served by NVIDIA NIM. Created 2026-12-11 mid-run for wo_61f4aa6b4cf8 (PharmaFlow all-bills run 2) from test_authoring on; spec/triage were drafted on bedrock zai.glm-5. Reviewer stays bedrock openai.gpt-oss-120b-1:0 (different family from the coder, as review.ts requires). Select with FACTORY_PIPELINE=config/pipeline.minimax.json; needs NVIDIA_API_KEY, plus AWS_REGION + AWS_BEARER_TOKEN_BEDROCK for the reviewer. 2026-12-11 (overhaul Phase 3): spec and acceptance tests are written by pi sessions that read the code (authoring.*=agent); set them to \"oneshot\" to go back to scout + JSON.",
   "bestOfN": 1,
   "maxFixRounds": 2,
   "llm": {
@@ -21,6 +21,15 @@
     "providerRetries": 6,
     "providerRetryBaseMs": 8000,
     "exploreNudgeAt": 12
+  },
+  "authoring": {
+    "spec": "agent",
+    "tests": "agent",
+    "maxTurns": 40,
+    "maxTokens": 400000,
+    "timeoutMs": 1200000,
+    "exemplars": 2,
+    "exemplarMaxChars": 6000
   },
   "roles": {
     "triage": [

@@ -247,3 +247,92 @@ describe("testAuthorStage", () => {
     expect(f.store.getWorkOrder(wo.id)!.escalationReason).toMatch(/acceptance tests invalid after 4 attempts/);
   });
 });
+
+describe("agent test author (authoring.tests = agent)", () => {
+  it("rejections go back into the session; the accepted files are verified, committed and locked", async () => {
+    const { makeFixture: mk } = await import("./helpers/pipelineFixture.ts");
+    const checks: string[][] = [];
+    let prompt = "";
+    const worker = (async (task: import("../src/worker/types.ts").WorkerTask, model: { provider: string; id: string }) => {
+      prompt = task.goal;
+      expect(task.mode).toBe("author");
+      expect(task.filesWhitelist).toContain("test/**");
+      const write = (c: string) => fs.writeFileSync(path.join(task.cwd, TEST_PATH), c);
+      fs.mkdirSync(path.join(task.cwd, "test"), { recursive: true });
+      write(`import test from "node:test";\nimport { slugify } from "../src/nope.js";\ntest("AC-1 x", () => slugify(""));\ntest("AC-2 y", () => {});\n`);
+      checks.push(await task.submit!.check({ files: [TEST_PATH] }));
+      write(ACCEPTANCE_TEST);
+      checks.push(await task.submit!.check({ files: [TEST_PATH] }));
+      return {
+        taskId: task.id, model: `${model.provider}/${model.id}`, status: "submitted", failure: "none", authored: { files: [TEST_PATH] },
+        changedFiles: [TEST_PATH], scopeViolations: [], events: [],
+        metrics: { turns: 6, toolCalls: 9, toolErrors: 0, guardBlocks: 0, tokensIn: 5000, tokensOut: 800, cacheRead: 0, costUsd: 0, wallMs: 5 },
+      };
+    }) as unknown as import("../src/pipeline/types.ts").WorkerRunner;
+    const f = await mk({ worker, config: { authoring: { tests: "agent" } } });
+    fx = f;
+    const wo = f.newWorkOrder();
+    f.store.putArtifact(wo.id, ARTIFACT.spec, SPEC);
+    const r = await testAuthorStage({ deps: f.deps, wo: f.store.getWorkOrder(wo.id)!, repo: f.repo } satisfies StageContext);
+
+    expect(r.type, JSON.stringify(r.payload)).toBe("tests_authored");
+    expect(checks[0]!.join(" ")).toMatch(/src\/nope\.js/);
+    expect(checks[1]).toEqual([]);
+    expect(prompt).toContain("AC-1");
+    expect(prompt).toContain("run your tests with");
+    const art = f.store.getArtifact<AcceptanceTestsArtifact>(wo.id, ARTIFACT.acceptanceTests)!.body;
+    expect(art.files).toEqual([TEST_PATH]);
+    const integ = ensureIntegration(f.deps, f.store.getWorkOrder(wo.id)!, f.repo);
+    expect(tryGit(integ.path, ["show", "--name-only", "--format=", "HEAD"]).stdout).toContain(TEST_PATH);
+  });
+
+  it("a session without an accepted submit is tests_invalid with the last check, and the worktree is reset", async () => {
+    const { makeFixture: mk } = await import("./helpers/pipelineFixture.ts");
+    const worker = (async (task: import("../src/worker/types.ts").WorkerTask, model: { provider: string; id: string }) => {
+      fs.mkdirSync(path.join(task.cwd, "test"), { recursive: true });
+      fs.writeFileSync(path.join(task.cwd, TEST_PATH), `test("AC-1 only", () => {});\n`);
+      const last = await task.submit!.check({ files: [TEST_PATH] });
+      return {
+        taskId: task.id, model: `${model.provider}/${model.id}`, status: "budget_exceeded", failure: "budget_turns", lastRejection: last,
+        changedFiles: [TEST_PATH], scopeViolations: [], events: [],
+        metrics: { turns: 40, toolCalls: 60, toolErrors: 0, guardBlocks: 0, tokensIn: 5000, tokensOut: 800, cacheRead: 0, costUsd: 0, wallMs: 5 },
+      };
+    }) as unknown as import("../src/pipeline/types.ts").WorkerRunner;
+    const f = await mk({ worker, config: { authoring: { tests: "agent" } } });
+    fx = f;
+    const wo = f.newWorkOrder();
+    f.store.putArtifact(wo.id, ARTIFACT.spec, SPEC);
+    const r = await testAuthorStage({ deps: f.deps, wo: f.store.getWorkOrder(wo.id)!, repo: f.repo } satisfies StageContext);
+    expect(r.type).toBe("tests_invalid");
+    expect(String((r.payload as { reason: string }).reason)).toMatch(/AC-2 has no test/);
+    const integ = ensureIntegration(f.deps, f.store.getWorkOrder(wo.id)!, f.repo);
+    expect(fs.existsSync(path.join(integ.path, TEST_PATH))).toBe(false);
+  });
+});
+
+describe("untestable criteria go back to the spec (run 5: four sessions on criteria that need a DOM)", () => {
+  it("files: [] + untestable => tests_untestable with the criteria; the worktree is reset", async () => {
+    const { makeFixture: mk } = await import("./helpers/pipelineFixture.ts");
+    const checks: string[][] = [];
+    let goal = "";
+    const worker = (async (task: import("../src/worker/types.ts").WorkerTask, model: { provider: string; id: string }) => {
+      goal = task.goal;
+      checks.push(await task.submit!.check({ files: [], untestable: [{ ac: "AC-9", why: "x" }] }));
+      checks.push(await task.submit!.check({ files: [], untestable: [{ ac: "AC-2", why: "needs a rendered screen; the unit tier has no DOM", suggestion: "assert the exported constant" }] }));
+      return {
+        taskId: task.id, model: `${model.provider}/${model.id}`, status: "submitted", failure: "none", authored: {}, changedFiles: [], scopeViolations: [], events: [],
+        metrics: { turns: 4, toolCalls: 5, toolErrors: 0, guardBlocks: 0, tokensIn: 100, tokensOut: 10, cacheRead: 0, costUsd: 0, wallMs: 5 },
+      };
+    }) as unknown as import("../src/pipeline/types.ts").WorkerRunner;
+    const f = await mk({ worker, config: { authoring: { tests: "agent" } } });
+    fx = f;
+    const wo = f.newWorkOrder();
+    f.store.putArtifact(wo.id, ARTIFACT.spec, SPEC);
+    const r = await testAuthorStage({ deps: f.deps, wo: f.store.getWorkOrder(wo.id)!, repo: f.repo } satisfies StageContext);
+    expect(checks[0]!.join()).toMatch(/real criterion id/);
+    expect(checks[1]).toEqual([]);
+    expect(r.type).toBe("tests_untestable");
+    expect((r.payload as { criteria: Array<{ ac: string }> }).criteria[0]!.ac).toBe("AC-2");
+    expect(goal).toMatch(/UI rendering in tests: NOT available/);
+  });
+});

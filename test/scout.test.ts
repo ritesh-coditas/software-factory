@@ -1,9 +1,11 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ensureIntegration } from "../src/pipeline/common.ts";
+import { filesReadIn } from "../src/pipeline/implement.ts";
 import { testCoverageIssues } from "../src/pipeline/plan.ts";
-import { parseLineRange, scoutArtifact, scoutRepo, verifyKeyFiles, type ScoutReport } from "../src/pipeline/scout.ts";
+import { parseLineRange, renderScoutReport, scoutArtifact, scoutFallbackFiles, scoutRepo, verifyKeyFiles, type ScoutReport } from "../src/pipeline/scout.ts";
 import { checkTestFiles, testAuthorStage } from "../src/pipeline/testauthor.ts";
 import { repoPathRefs, treeFromFiles } from "../src/pipeline/testrefs.ts";
 import { ARTIFACT, type ModelRef, type StageContext, type Transport, type WorkerRunner } from "../src/pipeline/types.ts";
@@ -105,6 +107,98 @@ describe("scout line helpers", () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* fallback ranking when the scout never submitted                     */
+/* ------------------------------------------------------------------ */
+
+/** A pi transcript (jsonl) built from tool calls and their text results, in the shape runWorker records. */
+function transcriptOf(steps: Array<{ name: string; args: Record<string, unknown>; result: string; isError?: boolean }>): string {
+  return steps
+    .flatMap((s, i) => [
+      JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: `c${i}`, name: s.name, arguments: s.args }] } }),
+      JSON.stringify({ type: "tool_execution_end", toolCallId: `c${i}`, toolName: s.name, isError: !!s.isError, result: { content: [{ type: "text", text: s.result }] } }),
+    ])
+    .join("\n");
+}
+
+describe("scoutFallbackFiles", () => {
+  const tmpDirs: string[] = [];
+  afterEach(() => {
+    for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  function repoWith(files: Record<string, string>): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-fallback-"));
+    tmpDirs.push(dir);
+    for (const [rel, body] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), body);
+    }
+    return dir;
+  }
+
+  it("run-3 regression: the file read FIRST and hit by a targeted grep is kept, with its matched line, despite 11 later reads", () => {
+    const target = "src/features/dashboard/DashboardLists.tsx";
+    const lines = Array.from({ length: 300 }, (_, i) => `const line${i + 1} = ${i + 1}`);
+    lines[5] = "import { Link } from 'react-router'";
+    lines[217] = "      link={{ to: '/billing/history', label: 'All bills' }}";
+    const others = Array.from({ length: 11 }, (_, i) => `src/other/f${i}.ts`);
+    const cwd = repoWith({ [target]: lines.join("\n"), ...Object.fromEntries(others.map((o) => [o, "export const x = 1\n"])) });
+
+    const tp = path.join(cwd, "..", `${path.basename(cwd)}.jsonl`);
+    tmpDirs.push(tp);
+    fs.writeFileSync(
+      tp,
+      transcriptOf([
+        { name: "read", args: { path: target, offset: 1, limit: 260 }, result: "(file body)" },
+        // targeted search, paths relative to the searched directory (as pi prints them)
+        { name: "grep", args: { pattern: "All bills", path: "src/features/dashboard" }, result: "DashboardLists.tsx:218:       link={{ to: '/billing/history', label: 'All bills' }}" },
+        // single-file search: pi prints the bare name
+        { name: "grep", args: { pattern: "billing/history", path: target }, result: "DashboardLists.tsx-217- x\nDashboardLists.tsx:218:       link=..." },
+        // a broad search spreads its weight thinly
+        { name: "grep", args: { pattern: "Link|x", path: "src" }, result: [`features/dashboard/DashboardLists.tsx:6:import { Link }`, ...others.map((o) => `${o.slice(4)}:1:export const x = 1`)].join("\n") },
+        ...others.map((o) => ({ name: "read", args: { path: o }, result: "export const x = 1" })),
+        { name: "grep", args: { pattern: "nothing", path: "src/missing" }, result: "missing/Gone.tsx:3:x" },
+        { name: "read", args: { path: "src/other/broken.ts" }, result: "ENOENT", isError: true },
+      ]),
+    );
+
+    // The old fallback (newest 10 reads) drops the target.
+    expect(filesReadIn(tp, 10)).not.toContain(target);
+
+    const files = scoutFallbackFiles(tp, cwd, 10);
+    expect(files).toHaveLength(10);
+    expect(files[0]).toMatchObject({ path: target, lines: "218" });
+    expect(files[0]!.why).toMatch(/matched lines 6, 218; it read 1-260/);
+    expect(files.map((f) => f.path)).not.toContain("src/missing/Gone.tsx");
+
+    const { keyFiles } = verifyKeyFiles(cwd, files);
+    const text = renderScoutReport(cwd, { key: "k", stage: "spec", model: "m", submitted: false, summary: "", facts: [], keyFiles, dropped: [], answers: [], missing: [] }, 5, 16_000);
+    expect(text).toContain("218|       link={{ to: '/billing/history', label: 'All bills' }}");
+    expect(text).toContain("did not call submit_result");
+  });
+
+  it("reads only: ranked by recency, excerpt starts at the last offset read when it was past line 1", () => {
+    const cwd = repoWith({ "a.ts": "a\n".repeat(200), "b.ts": "b\n" });
+    const tp = path.join(cwd, "t.jsonl");
+    fs.writeFileSync(
+      tp,
+      transcriptOf([
+        { name: "read", args: { path: "b.ts" }, result: "b" },
+        { name: "read", args: { path: "a.ts", offset: 120, limit: 200 }, result: "a" },
+      ]),
+    );
+    expect(scoutFallbackFiles(tp, cwd, 10)).toEqual([
+      { path: "a.ts", lines: "120-179", why: "not submitted; it read 120-319" },
+      { path: "b.ts", why: "not submitted; it read 1-60" },
+    ]);
+  });
+
+  it("no transcript -> no files", () => {
+    expect(scoutFallbackFiles(path.join(os.tmpdir(), "does-not-exist.jsonl"), os.tmpdir())).toEqual([]);
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /* scoutRepo + stages with a fake scout worker                         */
 /* ------------------------------------------------------------------ */
 
@@ -196,6 +290,29 @@ describe("scoutRepo", () => {
     f.deps.config.scout.enabled = false;
     expect(await scoutRepo(f.deps, { woId: wo.id, stage: "plan", cwd: f.clientPath, question: "q", key: "k" })).toBeUndefined();
     expect(worker.tasks).toHaveLength(0);
+  });
+
+  it("a scout that never submits: key files come from its searches, with the matched lines, not from line 1", async () => {
+    const tasks: WorkerTask[] = [];
+    const worker = (async (task: WorkerTask, model: ModelRef, opts: { transcriptPath?: string }) => {
+      tasks.push(task);
+      fs.writeFileSync(
+        opts.transcriptPath!,
+        transcriptOf([
+          { name: "read", args: { path: "src/slug.js", offset: 1, limit: 40 }, result: "(body)" },
+          { name: "grep", args: { pattern: "toLowerCase", path: "src" }, result: "slug.js:2:  return s.toLowerCase()" },
+        ]),
+      );
+      return scoutResult(task, model, undefined);
+    }) as unknown as WorkerRunner;
+    const { f, wo } = await setup(worker);
+    const integ = ensureIntegration(f.deps, wo, f.repo);
+
+    const r = (await scoutRepo(f.deps, { woId: wo.id, stage: "spec", cwd: integ.path, question: "where is slugify?", key: "k" }))!;
+    expect(r.submitted).toBe(false);
+    expect(r.keyFiles).toEqual([{ path: "src/slug.js", lines: "2", why: "not submitted; its searches matched line 2; it read 1-40" }]);
+    expect(r.text).toMatch(/2\| {3}return s\.toLowerCase\(\)/);
+    expect(r.text).toContain("did not call submit_result");
   });
 
   it("verifyKeyFiles accepts 'path:line' in the path field and de-duplicates", async () => {

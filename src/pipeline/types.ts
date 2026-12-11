@@ -229,6 +229,8 @@ export interface LedgerEntry {
   model: string;
   /** How many fix-up rounds (gate-feedback / rework) this task needed. */
   rounds: number;
+  /** Existing test files an integration fix-up was allowed to edit (expectations the spec deliberately changes). */
+  pinnedTests?: string[];
 }
 export interface ImplementationLedger {
   entries: LedgerEntry[];

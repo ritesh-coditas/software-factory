@@ -14,6 +14,10 @@ export interface DetectedStack {
   build?: string;
   typecheck?: string;
   lint?: string;
+  /** Lint auto-fix on given files, a template with `{files}` (e.g. `npx eslint --fix --fix-type layout,problem {files}`: layout and problem fixes only; "suggestion" fixes such as removing a type assertion can break the typecheck when lint and typecheck see different types). */
+  lintFix?: string;
+  /** Fast lint of given files (`{files}`), run after each worker edit. */
+  lintFile?: string;
   /** Whole-suite test command. */
   test?: string;
   /** Targeted test template; contains `{files}` when the runner can take file arguments. */
@@ -179,6 +183,10 @@ function detectNode(ctx: Ctx): Detected | undefined {
   if (tc) out.typecheck = runScript(tc);
   else if ("typescript" in deps && ctx.root.has("tsconfig.json")) out.typecheck = forPm("npx tsc --noEmit", pm);
   if (scripts.lint) out.lint = runScript("lint");
+  if ("eslint" in deps) {
+    out.lintFix = forPm("npx eslint --fix --fix-type layout,problem {files}", pm);
+    out.lintFile = forPm("npx eslint {files}", pm);
+  }
   return out;
 }
 
@@ -218,8 +226,11 @@ function detectPython(ctx: Ctx): Detected | undefined {
   } else if (reqFiles.includes("requirements.txt")) out.setupCmd = "python -m venv .venv && python -m pip --python .venv install -r requirements.txt";
   else if (ctx.root.has("pyproject.toml") || ctx.root.has("setup.py")) out.setupCmd = "python -m venv .venv && python -m pip --python .venv install -e .";
 
-  if (ctx.root.has("ruff.toml") || ctx.root.has(".ruff.toml") || /\[tool\.ruff/.test(cfgText)) out.lint = "ruff check .";
-  else if (ctx.root.has(".flake8") || /\[flake8\]/.test(cfgText)) out.lint = "flake8";
+  if (ctx.root.has("ruff.toml") || ctx.root.has(".ruff.toml") || /\[tool\.ruff/.test(cfgText)) {
+    out.lint = "ruff check .";
+    out.lintFix = "ruff check --fix {files}";
+    out.lintFile = "ruff check {files}";
+  } else if (ctx.root.has(".flake8") || /\[flake8\]/.test(cfgText)) out.lint = "flake8";
   if (ctx.root.has("mypy.ini") || /\[tool\.mypy\]|\[mypy\]/.test(cfgText)) out.typecheck = "mypy .";
   else if (ctx.root.has("pyrightconfig.json")) out.typecheck = "pyright";
   return out;

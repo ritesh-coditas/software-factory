@@ -22,6 +22,12 @@ export interface ContextPackOptions {
   maxFiles?: number; // retrieved files cap, default 8
   /** One-line learnings from earlier work on this repo (see memory.ts `loadLearnings`); rendered after Conventions. Absent/empty -> no section. */
   learnings?: string[];
+  /**
+   * Retrieve source files only: prose (markdown/text, anything under docs/) is never RANKED in (pinned files still are).
+   * Run wo_eb63: 10k of a worker's 25k-char pack were design docs that matched the intent's words, while the file to
+   * change was cut off before the line to change. Use it for stages that read or write code.
+   */
+  codeOnly?: boolean;
 }
 export interface ContextPack {
   text: string;
@@ -335,6 +341,12 @@ function buildConventions(repo: RepoConfig, src: Source | undefined, byPath: Map
     for (const w of repo.warnings) L.push(`  - ${clip(w, 300)}`);
   }
   const lines = redactLines(L);
+  // An approved repository brief replaces the 40-line heads of README/CLAUDE.md: it was written from the whole docs
+  // (PharmaFlow's CLAUDE.md keeps its file layout and test tiers after line 40, which the heads never showed).
+  if (repo.brief?.trim()) {
+    lines.push("", "### Repository brief (approved)", ...redactLines(repo.brief.trim().split("\n")).map((l) => clip(l, LINE_MAX_CHARS)));
+    return lines.join("\n").replace(/\n+$/, "");
+  }
   if (src) {
     for (const name of CONVENTION_DOCS) {
       const e = byPath.get(name);
@@ -447,6 +459,43 @@ function rank(cands: Entry[], terms: string[], hits: Map<string, Map<string, num
   return scored.map((x) => x.p);
 }
 
+/** Prose, not code: docs, notes, plain text. */
+export function isProse(p: string): boolean {
+  return /\.(md|mdx|markdown|txt|rst|adoc)$/i.test(p) || /(^|\/)(docs?|documentation)\//i.test(p);
+}
+
+/**
+ * Start line of the FILE_MAX_LINES window with the most query-term hits (lines matching more distinct terms weigh more).
+ * The old window started at the FIRST hit, so a file whose relevant code sits low (DashboardLists.tsx:218, an import on
+ * line 3 matching "dashboard") was shown without it.
+ */
+export function densestWindowStart(lines: readonly string[], terms: readonly string[], size: number): number {
+  if (!terms.length || lines.length <= size) return 0;
+  const w = lines.map((l) => {
+    const low = l.toLowerCase();
+    let n = 0;
+    for (const t of terms) if (low.includes(t)) n++;
+    return n * n;
+  });
+  let sum = 0;
+  for (let i = 0; i < size; i++) sum += w[i]!;
+  let best = sum;
+  let bestStart = 0;
+  for (let s = 1; s + size <= lines.length; s++) {
+    sum += w[s + size - 1]! - w[s - 1]!;
+    // ">=": among equally good windows take the latest, so the window STARTS at the hits instead of ending at them
+    // (the char cap can cut the window short; hits at its top survive that).
+    if (sum >= best) {
+      best = sum;
+      bestStart = s;
+    }
+  }
+  if (best === 0) return 0;
+  // Start a little above the first hit inside the chosen window.
+  const firstInWindow = w.findIndex((x, i) => i >= bestStart && x > 0);
+  return Math.max(0, firstInWindow - 10);
+}
+
 function renderFile(p: string, text: string, terms: string[]): string {
   const raw = text.split("\n");
   if (raw[raw.length - 1] === "") raw.pop();
@@ -458,7 +507,7 @@ function renderFile(p: string, text: string, terms: string[]): string {
   let start = 0;
   let end = total;
   if (!fits) {
-    start = firstHit > 10 ? firstHit - 10 : 0;
+    start = firstHit < 0 ? 0 : densestWindowStart(lines, lowerTerms, FILE_MAX_LINES);
     let chars = 0;
     end = start;
     while (end < total && end - start < FILE_MAX_LINES) {
@@ -543,7 +592,7 @@ export function buildContextPack(opts: ContextPackOptions): ContextPack {
     let ranked: string[] = [];
     if (slots > 0 && terms.length) {
       const hits = attempt(() => src.grep(terms, cands)) ?? new Map<string, Map<string, number>>();
-      ranked = rank([...cands.values()].filter((e) => !pinned.includes(e.path)), terms, hits).slice(0, slots);
+      ranked = rank([...cands.values()].filter((e) => !pinned.includes(e.path) && !(opts.codeOnly && isProse(e.path))), terms, hits).slice(0, slots);
     }
     const blocks: Array<{ p: string; text: string }> = [];
     for (const p of [...pinned, ...ranked]) {

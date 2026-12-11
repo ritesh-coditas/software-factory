@@ -30,6 +30,17 @@ export function buildSystemPrompt(mode: WorkerMode = "code"): string {
 }
 
 export function buildUserPrompt(task: WorkerTask): string {
+  if (task.mode === "author") {
+    const lines = [task.goal.trim(), "# Rules"];
+    if (task.filesWhitelist.length) lines.push(`- You may only create or modify: ${task.filesWhitelist.join(", ")}`);
+    else lines.push("- Read-only: read, grep, find, ls. You cannot change anything.");
+    lines.push(
+      `- You have at most ${task.budget.maxTurns} turns. Do not read the same file twice.`,
+      "- End with submit_result. If it answers NOT accepted, fix every listed problem and call submit_result again.",
+    );
+    if (task.contextPack) lines.push("# Context", task.contextPack.trim());
+    return lines.join("\n");
+  }
   if (task.mode === "explore") {
     const lines = [`# What to map\n${task.goal.trim()}`];
     lines.push(
@@ -58,6 +69,7 @@ export function buildUserPrompt(task: WorkerTask): string {
     return lines.join("\n");
   }
   const lines = [`# Task\n${task.goal.trim()}`];
+  if (task.target) lines.push("# Definition of done", task.target.trim());
   lines.push(
     "# Rules",
     `- You may only modify: ${task.filesWhitelist.join(", ") || "(nothing)"}`,

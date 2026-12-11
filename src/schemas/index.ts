@@ -97,6 +97,14 @@ export const EVENT_PAYLOADS = {
   spec_rejected: z.object({ by: z.string(), feedback: z.string() }),
   tests_authored: z.object({ testFiles: z.array(z.string()).min(1) }),
   tests_invalid: z.object({ reason: z.string() }),
+  /**
+   * The test author found criteria that cannot be tested in this repository's runnable test tiers (e.g. "the screen
+   * lists every bill" with no DOM test library). Goes back to spec drafting with the reasons; counts as a spec revision.
+   */
+  tests_untestable: z.object({
+    reason: z.string(),
+    criteria: z.array(z.object({ ac: z.string(), why: z.string(), suggestion: z.string().optional() })).min(1),
+  }),
   exploration_completed: z.object({
     /** Exploration is disabled in the pipeline config. */
     skipped: z.boolean().optional(),
@@ -348,6 +356,13 @@ export const RepoConfigSchema = z.object({
     test: CommandCfgSchema.optional(),
     /** Targeted test template with {files}; used for acceptance tests. */
     testTargeted: z.string().optional(),
+    /**
+     * Template with {files} that fixes auto-fixable lint problems (import order, redundant assertions, formatting) in just
+     * those files. Run on authored acceptance tests before the static gate; never a gate itself.
+     */
+    lintFix: z.string().optional(),
+    /** Lint only the given files (`{files}`); the worker sees its errors right after each edit. */
+    lintFile: z.string().optional(),
   }),
   map: z.object({
     fileCount: z.number().int(),
@@ -359,5 +374,10 @@ export const RepoConfigSchema = z.object({
   /** Human-readable problems the factory must not hide (no tests, baseline red, ...). */
   warnings: z.array(z.string()),
   onboardedAt: z.string(),
+  /**
+   * Repository brief (<=150 lines of markdown): layout, commands, test tiers with exemplar tests, hard rules. Written by
+   * a read-only agent from CLAUDE.md/AGENTS.md/README/test config at onboarding, approved by a human, pinned into every stage.
+   */
+  brief: z.string().optional(),
 });
 export type RepoConfig = z.infer<typeof RepoConfigSchema>;

@@ -5,4 +5,4 @@ node_modules/
 .env
 .env.*
 .factory-evals/
-.factory-data/
+.factory-data*/

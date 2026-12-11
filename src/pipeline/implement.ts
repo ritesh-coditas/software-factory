@@ -6,15 +6,15 @@ import { DEFAULT_PROTECTED_GLOBS, rankCandidates, runGates, type RankedCandidate
 import { PlanSchema, planOrder, type GateResult, type Plan, type Spec, type Task } from "../schemas/index.ts";
 import { matchesAny } from "../worker/scope.ts";
 import { scoutArtifact, type ScoutReport } from "./scout.ts";
+import { isTestPath } from "./testauthor.ts";
 import { loadExploration } from "./explore.ts";
 import { branchName, changedFiles, commitAll, createWorktree, diffStat, headSha, listWorktrees, removeWorktree } from "../vcs/index.ts";
 import { IDENTITY_ENV, rmDir, samePath, tryGit } from "../vcs/util.ts";
 import type { WorkerResult, WorkerTask } from "../worker/types.ts";
-import { clip, ensureIntegration, humanNotesBlock, lastEvent, linkSpecFor, reportLinks, type Integration } from "./common.ts";
-import { prepareEnvironment } from "./envsetup.ts";
+import { clip, earlierFailuresBlock, ensureIntegration, envFor, humanNotesBlock, lastEvent, linkSpecFor, reportLinks, type Integration } from "./common.ts";
 import { coderForCandidate, resolveRoles, type ResolvedRoles } from "./config.ts";
 import { buildContextPack } from "./context.ts";
-import { baselineFor, loadBaseGates, taskGateDefs } from "./gatedefs.ts";
+import { baseDiagnosticsFor, baselineFor, loadBaseGates, taskGateDefs } from "./gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type BaseArtifact, type ImplementationLedger, type LedgerEntry, type ModelRef, type PipelineDeps, type Stage, type StageContext, type StageResult } from "./types.ts";
 
 /**
@@ -45,6 +45,10 @@ interface WorkUnit {
   whitelist: string[];
   /** Where this unit sits in the plan (shown to the worker so it does not try to do other tasks' work). */
   planNote?: string;
+  /** Acceptance criteria ids this unit covers (plan task `covers`); empty/undefined = all. */
+  covers?: string[];
+  /** Existing test files this fix-up may edit (see pinnedTestFiles); recorded in the ledger for the reviewer. */
+  pinnedTests?: string[];
 }
 
 interface Outcome {
@@ -149,7 +153,7 @@ async function runImplement(ctx: StageContext): Promise<StageResult> {
   for (const task of order) {
     if (ledger.entries.some((e) => e.taskId === task.id)) continue;
     const note = planNoteFor(order, task, acceptance);
-    const r = await implementUnit(unit, { id: task.id, goal: task.goal, whitelist: task.filesWhitelist, ...(note ? { planNote: note } : {}) });
+    const r = await implementUnit(unit, { id: task.id, goal: task.goal, whitelist: task.filesWhitelist, covers: task.covers, ...(note ? { planNote: note } : {}) });
     if (!r.ok) return { type: "implementation_failed", payload: { taskId: task.id, reason: r.reason, ...(r.cause ? { cause: r.cause } : {}) } };
     upsert(r.entry);
   }
@@ -157,10 +161,14 @@ async function runImplement(ctx: StageContext): Promise<StageResult> {
   /* ---- phase B: fix-up owed for a newer integration_failed / review_rework / merge_rejected ---- */
   const failure = latestFailureEvent(deps, wo.id);
   if (failure && failure.seq > (ledger.handledEventSeq ?? 0)) {
-    const fix = buildFixUp(deps, wo.id, order, failure);
+    const fix = buildFixUp(deps, wo.id, order, failure, {
+      acceptance: acceptance.files,
+      testDirs: repo.map?.testDirs ?? [],
+      exists: (p) => fs.existsSync(path.join(integ.path, p)),
+    });
     const r = await implementUnit(unit, fix);
     if (!r.ok) return { type: "implementation_failed", payload: { taskId: fix.id, reason: r.reason, ...(r.cause ? { cause: r.cause } : {}) } };
-    upsert(r.entry, failure.seq);
+    upsert(fix.pinnedTests?.length ? { ...r.entry, pinnedTests: fix.pinnedTests } : r.entry, failure.seq);
   }
 
   return { type: "implementation_completed", payload: { tasks: plan.tasks.length } };
@@ -208,10 +216,15 @@ function latestFailureEvent(deps: PipelineDeps, woId: string) {
   return best;
 }
 
-function gateFeedback(gates: GateResult[], maxTail = 1200): string {
+function gateFeedback(gates: GateResult[], maxTail = 3000): string {
   const lines: string[] = [];
   for (const g of gates) {
     if (g.status === "pass" || g.status === "skipped") continue;
+    // A gate already red on base with nothing new from this candidate is not its problem: one line, no output to chase.
+    if (g.baselineBroken) {
+      lines.push(`- gate "${g.name}" ${g.status} only with errors that already exist on the base (ignore them; do not try to fix unrelated files)`);
+      continue;
+    }
     lines.push(`- gate "${g.name}" ${g.status}${g.detail ? `: ${g.detail}` : ""}`);
     if (g.outputTail) lines.push(clip(g.outputTail, maxTail));
   }
@@ -219,10 +232,47 @@ function gateFeedback(gates: GateResult[], maxTail = 1200): string {
 }
 
 /** The fix-up unit for a failure event: a named plan task (review_rework naming exactly one) or a synthetic task over the union of whitelists. */
-function buildFixUp(deps: PipelineDeps, woId: string, order: Task[], ev: NonNullable<ReturnType<typeof lastEvent>>): WorkUnit {
+/**
+ * Existing (pre-WO) test files that an integration gate reports failing: paths in the gate output that are test files,
+ * exist in the integration tree and are not the WO's locked acceptance tests. Run 5: an existing test pinned the exact
+ * list of Reports cards; the spec deliberately adds one, the fix-up could not touch that test, and the WO escalated
+ * with a correct change.
+ */
+export function pinnedTestFiles(outputs: readonly string[], opts: { acceptance: readonly string[]; testDirs: readonly string[]; exists: (p: string) => boolean }): string[] {
+  const found = new Set<string>();
+  const re = /(?:^|[\s"'(|>])((?:[\w@.-]+[\\/])+[\w@.-]+\.[A-Za-z0-9]+)/g;
+  for (const out of outputs) {
+    for (const m of out.matchAll(re)) {
+      const p = m[1]!.replace(/\\/g, "/").replace(/^\.\//, "");
+      if (p.includes("node_modules/") || p.startsWith("/") || /^[A-Za-z]:/.test(p)) continue;
+      if (!isTestPath(p, opts.testDirs) || opts.acceptance.includes(p)) continue;
+      if (opts.exists(p)) found.add(p);
+    }
+  }
+  return [...found].sort();
+}
+
+/** The rule a fix-up gets when it may edit existing tests (see pinnedTestFiles). */
+export function pinnedTestRule(files: readonly string[]): string {
+  return [
+    `Existing tests that now fail: ${files.join(", ")}. You may edit ONLY these test files, and only where an expectation pins the`,
+    "old behaviour that the spec deliberately changes (for example a list that must now include the new item). Do not delete,",
+    "skip or weaken any other assertion, and do not touch the locked acceptance tests. If such a test fails for any other reason,",
+    "fix the source code instead.",
+  ].join("\n");
+}
+
+function buildFixUp(
+  deps: PipelineDeps,
+  woId: string,
+  order: Task[],
+  ev: NonNullable<ReturnType<typeof lastEvent>>,
+  tests?: { acceptance: readonly string[]; testDirs: readonly string[]; exists: (p: string) => boolean },
+): WorkUnit {
   const payload = ev.payload ?? {};
   let feedback: string;
   let named: Task[] = [];
+  let pinned: string[] = [];
   if (ev.type === "review_rework") {
     const findings = Array.isArray(payload.findings) ? (payload.findings as unknown[]).map(String) : [];
     feedback = findings.map((f) => `- ${f}`).join("\n");
@@ -235,13 +285,15 @@ function buildFixUp(deps: PipelineDeps, woId: string, order: Task[], ev: NonNull
     const failed = (integration?.gates ?? []).filter((g) => g.status === "fail" || g.status === "error");
     const names = Array.isArray(payload.failedGates) ? (payload.failedGates as unknown[]).map(String) : [];
     feedback = `Integration gates failed: ${names.join(", ") || "(unknown)"}\n${gateFeedback(failed)}`;
+    if (tests) pinned = pinnedTestFiles(failed.map((g) => g.outputTail ?? ""), tests);
+    if (pinned.length) feedback += `\n\n${pinnedTestRule(pinned)}`;
   }
   const scope = named.length > 0 ? named : order;
   const goals = scope.length === 1 ? scope[0]!.goal : scope.map((t) => `- ${t.id}: ${t.goal}`).join("\n");
   const goal = `${goals}\n\nThe change for this task was already merged into the code in your working directory, but it has problems.\nFix these problems:\n${clip(feedback, 6000)}`;
-  const whitelist = [...new Set(scope.flatMap((t) => t.filesWhitelist))];
+  const whitelist = [...new Set([...scope.flatMap((t) => t.filesWhitelist), ...pinned])];
   const id = named.length === 1 && ev.type === "review_rework" ? named[0]!.id : `F${ev.seq}`;
-  return { id, goal, whitelist };
+  return { id, goal, whitelist, ...(pinned.length ? { pinnedTests: pinned } : {}) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -263,6 +315,8 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
   const maxRound = deps.config.maxFixRounds;
   const run = nextRunNumber(deps, wo.id, w.id);
   const history: string[] = [];
+  /** Gate feedback of every failed round of this unit (retry memory: the model sees what earlier rounds broke too). */
+  const roundFeedback: string[] = [];
   // Continue from an earlier failed run of this task (escalation + resume, or a crash), when its work still applies.
   let carry = loadCarry(u, w.id);
   if (carry) deps.log(`implement ${w.id}: continuing from the previous attempt${carry.sha ? ` (${carry.changed.length} changed file(s) kept)` : " (no file changes; its notes are kept)"}`);
@@ -305,7 +359,9 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
       const o = byId.get(r.candidate.id)!;
       history.push(`round ${round} ${o.candId} (${o.modelName}): ${r.reasons.join("; ") || mergeError || "disqualified"}`);
     }
-    feedback = clip([mergeError ?? "", gateFeedback(best.gates), noChangeAdvice(best)].filter(Boolean).join("\n"), 4000);
+    const latest = [mergeError ?? "", gateFeedback(best.gates), noChangeAdvice(best)].filter(Boolean).join("\n");
+    roundFeedback.push(latest);
+    feedback = clip([latest, earlierFailuresBlock(roundFeedback) ?? ""].filter(Boolean).join("\n\n"), 8000);
     // A new carry with work replaces the old one; an attempt that changed nothing keeps the older work (and adds its reading).
     const next: CarryState | undefined = keep?.branch
       ? { ...keep, feedback }
@@ -500,13 +556,11 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   let baseSha = "";
   try {
     scrubStale(integ.cache, deps.paths.workRoot, wo.id, w.id, candId);
-    const links = linkSpecFor(u.repo);
+    const links = linkSpecFor(u.repo, envFor(deps, wo, u.repo));
     const wt = createWorktree({ cache: integ.cache, workRoot: deps.paths.workRoot, woId: wo.id, taskId: w.id, candId, baseRef: integ.branch, ...(links ? { links } : {}) });
     reportLinks(deps, wo, wt);
     out.wtPath = wt.path;
     baseSha = wt.baseSha;
-    const env = prepareEnvironment(deps, u.repo, wt.path);
-    if (!env.ok) throw new Error(env.detail);
     // Continue from the previous attempt: its commits sit directly on top of the integration head, so this is a
     // fast-forward. baseSha stays the integration head, so gates and the diff judge the whole change.
     if (carry?.sha) {
@@ -534,6 +588,9 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
       : {}),
   };
   if (w.planNote) task.planNote = w.planNote;
+  const target = targetFor(u, w, out.wtPath);
+  if (target) task.target = target;
+  if (u.repo.commands.lintFile) task.editCheckCmd = u.repo.commands.lintFile;
   task.contextPack = contextPackFor(u, w, goal, out.wtPath, [...(carry?.changed ?? []), ...(carry?.readFiles ?? []), ...scoutPins(u)]);
 
   let result: WorkerResult | undefined;
@@ -600,6 +657,7 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
         defs: taskGateDefs(u.repo, { cmd: acceptance.cmd }),
         cwd: out.wtPath,
         baseline: baselineFor(u.repo, loadBaseGates(u.deps, u.wo.id)),
+      baseDiagnostics: baseDiagnosticsFor(loadBaseGates(u.deps, u.wo.id)),
         run: deps.shell,
         ctx: { baseRef: baseSha, whitelist: w.whitelist, acceptanceTests: acceptance.files, protectedGlobs: [...DEFAULT_PROTECTED_GLOBS], limits: deps.config.diffLimits },
       });
@@ -631,7 +689,7 @@ function scoutPins(u: UnitCtx): string[] {
 function contextPackFor(u: UnitCtx, w: WorkUnit, goal: string, cwd: string, extraPinned: string[] = []): string | undefined {
   try {
     const pinned = [...new Set([...extraPinned, ...w.whitelist])].filter((p) => !/[*?[\]{}]/.test(p) && !p.startsWith("..") && !path.isAbsolute(p) && fs.existsSync(path.join(cwd, p)) && fs.statSync(path.join(cwd, p)).isFile());
-    const pack = buildContextPack({ repo: u.repo, source: { kind: "dir", dir: cwd }, query: goal, pinnedFiles: pinned, learnings: learningsFor(u.deps.paths.dataDir, u.repo.repoId, goal), maxChars: u.deps.config.context.maxChars, maxFiles: u.deps.config.context.maxFiles });
+    const pack = buildContextPack({ repo: u.repo, source: { kind: "dir", dir: cwd }, query: goal, codeOnly: true, pinnedFiles: pinned, learnings: learningsFor(u.deps.paths.dataDir, u.repo.repoId, goal), maxChars: u.deps.config.context.maxChars, maxFiles: u.deps.config.context.maxFiles });
     return pack.text || undefined;
   } catch (e) {
     u.deps.log(`implement ${w.id}: context pack failed (${(e as Error).message}); continuing without it`);
@@ -676,7 +734,7 @@ function recordRound(u: UnitCtx, w: WorkUnit, round: number, outcomes: Outcome[]
             required: g.required,
             detail: g.detail,
             baselineBroken: g.baselineBroken,
-            ...(g.status !== "pass" && g.status !== "skipped" && g.outputTail ? { outputTail: g.outputTail.slice(-600) } : {}),
+            ...(g.status !== "pass" && g.status !== "skipped" && g.outputTail ? { outputTail: clip(g.outputTail, 4000) } : {}),
           })),
           changedFiles: o.changed,
           workerStatus: o.workerStatus,
@@ -729,4 +787,48 @@ function mergeWinner(integPath: string, branch: string): { ok: true; sha: string
   const error = (r.stderr || r.stdout).trim().split("\n").slice(-3).join(" | ");
   if (tryGit(integPath, ["merge", "--abort"], env).code !== 0 || headSha(integPath) !== before) tryGit(integPath, ["reset", "-q", "--hard", before], env);
   return { ok: false, error };
+}
+
+/** Locked test contents shown to the worker, in total (each file is clipped head+tail when over budget). */
+export const TARGET_TEST_CHARS = 6000;
+
+/**
+ * The worker's definition of done: the acceptance criteria it covers (from the spec), the exact command that runs the
+ * locked tests, the tests themselves, and the implementation map for its criteria. Run evidence: every worker so far saw
+ * only the planner's one-line goal, so it had to rediscover what the tests check (wo_eb63: correct fix, then 40 turns
+ * spent guessing what else the tests wanted).
+ */
+export function targetFor(u: Pick<UnitCtx, "deps" | "wo" | "acceptance">, w: Pick<WorkUnit, "covers">, cwd: string): string | undefined {
+  const out: string[] = [];
+  const spec = u.deps.store.getArtifact<Spec>(u.wo.id, ARTIFACT.spec)?.body;
+  const covers = new Set(w.covers ?? []);
+  const acs = (spec?.acceptance ?? []).filter((a) => covers.size === 0 || covers.has(a.id));
+  if (acs.length) out.push("Acceptance criteria:", ...acs.map((a) => `- ${a.id}: GIVEN ${a.given} WHEN ${a.when} THEN ${a.then}`));
+  const files = u.acceptance.files;
+  if (files.length) {
+    out.push(`The locked acceptance tests below define done. They must pass; you may NOT edit them. Run them with:\n  ${u.acceptance.cmd}`);
+    const per = Math.max(800, Math.floor(TARGET_TEST_CHARS / files.length));
+    for (const f of files) {
+      let text: string;
+      try {
+        text = fs.readFileSync(path.join(cwd, f), "utf8");
+      } catch {
+        text = "(not readable in your working directory)";
+      }
+      out.push(`--- ${f}\n${clip(text, per)}`);
+    }
+  }
+  const map = loadExploration(u.deps, u.wo.id);
+  if (map) {
+    const crit = map.criteria.filter((c) => covers.size === 0 || covers.has(c.id));
+    const lines: string[] = [];
+    for (const c of crit) {
+      lines.push(`${c.id}: ${c.approach}`);
+      for (const f of c.edit) lines.push(`  edit   ${f.path}${f.lines ? `:${f.lines}` : ""} - ${f.why}`);
+      for (const f of c.create) lines.push(`  create ${f.path}${f.like ? ` (follow ${f.like})` : ""} - ${f.why}`);
+      for (const f of c.reuse) lines.push(`  reuse  ${f.path}${f.symbol ? ` ${f.symbol}` : ""} - ${f.why}`);
+    }
+    if (lines.length) out.push("Where to change (from the read-only exploration of the real code):", ...lines);
+  }
+  return out.length ? out.join("\n") : undefined;
 }

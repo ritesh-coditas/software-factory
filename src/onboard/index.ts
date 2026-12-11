@@ -56,6 +56,8 @@ export interface OnboardOptions {
    * Use when the detected command is wrong for a headless worktree (e.g. a test script that also launches e2e/GUI runs).
    */
   commands?: Partial<Record<"build" | "typecheck" | "lint" | "test", string | null>>;
+  /** Replace the detected lint auto-fix template (must contain {files}); null disables it. */
+  lintFix?: string | null;
   timeouts?: Partial<OnboardTimeouts>;
   run?: CommandRunner;
   /** File count above which a "huge repo" warning is emitted. Default 20000. */
@@ -127,6 +129,16 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
     commands[name] = cfg(cmd, timeouts[name]);
   }
 
+  if (opts.lintFix === null) {
+    if (det.lintFix) warnings.push(`lint auto-fix "${det.lintFix}" was disabled at onboarding`);
+  } else if (opts.lintFix !== undefined) {
+    const c = opts.lintFix.trim();
+    if (!c.includes("{files}") || c.length > 500 || /[\r\n\0]/.test(c)) throw new Error("onboard: invalid lint-fix command (one line, at most 500 characters, must contain {files})");
+    warnings.push(`lint auto-fix overridden at onboarding: "${c}"${det.lintFix ? ` (detected: "${det.lintFix}")` : " (none was detected)"}`);
+    commands.lintFix = c;
+  } else if (det.lintFix) commands.lintFix = det.lintFix;
+  if (det.lintFile && opts.lintFix !== null) commands.lintFile = det.lintFile;
+
   const extraLinks: string[] = [];
   for (const raw of opts.linkPaths ?? []) {
     const p = normalizeLinkPath(raw);
@@ -152,7 +164,7 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
   }
   // Install mode (default): every worktree runs the setup command itself, like a fresh clone. Link mode is opt-in (--link-deps).
   const envMode: "install" | "link" = opts.linkDeps === true || !setupCmd ? "link" : "install";
-  if (envMode === "install") warnings.push(`each factory worktree runs \`${setupCmd}\` itself before work starts (its own dependencies, nothing shared with your checkout)`);
+  if (envMode === "install") warnings.push(`dependencies are installed once per base commit with \`${setupCmd}\` in a factory-owned environment, verified (the repo's own typescript/eslint/test runner must resolve inside it), and linked into every factory worktree; nothing is shared with your checkout`);
   if (linkDeps) warnings.push("node_modules is linked from the client checkout into every factory worktree (not installed from the lockfile); the factory never installs packages");
   if (extraLinks.length > 0) warnings.push(`linked from the client checkout into every factory worktree: ${extraLinks.join(", ")}`);
   if (envMode === "link" && setupCmd && !linkDeps && det.stack !== "unknown" && /node/.test(det.stack)) warnings.push("node project without linked dependencies: worktrees have no node_modules, so build/typecheck/test gates will fail; drop --link-deps to install per worktree, or install in your checkout first");

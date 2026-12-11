@@ -17,6 +17,7 @@ const PAYLOAD: Record<EventType, Record<string, unknown>> = {
   spec_rejected: { by: "h", feedback: "no" },
   tests_authored: { testFiles: ["t.test.ts"] },
   tests_invalid: { reason: "not red" },
+  tests_untestable: { reason: "AC-4 needs a DOM", criteria: [{ ac: "AC-4", why: "no DOM in unit tests" }] },
   exploration_completed: { files: 3 },
   plan_validated: { taskCount: 1 },
   plan_invalid: { reason: "cycle" },
@@ -156,6 +157,7 @@ describe("budgets → escalate", () => {
 
   const cases: { name: string; state: WoState; event: EventType; counter: keyof Counters; limit: keyof Limits; loopsTo: WoState; reasonRe: RegExp }[] = [
     { name: "spec rejections", state: "awaiting_spec_approval", event: "spec_rejected", counter: "specRevisions", limit: "maxSpecRevisions", loopsTo: "spec_drafting", reasonRe: /spec rejected 3 times/ },
+    { name: "untestable criteria go back to the spec", state: "test_authoring", event: "tests_untestable", counter: "specRevisions", limit: "maxSpecRevisions", loopsTo: "spec_drafting", reasonRe: /spec rejected 3 times/ },
     { name: "invalid acceptance tests", state: "test_authoring", event: "tests_invalid", counter: "testAuthorRetries", limit: "maxTestAuthorRetries", loopsTo: "test_authoring", reasonRe: /acceptance tests invalid after 3 attempts: not red/ },
     { name: "invalid plans (share integration budget)", state: "planning", event: "plan_invalid", counter: "integrationRetries", limit: "maxIntegrationRetries", loopsTo: "planning", reasonRe: /plan invalid repeatedly: cycle/ },
     { name: "integration failures", state: "integrating", event: "integration_failed", counter: "integrationRetries", limit: "maxIntegrationRetries", loopsTo: "implementing", reasonRe: /integration failed 3 times \(test\)/ },

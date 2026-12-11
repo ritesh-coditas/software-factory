@@ -46,3 +46,47 @@ describe("planNoteFor", () => {
     expect(planNoteFor([plan.tasks[0]!], plan.tasks[0]!, acceptance)).toBeUndefined();
   });
 });
+
+describe("targetFor (the worker's definition of done)", () => {
+  it("shows the covered criteria, the exact command, the locked test contents and the map for its criteria", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { targetFor } = await import("../src/pipeline/implement.ts");
+    const { buildUserPrompt } = await import("../src/worker/prompt.ts");
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "target-"));
+    try {
+      fs.mkdirSync(path.join(cwd, "tests/unit"), { recursive: true });
+      fs.writeFileSync(path.join(cwd, "tests/unit/a.test.ts"), "expect(link.to).toBe('/reports/bills')\n");
+      const spec = { acceptance: [{ id: "AC-1", given: "the dashboard", when: "All bills is clicked", then: "it opens /reports/bills" }, { id: "AC-2", given: "g", when: "w", then: "other task" }] };
+      const exploration = { specVersion: 2, testsCommit: "x", criteria: [{ id: "AC-1", approach: "change the link", edit: [{ path: "src/DashboardLists.tsx", lines: "218", why: "the link" }], create: [], reuse: [] }, { id: "AC-2", approach: "x", edit: [], create: [], reuse: [] }] };
+      const store = { getArtifact: (_wo: string, kind: string) => (kind === "spec" ? { version: 2, body: spec } : kind === "exploration" ? { body: exploration } : kind === "acceptance_tests" ? { body: { commitSha: "x" } } : undefined) };
+      const acceptance = { files: ["tests/unit/a.test.ts"], cmd: "npx vitest run tests/unit/a.test.ts", specVersion: 1, commitSha: "x" } as AcceptanceTestsArtifact;
+      const t = targetFor({ deps: { store } as never, wo: { id: "wo" } as never, acceptance }, { covers: ["AC-1"] }, cwd)!;
+      expect(t).toContain("AC-1: GIVEN the dashboard WHEN All bills is clicked THEN it opens /reports/bills");
+      expect(t).not.toContain("AC-2");
+      expect(t).toContain("npx vitest run tests/unit/a.test.ts");
+      expect(t).toContain("--- tests/unit/a.test.ts\nexpect(link.to).toBe('/reports/bills')");
+      expect(t).toContain("edit   src/DashboardLists.tsx:218 - the link");
+      const prompt = buildUserPrompt({ id: "T1", cwd, goal: "fix the link", filesWhitelist: ["src/DashboardLists.tsx"], budget: { maxTurns: 1, maxTokens: 1, timeoutMs: 1 }, target: t });
+      expect(prompt.indexOf("# Definition of done")).toBeGreaterThan(prompt.indexOf("# Task"));
+      expect(prompt.indexOf("# Definition of done")).toBeLessThan(prompt.indexOf("# Rules"));
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("testOrderIssues (run 2 N26: tests imported a file a LATER task created)", async () => {
+  const { testOrderIssues } = await import("../src/pipeline/plan.ts");
+  const src = [{ path: "tests/unit/bills.test.ts", content: "import { allBillsRoute } from '@/renderer/pages/AllBills';\nit('AC-1 route', () => {})" }];
+  const t = (id: string, wl: string[], covers: string[], deps: string[] = []) => ({ id, goal: "g", filesWhitelist: wl, deps, checks: [], covers });
+  it("flags a covering task that runs before the creator", () => {
+    const plan = { tasks: [t("T1", ["src/renderer/router.tsx"], ["AC-1"]), t("T2", ["src/renderer/pages/AllBills.tsx"], [])] };
+    expect(testOrderIssues(plan, ["src/renderer/pages/AllBills.tsx"], src).join()).toMatch(/T1 covers AC-1.*make T1 depend on T2/);
+  });
+  it("accepts when the covering task depends on (or is) the creator", () => {
+    const plan = { tasks: [t("T1", ["src/renderer/router.tsx"], ["AC-1"], ["T2"]), t("T2", ["src/renderer/pages/AllBills.tsx"], [])] };
+    expect(testOrderIssues(plan, ["src/renderer/pages/AllBills.tsx"], src)).toEqual([]);
+  });
+});

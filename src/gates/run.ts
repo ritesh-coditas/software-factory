@@ -4,14 +4,20 @@ import { type BaselineStatus, type GateDef, type ShellRunner, isBlockingFailure 
 import { type DiffInfo, type DiffLimits, type DiffStat, DEFAULT_DIFF_LIMITS, checkDiffSize, gitDiffStat } from "./diffSize.ts";
 import { checkRedOnBase } from "./red.ts";
 import { checkScope } from "./scopeGate.ts";
+import { describeDiagnostic, newDiagnostics, parseDiagnostics } from "./diagnostics.ts";
 
-export const OUTPUT_TAIL_MAX = 2048;
+export const OUTPUT_TAIL_MAX = 8000;
 
-/** Last `max` chars of `s`, with a truncation marker, never longer than `max`. */
+/**
+ * `s` bounded to `max` chars: the head (where tsc and most runners print the FIRST errors) and the tail (summaries, the
+ * failing assertion) with a truncation marker between. Tail-only lost the first errors (several run attempts stored
+ * nothing but "exit code 1").
+ */
 export function boundTail(s: string, max = OUTPUT_TAIL_MAX): string {
   if (s.length <= max) return s;
-  const marker = "...(truncated)\n";
-  return marker + s.slice(s.length - (max - marker.length));
+  const marker = "\n...(truncated)...\n";
+  const head = Math.floor((max - marker.length) * 0.4);
+  return s.slice(0, head) + marker + s.slice(s.length - (max - marker.length - head));
 }
 
 /** Inputs for the pure gate kinds. Missing inputs for a gate that needs them => that gate is status "error". */
@@ -33,6 +39,11 @@ export interface RunGatesOptions {
   cwd: string;
   /** Per gate name: status of the same command on the untouched base (from onboarding). */
   baseline?: Record<string, BaselineStatus>;
+  /**
+   * Per gate name: the diagnostics the command printed on the untouched base (see diagnostics.ts). When a gate was
+   * already red on base, the candidate is judged by the diagnostics it ADDED instead of being excused wholesale.
+   */
+  baseDiagnostics?: Record<string, string[]>;
   run?: ShellRunner;
   ctx?: GateContext;
   /** Stop after the first blocking (required, not baselineBroken) failure; remaining gates are "skipped". */
@@ -84,7 +95,7 @@ async function runOne(def: GateDef, opts: RunGatesOptions, diffCache: { v?: Diff
       if (res.timedOut) return markBaseline(def, opts, fin({ ...common, status: "error", detail: `timed out after ${def.timeoutMs}ms` }));
       if (res.code === 0) return fin({ ...common, status: "pass" });
       if (res.code === null) return markBaseline(def, opts, fin({ ...common, status: "error", detail: "terminated without an exit code (signal / killed)" }));
-      return markBaseline(def, opts, fin({ ...common, status: "fail", detail: `exit code ${res.code}` }));
+      return markBaseline(def, opts, fin({ ...common, status: "fail", detail: `exit code ${res.code}` }), res.out ?? res.tail);
     }
     default:
       return fin({ status: "error", detail: `unsupported gate kind "${String(def.kind)}"` });
@@ -98,10 +109,21 @@ async function runOne(def: GateDef, opts: RunGatesOptions, diffCache: { v?: Diff
  * candidate did not cause it. A gate that was "pass" (or "not_run"/unknown) on the base and fails now is NOT
  * flagged: that is a regression and a hard fail for the candidate.
  */
-function markBaseline(def: GateDef, opts: RunGatesOptions, r: GateResult): GateResult {
+function markBaseline(def: GateDef, opts: RunGatesOptions, r: GateResult, output?: string): GateResult {
   const b = opts.baseline?.[def.name];
-  if (b && BROKEN.has(b)) return { ...r, baselineBroken: true, detail: `${r.detail ?? ""} (already ${b} on base: pre-existing, not blamed on the candidate)`.trim() };
-  return r;
+  if (!b || !BROKEN.has(b)) return r;
+  const base = opts.baseDiagnostics?.[def.name];
+  const now = output !== undefined && base && base.length > 0 ? parseDiagnostics(output, opts.cwd) : [];
+  if (r.status === "fail" && base && base.length > 0 && now.length > 0) {
+    const added = newDiagnostics(now, base);
+    if (added.length > 0) {
+      // Red on base too, but the candidate ADDED errors: blame exactly those, and show them first.
+      const list = added.slice(0, 30).map(describeDiagnostic).join("\n");
+      return { ...r, detail: `${added.length} new diagnostic(s) not present on base (${base.length} pre-existing ones ignored)`, outputTail: boundTail(`new diagnostics:\n${list}\n\n${r.outputTail ?? ""}`) };
+    }
+    return { ...r, baselineBroken: true, detail: `no new diagnostics: all ${now.length} were already present on base (pre-existing, not blamed on the candidate)` };
+  }
+  return { ...r, baselineBroken: true, detail: `${r.detail ?? ""} (already ${b} on base: pre-existing, not blamed on the candidate)`.trim() };
 }
 
 /** Run gates sequentially, in order. Never throws: every failure mode becomes a GateResult. */

@@ -95,6 +95,8 @@ export interface ShellResult {
   /** Last ~6000 chars of combined output. */
   tail: string;
   ms: number;
+  /** The whole combined output (capped at 2 MB), for parsers that need every diagnostic (delta gates). */
+  out?: string;
 }
 
 /** Run a shell command with a scrubbed environment (no API keys / tokens) and a hard timeout. */
@@ -112,5 +114,5 @@ export function runShell(cmd: string, cwd: string, timeoutMs: number, extraEnv?:
   });
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
   const timedOut = r.error !== undefined && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
-  return { code: timedOut ? null : r.status, timedOut, tail: out.slice(-6000), ms: Date.now() - started };
+  return { code: timedOut ? null : r.status, timedOut, tail: out.slice(-6000), ms: Date.now() - started, out: out.length > 2_000_000 ? out.slice(-2_000_000) : out };
 }

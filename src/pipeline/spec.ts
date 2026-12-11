@@ -4,11 +4,16 @@ import { z } from "zod";
 import { listCommittedFiles } from "../eval/gitutil.ts";
 import { buildContextPack } from "./context.ts";
 import { resolveRoles } from "./config.ts";
-import { clip, ensureIntegration, humanNotesBlock, lastEvent, pinBase, recordUsage } from "./common.ts";
+import { clip, earlierFailuresBlock, ensureIntegration, humanNotesBlock, lastEvent, pinBase, reasonsSince, recordUsage } from "./common.ts";
 import { scoutRepo, type ScoutReport } from "./scout.ts";
 import { treeFromFiles, type RepoTree } from "./testrefs.ts";
 import { SpecSchema, type Finding, type Spec, type WorkOrder } from "../schemas/index.ts";
-import { ARTIFACT, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
+import { ARTIFACT, type ModelRef, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
+import fs from "node:fs";
+import path from "node:path";
+import { Type } from "typebox";
+import type { WorkerTask } from "../worker/types.ts";
+import { domTestingNote, hasDomTesting, renderWord } from "./testtiers.ts";
 
 const SCHEMA_DESCRIPTION = `{
   "problem": "<2-4 sentences: what is wrong or wanted, plus any assumptions you made>",
@@ -151,6 +156,125 @@ async function scoutForSpec(deps: PipelineDeps, wo: WorkOrder, repo: Parameters<
   }
 }
 
+/** Feedback of the latest event that sent the spec back: a human rejection or the test author's "untestable" verdict. */
+export function reworkFeedback(deps: PipelineDeps, woId: string): { by: string; feedback: string } | undefined {
+  const ev = deps.store.listEvents(woId).filter((e) => e.type === "spec_rejected" || e.type === "tests_untestable");
+  const last = ev[ev.length - 1];
+  if (!last) return undefined;
+  const p = last.payload as { feedback?: unknown; reason?: unknown; criteria?: Array<{ ac: string; why: string; suggestion?: string }> };
+  if (last.type === "spec_rejected") return { by: "reviewer", feedback: String(p.feedback ?? "").trim() };
+  const lines = (p.criteria ?? []).map((c) => `- ${c.ac} cannot be tested here: ${c.why}${c.suggestion ? ` Suggested instead: ${c.suggestion}` : ""}`);
+  return { by: "the test author could not test it", feedback: [String(p.reason ?? ""), ...lines].filter(Boolean).join("\n") };
+}
+
+/** A criterion that only says existing behaviour stays the same passes today, so no acceptance test can be red on it (run 4 R4-2). */
+const PRESERVATION_RE = /\b(?:unchanged|still|remains?|as before|continues? to)\b/i;
+
+/** Problems the spec agent must fix before its draft is accepted (deterministic; sent back into its session). */
+export function specDraftProblems(raw: unknown, tree: RepoTree, opts: { domTesting?: boolean } = {}): { problems: string[]; spec?: Spec } {
+  const parsed = SpecModelSchema.safeParse(raw);
+  if (!parsed.success) return { problems: parsed.error.issues.map((i) => `${i.path.join(".") || "spec"}: ${i.message}`) };
+  const problems: string[] = [];
+  const checked = validateSpecPaths(parsed.data, tree);
+  for (const n of checked.notes) if (/dropped/.test(n)) problems.push(`${n}. Use only paths you opened (or a new file inside an existing directory).`);
+  for (const f of parsed.data.findings ?? []) {
+    if (f.evidence.length === 0) problems.push(`finding "${clip(f.question, 80)}": give file:line evidence you opened`);
+  }
+  for (const f of checked.spec.findings ?? []) {
+    if (!f.verified && (parsed.data.findings ?? []).some((x) => x.question === f.question && x.evidence.length > 0)) problems.push(`finding "${clip(f.question, 80)}": none of its evidence paths exist`);
+  }
+  for (const a of checked.spec.acceptance) {
+    const word = opts.domTesting === false ? renderWord(a) : undefined;
+    if (word)
+      problems.push(`${a.id} needs a rendered screen ("${word}"), but this repository's tests cannot render UI (no jsdom / happy-dom / @testing-library). Restate it as something a plain node test can import and assert: an exported constant (e.g. the link path), a route / menu / table entry, or a pure function's result, and name that export or file.`);
+    if (PRESERVATION_RE.test(a.then))
+      problems.push(`${a.id} "then" reads as "existing behaviour stays the same" (${clip(a.then, 100)}): that passes today, so no test can fail on it. Describe only the NEW observable behaviour; mention what must not break in problem or outOfScope.`);
+  }
+  return { problems, spec: checked.spec };
+}
+
+const AGENT_SYSTEM = `ROLE: spec
+You turn one software work request into a short, testable specification, inside the real repository (read-only). No human is available.
+How to work:
+1. Find every label, button, link, route, screen, function or data entity the request names (grep), and read the code around each hit.
+2. Answer every question the request asks or depends on ("check whether X exists", "if X then Y") from the code; look for synonyms and screens that already do the job under another name.
+3. Decide where the change goes: existing files to edit, new files to create (inside an existing directory, named like their siblings), and how they are wired (routes, menus, registries).
+4. Call submit_result with the spec. If it answers NOT accepted, fix the problems and submit again.
+Rules:
+- problem: 2-4 sentences, including the assumptions you made and which branch of a conditional request applies (and why).
+- acceptance: 1-6 criteria, each Given / When / Then, concrete and checkable by an automated test in THIS repository's test setup (name real inputs and expected outputs). If the tests cannot render UI, state UI behaviour as data a node test can import (a link path constant, a route / menu entry, a list of cards) or a pure function's result. One NEW behaviour per criterion; never a criterion that only says something stays the same.
+- acceptance criteria name the real element/file you located, not a similar-looking one.
+- affectedAreas: EXISTING paths you opened. newFiles: files to create. findings: each with file:line evidence you opened.
+- openQuestions: EMPTY unless the code cannot answer something that changes behaviour; otherwise assume and say so in problem.
+Do not write code.`;
+
+const SpecParams = Type.Object({
+  problem: Type.String({ description: "2-4 sentences: what is wanted, the branch that applies and why, assumptions" }),
+  acceptance: Type.Array(Type.Object({ id: Type.String({ description: "AC-1, AC-2, ..." }), given: Type.String(), when: Type.String(), then: Type.String() }), { description: "1-6 testable criteria" }),
+  outOfScope: Type.Array(Type.String()),
+  affectedAreas: Type.Array(Type.String({ description: "EXISTING repo-relative path you opened" })),
+  newFiles: Type.Array(Type.String({ description: "repo-relative file to create (its directory exists)" })),
+  findings: Type.Array(Type.Object({ question: Type.String(), answer: Type.String(), evidence: Type.Array(Type.String({ description: 'path or "path:line"' })) })),
+  openQuestions: Type.Array(Type.String()),
+});
+
+/** The spec as a read-only pi session over the code. Undefined spec = no accepted draft (the caller falls back to one-shot). */
+async function draftSpecWithAgent(
+  deps: PipelineDeps,
+  wo: WorkOrder,
+  repo: Parameters<Stage>[0]["repo"],
+  tree: RepoTree,
+  model: ModelRef,
+  extra: string[],
+): Promise<{ spec?: Spec; usage: { tokensIn: number; tokensOut: number; usd: number }; model: string; reason?: string }> {
+  const cfg = deps.config.authoring;
+  const modelName = `${model.provider}/${model.id}`;
+  const integ = ensureIntegration(deps, wo, repo);
+  const domTesting = hasDomTesting(integ.path);
+  const domNote = domTestingNote(domTesting);
+  let accepted: Spec | undefined;
+  const goal = [
+    `# Work request\nTitle: ${wo.title}\n${clip(wo.intent, 6000)}`,
+    ...extra,
+    ...(repo.brief ? [`# Repository brief\n${repo.brief}`] : []),
+    "# Test setup (criteria must be checkable here)",
+    `- test command: ${repo.commands.testTargeted ?? repo.commands.test?.cmd ?? "(unknown)"}`,
+    `- test directories: ${repo.map.testDirs.join(", ") || "(none detected)"}`,
+    ...(domNote ? [`- ${domNote}`] : []),
+  ];
+  const task: WorkerTask = {
+    id: "spec",
+    cwd: integ.path,
+    mode: "author",
+    goal: goal.join("\n\n"),
+    systemPrompt: AGENT_SYSTEM,
+    tools: ["read", "grep", "find", "ls"],
+    filesWhitelist: [],
+    protectedFiles: ["**"],
+    budget: { maxTurns: cfg.maxTurns, maxTokens: cfg.maxTokens, timeoutMs: cfg.timeoutMs },
+    retry: { maxRetries: deps.config.worker.providerRetries, baseDelayMs: deps.config.worker.providerRetryBaseMs },
+    submit: {
+      label: "Submit spec",
+      description: "Finish: submit the specification. Paths and evidence are checked against the repository; problems come back to you.",
+      parameters: SpecParams,
+      check: (payload) => {
+        const r = specDraftProblems(payload, tree, { domTesting });
+        accepted = r.problems.length === 0 ? r.spec : undefined;
+        if (r.problems.length) deps.log(`spec ${wo.id}: in-session check rejected: ${clip(r.problems.join("; "), 200)}`);
+        return r.problems;
+      },
+    },
+  };
+  const n = deps.store.listAttempts(wo.id, { taskId: "spec" }).length + 1;
+  const transcriptPath = path.join(deps.paths.transcriptsDir, wo.id, "spec", `session-${n}.jsonl`);
+  fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
+  deps.log(`spec ${wo.id}: agent session with ${modelName}`);
+  const r = await deps.worker(task, model, { agentDir: deps.paths.agentDir, transcriptPath });
+  const usage = { tokensIn: r.metrics.tokensIn, tokensOut: r.metrics.tokensOut, usd: r.metrics.costUsd };
+  if (r.authored !== undefined && accepted) return { spec: accepted, usage, model: modelName };
+  return { usage, model: modelName, reason: `${r.status}${r.failure !== "none" ? `/${r.failure}` : ""}${r.lastRejection ? `; last check: ${clip(r.lastRejection.join("; "), 300)}` : ""}` };
+}
+
 export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult> => {
   const [model, ...fallbackModels] = resolveRoles(deps.models, deps.config).spec;
   if (!model) return { type: "escalate", payload: { reason: "spec model failed: no spec model configured" } };
@@ -166,6 +290,33 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   });
 
   const notes = humanNotesBlock(deps, wo.id);
+  const tree = treeFromFiles(listCommittedFiles(base.cache, base.baseSha));
+
+  if (deps.config.authoring.spec === "agent") {
+    const extra: string[] = [];
+    if (notes) extra.push(notes);
+    const prevDraft = deps.store.getArtifact<Spec>(wo.id, ARTIFACT.spec);
+    const rework = reworkFeedback(deps, wo.id);
+    if (prevDraft && rework) {
+      extra.push(`# A previous draft was REJECTED (${rework.by})\n${clip(JSON.stringify(prevDraft.body, null, 2), 5000)}`);
+      extra.push(`# Feedback (address every point)\n${clip(rework.feedback || "(no text given)", 3000)}`);
+      const history = earlierFailuresBlock(reasonsSince(deps, wo.id, "spec_rejected", undefined, "feedback"));
+      if (history) extra.push(history);
+    }
+    try {
+      const out = await draftSpecWithAgent(deps, wo, repo, tree, model, extra);
+      recordUsage(deps, wo.id, "spec", out.model, out.usage, out.spec ? "passed" : "failed", out.reason ? { reason: out.reason } : undefined);
+      if (out.spec) {
+        const artifact = deps.store.putArtifact(wo.id, ARTIFACT.spec, out.spec, { schema: SpecSchema });
+        if (out.spec.openQuestions.length > 0) return { type: "spec_has_open_questions", payload: { questions: out.spec.openQuestions }, actor: "model", usage: out.usage };
+        return { type: "spec_drafted", payload: { specVersion: artifact.version }, actor: "model", usage: out.usage };
+      }
+      deps.log(`spec ${wo.id}: agent session gave no accepted draft (${out.reason}); falling back to the one-shot spec`);
+    } catch (e) {
+      deps.log(`spec ${wo.id}: agent session crashed (${(e as Error).message}); falling back to the one-shot spec`);
+    }
+  }
+
   const scout = await scoutForSpec(deps, wo, repo, base.baseSha, notes);
   const parts = [`Title: ${wo.title}`, `Request:\n${clip(wo.intent, 6000)}`];
   if (notes) parts.push(notes);
@@ -180,6 +331,8 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
       `A previous draft was REJECTED by the reviewer. Previous draft:\n${clip(JSON.stringify(prev.body, null, 2), 5000)}`,
       `Reviewer feedback (address every point in the new draft):\n${clip(feedback || "(no text given)", 3000)}`,
     );
+    const history = earlierFailuresBlock(reasonsSince(deps, wo.id, "spec_rejected", undefined, "feedback"));
+    if (history) parts.push(history);
   }
   parts.push(`Return JSON: ${SCHEMA_DESCRIPTION}`);
 
@@ -200,7 +353,6 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   recordUsage(deps, wo.id, "spec", res.model, res.usage, res.ok ? "passed" : "failed");
   if (!res.ok) return { type: "escalate", payload: { reason: `spec model failed: ${res.error.kind}: ${clip(res.error.message, 300)}` }, usage: res.usage };
 
-  const tree = treeFromFiles(listCommittedFiles(base.cache, base.baseSha));
   let drafted = res.value;
   // The scout's verified answers are the findings of record when the model did not restate them.
   if (!drafted.findings?.length && scout?.answers?.length) drafted = { ...drafted, findings: scout.answers.map((a) => ({ question: a.question, answer: a.answer, evidence: a.evidence, verified: a.verified })) };

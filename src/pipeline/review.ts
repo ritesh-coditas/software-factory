@@ -5,7 +5,7 @@ import { candidateKey } from "../models/registry.ts";
 import { PlanSchema, ReviewVerdictSchema, SpecSchema, type Plan, type ReviewVerdict, type Spec } from "../schemas/index.ts";
 import { clip, recordUsage } from "./common.ts";
 import { familyOf, resolveRoles, type ReviewCheck } from "./config.ts";
-import { ARTIFACT, type AcceptanceTestsArtifact, type IntegrationArtifact, type ModelRef, type PipelineDeps, type Stage, type StageContext, type StageResult } from "./types.ts";
+import { ARTIFACT, type AcceptanceTestsArtifact, type ImplementationLedger, type IntegrationArtifact, type ModelRef, type PipelineDeps, type Stage, type StageContext, type StageResult } from "./types.ts";
 
 /**
  * Review stage (state `reviewing`). One narrow weak-model question per configured check, each with its own fresh
@@ -109,7 +109,16 @@ function system(check: ReviewCheck): string {
   ].join("\n");
 }
 
-function contextFor(check: ReviewCheck, spec: Spec, plan: Plan, ctx: StageContext, view: DiffView, integration: IntegrationArtifact, tests: AcceptanceTestsArtifact | undefined): string {
+function contextFor(
+  check: ReviewCheck,
+  spec: Spec,
+  plan: Plan,
+  ctx: StageContext,
+  view: DiffView,
+  integration: IntegrationArtifact,
+  tests: AcceptanceTestsArtifact | undefined,
+  pinnedTests: readonly string[] = [],
+): string {
   const ids = `Allowed task ids for route.taskIds: ${plan.tasks.map((t) => t.id).join(", ")}`;
   const taskLines = plan.tasks.map((t) => `- ${t.id}: ${t.goal} (files: ${t.filesWhitelist.join(", ")})`).join("\n");
   const blocks: string[] = [];
@@ -133,9 +142,25 @@ function contextFor(check: ReviewCheck, spec: Spec, plan: Plan, ctx: StageContex
       `Plan tasks and the only files they may change:\n${taskLines}`,
       `Union of allowed files: ${[...new Set(plan.tasks.flatMap((t) => t.filesWhitelist))].join(", ")}`,
     );
+    if (tests && tests.files.length)
+      blocks.push(`Also allowed: the locked acceptance test files the factory wrote before implementation (part of this change by design): ${tests.files.join(", ")}`);
+    if (pinnedTests.length)
+      blocks.push(
+        `Also allowed: existing tests an integration fix-up had to update because the spec deliberately changes behaviour they pin: ${pinnedTests.join(", ")}. Editing them is in scope; flag it only if the edit deletes, skips or weakens assertions unrelated to that change.`,
+      );
   }
   blocks.push(ids, view.text);
   return blocks.join("\n\n");
+}
+
+/**
+ * Scope findings about files the factory itself put in scope: the locked acceptance tests (written before implementing)
+ * and existing tests an integration fix-up had to update. No task may change them, so a rework for them only loops.
+ */
+export function dropAllowedScopeFindings<F extends { file?: string | undefined }>(findings: readonly F[], allowed: readonly string[]): F[] {
+  const norm = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "");
+  const ok = new Set(allowed.map(norm));
+  return findings.filter((f) => !(f.file && ok.has(norm(f.file))));
 }
 
 function findingLine(check: string, f: ReviewVerdict["findings"][number]): string {
@@ -153,6 +178,8 @@ export const reviewStage: Stage = async (ctx) => {
     const spec = SpecSchema.parse(specRaw);
     const plan = PlanSchema.parse(planRaw);
     const tests = deps.store.getArtifact<AcceptanceTestsArtifact>(wo.id, ARTIFACT.acceptanceTests)?.body;
+    const ledger = deps.store.getArtifact<ImplementationLedger>(wo.id, ARTIFACT.ledger)?.body;
+    const pinnedTests = [...new Set((ledger?.entries ?? []).flatMap((e) => e.pinnedTests ?? []))];
 
     const reviewers = pickReviewers(deps, integration.coderModels);
     if (reviewers.length === 0) {
@@ -175,7 +202,7 @@ export const reviewStage: Stage = async (ctx) => {
         model: chain[0]!,
         fallbackModels: chain.slice(1),
         system: system(check),
-        user: contextFor(check, spec, plan, ctx, view, integration, tests),
+        user: contextFor(check, spec, plan, ctx, view, integration, tests, pinnedTests),
         schema: ReviewVerdictSchema,
         schemaDescription: SCHEMA_DESCRIPTION,
         maxRepairs: deps.config.llm.maxRepairs,
@@ -192,7 +219,13 @@ export const reviewStage: Stage = async (ctx) => {
         break;
       }
       let { verdict } = res.value;
-      const findings = res.value.findings;
+      let findings = res.value.findings;
+      if (check === "scope_creep") {
+        const kept = dropAllowedScopeFindings(findings, [...(tests?.files ?? []), ...pinnedTests]);
+        // Every finding named a file the factory itself allows: the rework could change nothing (run 5 looped on this).
+        if (kept.length === 0 && findings.length > 0 && verdict === "rework") verdict = "pass";
+        findings = kept;
+      }
       // A weak model contradicting itself must not pass.
       if (verdict === "pass" && findings.some((f) => f.severity === "blocker" || f.severity === "major")) verdict = "rework";
       const taskIds = [...new Set(res.value.route.taskIds.filter((id) => planIds.has(id)))];

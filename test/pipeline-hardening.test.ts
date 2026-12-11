@@ -11,12 +11,12 @@ import { explainRed } from "../src/gates/red.ts";
 import { blockedRoles, envProblems, type ModelsConfig } from "../src/models/registry.ts";
 import { codegenSteps, preferFastTestScript } from "../src/onboard/detect.ts";
 import { advise } from "../src/pipeline/escalation.ts";
-import { failureSignature, pathsInOutput, protectedOnlyFailures } from "../src/pipeline/implement.ts";
+import { failureSignature, pathsInOutput, pinnedTestFiles, pinnedTestRule, protectedOnlyFailures } from "../src/pipeline/implement.ts";
 import { createLlmClient, describeZod } from "../src/pipeline/llm.ts";
 import { importCoverageIssues, specPathIssues } from "../src/pipeline/plan.ts";
 import { verifyAnswers } from "../src/pipeline/scout.ts";
 import { specScoutQuestion, validateSpecPaths } from "../src/pipeline/spec.ts";
-import { checkTestFiles, linesMentioning, retryAdvice, staticGateProblems } from "../src/pipeline/testauthor.ts";
+import { autofixAuthoredFiles, autofixNote, checkTestFiles, linesMentioning, retryAdvice, staticGateProblems } from "../src/pipeline/testauthor.ts";
 import { loadAliases, resolveImport, treeFromFiles } from "../src/pipeline/testrefs.ts";
 import { TransportError, type ChatRequest, type Transport } from "../src/pipeline/types.ts";
 import type { GateResult, Plan, RepoConfig, Spec } from "../src/schemas/index.ts";
@@ -179,6 +179,50 @@ describe("test author harness", () => {
     const repo = { commands: { typecheck: { cmd: "tc", timeoutMs: 1000, baseline: "not_run" }, lint: { cmd: "lint", timeoutMs: 1000, baseline: "not_run" } } } as unknown as RepoConfig;
     const shell = (results: Record<string, { code: number; tail: string }>) => ({
       shell: async (cmd: string) => ({ code: results[cmd]!.code, tail: results[cmd]!.tail, timedOut: false, durationMs: 1 }),
+    });
+
+    it("autofixAuthoredFiles runs lintFix on just the authored files and keeps the fixed text (run 4: 2 of 8 attempts died on autofixable lint)", async () => {
+      const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "factory-autofix-"));
+      try {
+        const authored = [
+          { path: "test/b.test.ts", content: "import { x } from 'vitest'\nimport { a } from '@app/a'\n" },
+          { path: "test/c.test.ts", content: "already fine\n" },
+        ];
+        for (const f of authored) {
+          fs.mkdirSync(path.dirname(path.join(cwd, f.path)), { recursive: true });
+          fs.writeFileSync(path.join(cwd, f.path), f.content);
+        }
+        const calls: string[] = [];
+        // A fake fixer: sorts the import lines of the files it is given, exits 1 like eslint does when problems remain.
+        const fixer = {
+          shell: async (cmd: string, dir: string) => {
+            calls.push(cmd);
+            for (const p of cmd.split(" ").slice(3)) {
+              const abs = path.join(dir, p);
+              fs.writeFileSync(abs, fs.readFileSync(abs, "utf8").split("\n").filter(Boolean).sort().join("\n") + "\n");
+            }
+            return { code: 1, tail: "1 problem remains", timedOut: false, ms: 1 };
+          },
+        };
+        const withFix = { ...repo, commands: { ...repo.commands, lintFix: "npx eslint --fix {files}" } } as RepoConfig;
+        const r = await autofixAuthoredFiles(fixer as never, withFix, cwd, authored);
+        expect(calls).toEqual(["npx eslint --fix test/b.test.ts test/c.test.ts"]);
+        expect(r.changed).toBe(1);
+        expect(r.changedPaths).toEqual(["test/b.test.ts"]);
+        // run 4 regression: the fixer removed a type assertion the typecheck needed and the model, never told, resubmitted it 4 times
+        expect(autofixNote("npx eslint --fix {files}", r.changedPaths)).toMatch(/auto-fix \(`npx eslint --fix \{files\}`\) rewrote test\/b\.test\.ts.*Do not resubmit the same construct/);
+        expect(r.files[0]!.content).toBe("import { a } from '@app/a'\nimport { x } from 'vitest'\n");
+        expect(r.files[1]).toBe(authored[1]);
+
+        // no lintFix configured, or the fixer crashes: files come back unchanged, nothing else happens
+        const none = await autofixAuthoredFiles(fixer as never, repo, cwd, authored);
+        expect(none).toEqual({ files: authored, changed: 0, changedPaths: [] });
+        expect(calls).toHaveLength(1);
+        const crash = await autofixAuthoredFiles({ shell: async () => Promise.reject(new Error("spawn failed")) } as never, withFix, cwd, authored);
+        expect(crash.changed).toBe(0);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
     });
 
     it("a gate green on base must stay green", async () => {
@@ -353,5 +397,98 @@ describe("static gates tolerate planned modules", () => {
     const bad = await staticGateProblems(run("test/a.test.ts(1,22): error TS2307: Cannot find module '../src/views/List'\ntest/a.test.ts(5,3): error TS7006: implicit any") as never, repo, "/w", ["test/a.test.ts"], base, planned);
     expect(bad?.errors).toMatch(/TS7006/);
     expect(bad?.errors).not.toMatch(/TS2307/);
+  });
+});
+
+describe("retry memory (run 4: lint and typecheck ping-pong on one import.meta.glob line)", async () => {
+  const { earlierFailures, earlierFailuresBlock, reasonSignature } = await import("../src/pipeline/common.ts");
+  const lint = "your test files break the repository's lint (`npm run lint`):\nC:\\w\\a.test.ts 6:25 error This assertion is unnecessary  @typescript-eslint/no-unnecessary-type-assertion";
+  const tc = "your test files break the repository's typecheck (`npm run typecheck`):\ntests/a.test.ts(17,8): error TS2339: Property 'split' does not exist on type '{}'.";
+
+  it("lists every distinct earlier failure, not only the latest", () => {
+    const r = earlierFailures([lint, tc]);
+    expect(r.earlier).toEqual([lint]);
+    expect(r.oscillating).toBe(false);
+    expect(earlierFailuresBlock([lint, tc])).toMatch(/must avoid ALL of them/);
+  });
+
+  it("detects A,B,A alternation and says the constraints conflict", () => {
+    const r = earlierFailures([lint, tc, lint.replace("6:25", "7:25")]);
+    expect(r.oscillating).toBe(true);
+    expect(r.earlier).toEqual([tc]);
+    expect(earlierFailuresBlock([tc, lint, tc])).toMatch(/ALTERNATE between two failures/);
+  });
+
+  it("the same failure repeated is not 'earlier' noise; line numbers do not make a failure different", () => {
+    expect(reasonSignature(tc)).toBe(reasonSignature(tc.replace("(17,8)", "(19,3)")));
+    expect(earlierFailures([tc, tc, tc])).toEqual({ earlier: [], oscillating: false });
+    expect(earlierFailuresBlock([tc])).toBeUndefined();
+  });
+});
+
+describe("pickExemplarTests (the test author copies the style of the nearest existing tests)", async () => {
+  const { pickExemplarTests } = await import("../src/pipeline/testauthor.ts");
+  it("prefers tests sharing path words with the code under test; skips e2e", () => {
+    const tests = ["tests/unit/main/db.test.ts", "tests/unit/renderer/navigation.test.ts", "tests/e2e/dashboard.spec.ts", "tests/unit/renderer/dashboard-lists.test.ts"];
+    expect(pickExemplarTests(tests, ["src/renderer/components/dashboard/DashboardLists.tsx"], 2)).toEqual(["tests/unit/renderer/dashboard-lists.test.ts", "tests/unit/renderer/navigation.test.ts"]);
+  });
+});
+
+describe("evidenceExcerpts (run 5 R5-2: the test author re-read the files the spec had already cited)", async () => {
+  const { evidenceExcerpts } = await import("../src/pipeline/testauthor.ts");
+  const fsx = await import("node:fs");
+  const osx = await import("node:os");
+  const px = await import("node:path");
+  it("shows cited lines with numbers and context, merges overlaps, skips missing files", () => {
+    const d = fsx.mkdtempSync(px.join(osx.tmpdir(), "factory-ev-"));
+    try {
+      fsx.mkdirSync(px.join(d, "src"));
+      fsx.writeFileSync(px.join(d, "src/a.tsx"), Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join("\n"));
+      const spec = { problem: "p", acceptance: [{ id: "AC-1", given: "g", when: "w", then: "t" }], outOfScope: [], affectedAreas: [], openQuestions: [],
+        findings: [{ question: "q", answer: "a", verified: true, evidence: ["src/a.tsx:218", "src/a.tsx:216-220", "src/missing.ts:3", "src/a.tsx"] }] };
+      const t = evidenceExcerpts(d, spec, { pad: 2 });
+      expect(t).toContain(" 214| line 214");
+      expect(t).toContain(" 222| line 222");
+      expect(t).not.toContain(" 223| line 223");
+      expect(t.match(/--- src\/a\.tsx/g)).toHaveLength(1);
+      expect(t).not.toContain("missing");
+    } finally {
+      fsx.rmSync(d, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("pickExemplarTests prefers tests that import the code under change", async () => {
+  const { pickExemplarTests } = await import("../src/pipeline/testauthor.ts");
+  it("navigation.test.ts (imports routes) beats a name match", () => {
+    const tests = ["tests/unit/renderer/format.test.ts", "tests/unit/renderer/navigation.test.ts"];
+    const read = (p: string) => (p.endsWith("navigation.test.ts") ? "import { EXTRA_SHELL_ROUTES } from '../../../src/renderer/routes'" : "import { fmt } from '@renderer/lib/format'");
+    expect(pickExemplarTests(tests, ["src/renderer/routes.ts"], 1, read)).toEqual(["tests/unit/renderer/navigation.test.ts"]);
+  });
+});
+
+describe("pinnedTestFiles (run 5: an existing test pins the behaviour the spec changes)", () => {
+  const out = [
+    " ❯ |unit| tests/unit/renderer/report-screens-format.test.ts (40 tests | 1 failed) 31ms",
+    "   × QUESTION_CARDS lists the cards in order",
+    " FAIL  |unit| tests/unit/renderer/all-bills-route.test.ts > AC-1",
+    " ❯ src/renderer/features/reports/overview-format.ts:12:3",
+    " at C:\\x\\node_modules\\vitest\\dist\\chunk.js:1:1",
+    " tests\\unit\\gone.test.ts",
+  ].join("\n");
+  const opts = { acceptance: ["tests/unit/renderer/all-bills-route.test.ts"], testDirs: ["tests"], exists: (p: string) => p !== "tests/unit/gone.test.ts" };
+
+  it("keeps existing, non-acceptance test files and drops source, node_modules, missing and locked files", () => {
+    expect(pinnedTestFiles([out], opts)).toEqual(["tests/unit/renderer/report-screens-format.test.ts"]);
+  });
+
+  it("finds nothing in output without test paths", () => {
+    expect(pinnedTestFiles(["src/a.ts(3,1): error TS2322"], opts)).toEqual([]);
+  });
+
+  it("the rule names the files and forbids weakening", () => {
+    const r = pinnedTestRule(["tests/a.test.ts"]);
+    expect(r).toContain("tests/a.test.ts");
+    expect(r).toMatch(/Do not delete,\s*skip or weaken/);
   });
 });

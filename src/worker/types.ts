@@ -75,10 +75,32 @@ export type ExplorePayload = z.infer<typeof ExplorePayloadSchema>;
  * scout: read-only exploration (read/grep/find/ls only, nothing writable, submit_result = ScoutPayload).
  * explore: read-only like scout, submit_result = ExplorePayload (the implementation map before planning).
  */
-export type WorkerMode = "code" | "scout" | "explore";
+export type WorkerMode = "code" | "scout" | "explore" | "author";
 
 /** Modes that may not change anything (no edit/write/bash). */
 export const isReadOnlyMode = (mode: WorkerMode | undefined): boolean => mode === "scout" || mode === "explore";
+
+/** Tools that change something. */
+const WRITE_TOOLS = ["edit", "write", "bash"];
+
+/** A task that may not change anything: a scout/explorer, or an author session whose tools are all read-only. */
+export const isReadOnlyTask = (task: Pick<WorkerTask, "mode" | "tools">): boolean =>
+  isReadOnlyMode(task.mode) || (task.mode === "author" && !(task.tools ?? []).some((t) => WRITE_TOOLS.includes(t)));
+
+/**
+ * "author" mode: the session finishes with a task-specific submit_result (spec, tests, repo brief). The factory's
+ * `check` verifies the payload (and anything it refers to, e.g. files the session wrote); problems go straight back to
+ * the model in the same session, so it fixes them with the code in front of it instead of in a cold retry.
+ */
+export interface AuthorSubmit {
+  label: string;
+  description: string;
+  guidelines?: string[];
+  /** TypeBox schema of the submit_result parameters. */
+  parameters: unknown;
+  /** Problems with the payload; empty = accepted (the session ends). */
+  check: (payload: unknown) => Promise<string[]> | string[];
+}
 
 export interface WorkerBudget {
   /** Max assistant turns (one LLM response + its tool calls). */
@@ -107,6 +129,11 @@ export interface WorkerTask {
   /** Optional note on where this task sits in a larger plan (other tasks, which acceptance criteria it covers). */
   planNote?: string;
   /**
+   * What "done" means for this task: the acceptance criteria it covers, the locked test files (content), the exact
+   * command that runs them, and the implementation map for its files. Without it the worker saw only a one-line goal.
+   */
+  target?: string;
+  /**
    * In-session retry of a transient provider error (429 / 5xx / network) before the run gives up. The session keeps its
    * context, so this is far cheaper than re-running the worker. Default: pi's default (2 retries, short delay).
    */
@@ -120,6 +147,16 @@ export interface WorkerTask {
   exploreTokens?: { nudgeShare: number; abortShare: number };
   /** Default "code". "scout" = read-only exploration with a findings contract (see ScoutPayloadSchema). */
   mode?: WorkerMode;
+  /** author mode: the submit_result contract and its check. */
+  submit?: AuthorSubmit;
+  /** author mode: the role prompt (system prompt). */
+  systemPrompt?: string;
+  /**
+   * Fast per-file check run after every successful edit/write of a JS/TS file (`{files}` = the file), e.g.
+   * `npx eslint {files}`. Its error lines are appended to the tool result, so the model sees a lint error at the edit
+   * that caused it instead of in the gate run after it submitted (run 4: lint/typecheck ping-pong across rounds).
+   */
+  editCheckCmd?: string;
 }
 
 export type WorkerStatus =
@@ -140,6 +177,7 @@ export type FailureReason =
   | "timeout"
   | "stalled_repeat"
   | "stalled_no_tools"
+  | "thinking_loop"
   | "provider_auth"
   | "provider_rate_limit"
   | "provider_server_error"
@@ -160,11 +198,17 @@ export type GuardEventKind =
   | "nudge_no_tools"
   | "nudge_no_submit"
   | "nudge_explore" // many turns without any edit: told to start changing code
+  | "nudge_submit" // read-only session near its turn cap: told to submit (then only submit_result is allowed)
+  | "block_submit_only" // a non-submit tool call in the submit-only turns of a read-only session
   | "provider_error_turn" // a turn that ended in a provider error; not counted against the turn budget
   | "abort_stall"
   | "abort_budget"
   | "abort_explore" // the exploration token share ran out before any edit
+  | "nudge_think" // a turn spent its whole output on thinking without acting: told to make a small move
+  | "abort_think" // two such turns in a row: the session is stopped
   | "submit_invalid"
+  | "edit_diagnostics" // errors from editCheckCmd appended to an edit/write result
+  | "submit_rejected" // author mode: the factory's check rejected the payload (sent back to the model)
   | "submit_ok";
 
 export interface GuardEvent {
@@ -200,6 +244,10 @@ export interface WorkerResult {
   scout?: ScoutPayload;
   /** Explore-mode implementation map (set instead of `submitted` when task.mode is "explore"). */
   explore?: ExplorePayload;
+  /** Author-mode payload that passed `task.submit.check`. */
+  authored?: unknown;
+  /** Author mode: the problems of the last rejected submit (when the session ended without an accepted one). */
+  lastRejection?: string[];
   /** Files changed in cwd per `git status`, computed after the run (ground truth, not model-reported). */
   changedFiles: string[];
   /** Changed files that are outside the whitelist or protected (e.g. via bash redirection). */

@@ -1,10 +1,11 @@
 import fs from "node:fs";
-import { loadDotEnv } from "./env.ts";
+import { defaultDataDir, loadDotEnv } from "./env.ts";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { allowedEvents } from "./core/machine.ts";
 import { listRepos, onboardRepo } from "./onboard/index.ts";
+import { loadRepoConfig, saveRepoConfig } from "./onboard/store.ts";
 import { cachePathFor, totalUsage } from "./pipeline/common.ts";
 import { resolveRoles, roleWarnings } from "./pipeline/config.ts";
 import { blockedRoles, envProblems } from "./models/registry.ts";
@@ -23,7 +24,7 @@ import { cleanupWorkOrder } from "./vcs/worktree.ts";
 /* ------------------------------------------------------------------ */
 
 const LINES: Record<string, string> = {
-  onboard: "intent onboard <path> [--repo-id id] [--ref ref] [--setup-cmd c|-] [--setup-env VAR,VAR] [--link-deps] [--link-paths a,b] [--build-cmd c] [--typecheck-cmd c] [--lint-cmd c] [--test-cmd c] [--baseline --yes-run-client-code]",
+  onboard: "intent onboard <path> [--repo-id id] [--ref ref] [--setup-cmd c|-] [--setup-env VAR,VAR] [--link-deps] [--link-paths a,b] [--build-cmd c] [--typecheck-cmd c] [--lint-cmd c] [--test-cmd c] [--lint-fix-cmd c|-] [--baseline --yes-run-client-code]",
   new: 'intent new --repo <id> --title <t> (--intent <text> | --intent-file <f>) [--ref <ticket-ref>]',
   run: "intent run <wo> [--max-steps N] [--stop-at <state>]",
   status: "intent status [<wo>] [--json]",
@@ -35,6 +36,7 @@ const LINES: Record<string, string> = {
   cancel: "intent cancel <wo> [--reason <r>] [--by name]",
   show: "intent show <wo> [--events] [--artifacts] [--attempts] [--json]",
   repos: "intent repos",
+  brief: "intent brief <repo-id> [--show | --file <brief.md> | --clear]",
   roles: "intent roles",
   children: "intent children <wo>",
   "run-ready": "intent run-ready [--parent <wo>] [--max N] [--max-steps N]",
@@ -48,7 +50,8 @@ const USAGE = `intent - drive the software factory (the factory never merges; yo
   ${COMMANDS.map((c) => LINES[c]).join("\n  ")}
 
 global:
-  --data-dir <dir>   data directory (default: $FACTORY_DATA_DIR or ./.factory-data); allowed before or after the command
+  --data-dir <dir>   data directory (default: $FACTORY_DATA_DIR, else %LOCALAPPDATA%\\software-factory / ~/.local/share/software-factory,
+                     never inside the factory checkout); allowed before or after the command
   --by defaults to $USERNAME / $USER / "human".
 
 onboard only DETECTS the stack and commands; nothing of the client repo is executed unless you pass
@@ -56,7 +59,8 @@ onboard only DETECTS the stack and commands; nothing of the client repo is execu
 before work starts (detected: npm ci / pnpm / yarn / uv sync / poetry install / pipenv sync / venv + pip; override
 with --setup-cmd, "-" disables; --setup-env passes named host variables, e.g. a registry token, to setup ONLY).
 --link-deps / --link-paths instead junction folders of your checkout into every worktree (shares your install).
---<gate>-cmd overrides a detected command ("-" disables that gate).
+--<gate>-cmd overrides a detected command ("-" disables that gate). --lint-fix-cmd sets the auto-fix run on authored
+acceptance tests before they are linted (template with {files}, e.g. "npx eslint --fix --fix-type layout,problem {files}"; "-" disables it).
 exit codes: 0 ok, 1 runtime error / run stopped on escalation, 2 usage error.
 `;
 
@@ -229,6 +233,7 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
       "typecheck-cmd": { type: "string" },
       "lint-cmd": { type: "string" },
       "test-cmd": { type: "string" },
+      "lint-fix-cmd": { type: "string" },
     },
     { min: 1, max: 1, names: "<path>" },
   );
@@ -253,12 +258,13 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
     ...(str(values["setup-env"]) ? { setupEnv: str(values["setup-env"])!.split(",").map((x) => x.trim()).filter(Boolean) } : {}),
     ...(str(values["link-paths"]) ? { linkPaths: str(values["link-paths"])!.split(",").map((x) => x.trim()).filter(Boolean) } : {}),
     commands: Object.fromEntries((["build", "typecheck", "lint", "test"] as const).flatMap((n) => { const v = str(values[`${n}-cmd`]); return v === undefined ? [] : [[n, v.trim() === "-" ? null : v]]; })),
+    ...(str(values["lint-fix-cmd"]) !== undefined ? { lintFix: str(values["lint-fix-cmd"])!.trim() === "-" ? null : str(values["lint-fix-cmd"])! } : {}),
   });
   ctx.out(`onboarded repo: ${cfg.repoId}`);
   ctx.out(`source:  ${cfg.sourcePath}`);
   ctx.out(`branch:  ${cfg.defaultBranch} @ ${cfg.headSha.slice(0, 8)}`);
   ctx.out(`stack:   ${cfg.stack}`);
-  ctx.out(`env:     ${cfg.envMode === "install" ? `install per worktree (${cfg.setupCmd})` : "link from your checkout"}`);
+  ctx.out(`env:     ${cfg.envMode === "install" ? `installed once per base commit, verified, linked into worktrees (${cfg.setupCmd})` : "link from your checkout"}`);
   ctx.out(`links:   ${[...(cfg.linkDeps ? ["node_modules"] : []), ...cfg.linkPaths].join(", ") || "(none)"}`);
   ctx.out("commands:");
   const cmds = Object.entries(cfg.commands);
@@ -521,6 +527,47 @@ async function cmdRepos(ctx: Ctx): Promise<number> {
   return 0;
 }
 
+/**
+ * The repository brief every stage gets instead of the first 40 lines of README/CLAUDE.md. Without flags a read-only
+ * agent writes it from the repo's own docs and tests and it is saved for review; `--file` saves a human-edited version
+ * (approval = saving the text you agree with); `--clear` removes it.
+ */
+async function cmdBrief(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { show: { type: "boolean" }, file: { type: "string" }, clear: { type: "boolean" } }, { min: 1, max: 1, names: "<repo-id>" });
+  const repo = loadRepoConfig(ctx.dataDir, pos[0]!);
+  if (!repo) throw new Error(`repo "${pos[0]}" is not onboarded in ${ctx.dataDir}`);
+  if (values.show) {
+    ctx.out(repo.brief ?? "(no brief yet: run intent brief " + repo.repoId + ")");
+    return 0;
+  }
+  if (values.clear) {
+    const { brief: _drop, ...rest } = repo;
+    void _drop;
+    saveRepoConfig(ctx.dataDir, rest);
+    ctx.out(`brief removed from ${repo.repoId}`);
+    return 0;
+  }
+  const file = str(values.file);
+  if (file) {
+    const text = fs.readFileSync(path.resolve(file), "utf8").trim();
+    if (!text) throw new Error(`${file} is empty`);
+    saveRepoConfig(ctx.dataDir, { ...repo, brief: text });
+    ctx.out(`brief saved for ${repo.repoId} (${text.split("\n").length} lines); every stage now gets it`);
+    return 0;
+  }
+  const deps = await ctx.deps();
+  const { writeRepoBrief } = await import("./onboard/brief.ts");
+  const r = await writeRepoBrief(deps, repo);
+  if (!r.brief) {
+    ctx.err(`no brief: ${r.reason}${r.problems?.length ? `\n- ${r.problems.join("\n- ")}` : ""}`);
+    return 1;
+  }
+  saveRepoConfig(ctx.dataDir, { ...repo, brief: r.brief });
+  ctx.out(r.brief);
+  ctx.out(`\n---\nbrief saved for ${repo.repoId}. Review it; to change it: intent brief ${repo.repoId} --show > brief.md, edit, then intent brief ${repo.repoId} --file brief.md`);
+  return 0;
+}
+
 async function cmdRoles(ctx: Ctx): Promise<number> {
   parse(ctx, {}, { min: 0, max: 0, names: "" });
   const deps = await ctx.deps();
@@ -659,6 +706,7 @@ const HANDLERS: Record<string, (ctx: Ctx) => Promise<number>> = {
   cancel: cmdCancel,
   show: cmdShow,
   repos: cmdRepos,
+  brief: cmdBrief,
   roles: cmdRoles,
   children: cmdChildren,
   "run-ready": cmdRunReady,
@@ -689,7 +737,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
     }
     const handler = HANDLERS[cmd];
     if (!handler) throw new UsageError(`unknown command "${cmd}"`);
-    const dataDir = path.resolve(io.deps ? io.deps.paths.dataDir : (flagDir ?? env.FACTORY_DATA_DIR ?? path.join(process.cwd(), ".factory-data")));
+    const dataDir = path.resolve(io.deps ? io.deps.paths.dataDir : (flagDir ?? env.FACTORY_DATA_DIR ?? defaultDataDir(env)));
     const ctx: Ctx = {
       cmd,
       args,

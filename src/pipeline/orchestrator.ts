@@ -1,7 +1,7 @@
 import os from "node:os";
 import { IllegalTransition, isTerminal } from "../core/machine.ts";
 import type { WoState, WorkOrder } from "../schemas/index.ts";
-import { InvalidPayload, VersionConflict } from "../store/index.ts";
+import { InvalidPayload, VersionConflict, type Store } from "../store/index.ts";
 import { afterTransition } from "./hooks.ts";
 import { defaultStages } from "./stages.ts";
 import { HUMAN_GATES, type PipelineDeps, type RunOptions, type RunSummary, type Stage, type StageResult } from "./types.ts";
@@ -18,6 +18,11 @@ export interface RunOptionsEx extends RunOptions {
 }
 
 export const leaseKey = (woId: string) => `wo:${woId}`;
+
+/** Renew the lease, or re-acquire it when it expired but nobody else took it (see the heartbeat in runWorkOrder). */
+export function keepLease(store: Pick<Store, "renewLease" | "acquireLease">, key: string, owner: string, ttlMs: number): boolean {
+  return Boolean(store.renewLease(key, owner, ttlMs) ?? store.acquireLease(key, owner, ttlMs));
+}
 const DEFAULT_MAX_STEPS = 50;
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 500);
@@ -49,9 +54,12 @@ export async function runWorkOrder(deps: PipelineDeps, woId: string, opts: RunOp
     return done("lease_held", first.state, `another runner holds the lease${l ? ` (${l.owner} until ${l.expiresAt})` : ""}`);
   }
   let leaseLost = false;
+  // A long synchronous step (a full eslint/vitest gate run with spawnSync) can block this timer past the TTL. Run 5 lost the
+  // lease that way twice although no other runner existed. So when renewal fails, re-acquire: that succeeds only if nobody
+  // else took the lease meanwhile; a runner that did change the work order is still caught by the version check on apply.
   const beat = setInterval(() => {
     try {
-      if (!store.renewLease(leaseKey(woId), owner, ttl)) leaseLost = true;
+      if (!keepLease(store, leaseKey(woId), owner, ttl)) leaseLost = true;
     } catch {
       leaseLost = true;
     }

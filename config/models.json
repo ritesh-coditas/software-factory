@@ -180,6 +180,34 @@
       "maxTokens": 8192,
       "verified": false,
       "notes": "ON_DEMAND in ap-south-1; a direct Converse call returned 200 on 2026-12-10."
+    },
+    {
+      "provider": "cloudflare",
+      "id": "@cf/zai-org/glm-4.7-flash",
+      "family": "glm",
+      "label": "GLM 4.7 Flash (Cloudflare Workers AI)",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "cost": {
+        "input": 0,
+        "output": 0
+      },
+      "verified": false,
+      "notes": "Free Workers AI model. Chat call answered 2026-12-10; not yet exercised by the pipeline. Reasoning model: content may be null while reasoning_content is filled."
+    },
+    {
+      "provider": "cloudflare",
+      "id": "@cf/google/gemma-4-26b-a4b-it",
+      "family": "gemma",
+      "label": "Gemma 4 26B A4B IT (Cloudflare Workers AI)",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "cost": {
+        "input": 0,
+        "output": 0
+      },
+      "verified": false,
+      "notes": "Free Workers AI model. Chat call answered 2026-12-10; not yet exercised by the pipeline."
     }
   ]
 }

@@ -95,10 +95,13 @@ export async function buildDeps(o: BuildDepsOptions): Promise<PipelineDeps> {
     defaults: { maxRepairs: config.llm.maxRepairs, timeoutMs: config.llm.timeoutMs },
     transportRetry: { retries: config.llm.transportRetries, backoffMs: config.llm.transportBackoffMs },
   });
-  // Optional prompt recording for replay/canary (secrets are redacted by the recorder). Off unless FACTORY_RECORD_DIR is set.
-  if (env.FACTORY_RECORD_DIR) {
+  // Prompt recording (secrets redacted by the recorder): ON by default under <dataDir>/recordings, because a run whose
+  // prompts were not kept cannot be debugged afterwards (runs 1-4 lost every one-shot prompt). FACTORY_RECORD_DIR moves
+  // it; FACTORY_RECORD_DIR=off disables it.
+  const recordDir = env.FACTORY_RECORD_DIR ?? path.join(paths.dataDir, "recordings");
+  if (recordDir.toLowerCase() !== "off") {
     const { recordingLlm } = await import("./replay.ts");
-    llm = recordingLlm(llm, path.resolve(env.FACTORY_RECORD_DIR));
+    llm = recordingLlm(llm, path.resolve(recordDir));
   }
 
   const store = openStore(path.join(paths.dataDir, "factory.db"));

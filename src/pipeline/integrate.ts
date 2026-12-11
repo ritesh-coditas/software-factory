@@ -4,7 +4,7 @@ import type { GateResult } from "../schemas/index.ts";
 import { commitAll, headSha } from "../vcs/hygiene.ts";
 import { tryGit } from "../vcs/util.ts";
 import { clip, ensureIntegration } from "./common.ts";
-import { baselineFor, integrationGateDefs, loadBaseGates } from "./gatedefs.ts";
+import { baseDiagnosticsFor, baselineFor, integrationGateDefs, loadBaseGates } from "./gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type ImplementationLedger, type IntegrationArtifact, type Stage, type StageResult } from "./types.ts";
 
 /** Pseudo gate: the committed acceptance test files are byte-identical to the ones that were red on base. */
@@ -64,6 +64,7 @@ export const integrateStage: Stage = async ({ deps, wo, repo }): Promise<StageRe
       defs: integrationGateDefs(repo, { cmd: acc.cmd }),
       cwd: integ.path,
       baseline: baselineFor(repo, loadBaseGates(deps, wo.id)),
+      baseDiagnostics: baseDiagnosticsFor(loadBaseGates(deps, wo.id)),
       run: deps.shell,
       ctx: { baseRef: integ.baseSha },
       phase: "integration",

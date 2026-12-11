@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
@@ -5,10 +6,11 @@ import { defineTool } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { checkWriteScope } from "./scope.ts";
+import { outlineTool } from "./outline.ts";
 import {
   ScoutPayloadSchema,
   ExplorePayloadSchema,
-  isReadOnlyMode,
+  isReadOnlyTask,
   SubmitPayloadSchema,
   type FailureReason,
   type GuardEvent,
@@ -50,7 +52,18 @@ export const DEFAULT_GUARD_OPTIONS: GuardOptions = {
 /** Mutable state the runner reads after the session ends. */
 export interface GuardState {
   turn: number;
+  /** Billed tokens: every turn's whole input plus output (the context is re-sent each turn). Reported, not budgeted. */
   tokens: number;
+  /**
+   * NEW tokens: output plus the growth of the input over the previous turn (what the agent actually read or wrote).
+   * Budgets and the exploration share use this. Counting the re-sent context made a 24k-char context pack eat the
+   * 400k budget in ~10 turns (run 1: rounds aborted on the token budget while still reading).
+   */
+  fresh: number;
+  /** Input size of the previous turn (to compute `fresh`). */
+  lastInput: number;
+  /** Consecutive turns cut off at the output cap without a tool call (thinking without acting). */
+  thinkTurns?: number;
   toolCalls: number;
   toolErrors: number;
   guardBlocks: number;
@@ -59,6 +72,10 @@ export interface GuardState {
   scout?: ScoutPayload;
   /** Explore-mode implementation map (the explorer's submit_result). */
   explore?: ExplorePayload;
+  /** Author-mode payload accepted by the task's check. */
+  authored?: unknown;
+  /** Author mode: problems of the last rejected submit. */
+  lastRejection?: string[];
   events: GuardEvent[];
   /** Set when the guard itself aborted the run. */
   abortReason?: FailureReason;
@@ -67,15 +84,76 @@ export interface GuardState {
   edited: boolean;
   /** The "stop exploring" nudge was sent. */
   exploreNudged: boolean;
+  /** Read-only session: the "turns are running out, submit soon" warning was sent. */
+  submitWarned: boolean;
+  /** Read-only session: the last turns are reserved for submit_result; every other tool is blocked. */
+  submitOnly: boolean;
 }
 
+/** Account one turn's usage: billed tokens (`tokens`) and new tokens (`fresh`, what the budgets use). */
+export function addTurnUsage(state: Pick<GuardState, "tokens" | "fresh" | "lastInput">, u: { input?: number; output?: number } | undefined): void {
+  const input = u?.input ?? 0;
+  const output = u?.output ?? 0;
+  state.tokens += input + output;
+  state.fresh += Math.max(0, input - state.lastInput) + output;
+  if (input > 0) state.lastInput = input;
+}
+
+/** The session delivered its contract result (any mode). */
+export const hasResult = (s: Pick<GuardState, "submitted" | "scout" | "explore" | "authored">): boolean => !!(s.submitted || s.scout || s.explore || s.authored !== undefined);
+
 export function newGuardState(): GuardState {
-  return { turn: 0, tokens: 0, toolCalls: 0, toolErrors: 0, guardBlocks: 0, events: [], nudges: 0, edited: false, exploreNudged: false };
+  return { turn: 0, tokens: 0, fresh: 0, lastInput: 0, toolCalls: 0, toolErrors: 0, guardBlocks: 0, events: [], nudges: 0, edited: false, exploreNudged: false, submitWarned: false, submitOnly: false };
 }
 
 export const EXPLORE_NUDGE_TEXT =
   "You have spent many turns reading without changing any file. Stop exploring now: make the code change with edit/write " +
   "in your next turn, then run the tests. If the task cannot be done within the allowed files, call submit_result with status 'blocked' and say why.";
+
+/**
+ * Read-only sessions (scout, explore) that hit the turn cap end with nothing: live runs showed scouts that had found the
+ * answer by turn 3 re-verifying it with ever narrower greps until the cap, then losing everything. They are warned
+ * `SUBMIT_WARN_TURNS_LEFT` turns before the cap, and the last `SUBMIT_ONLY_TURNS` turns allow submit_result only (two
+ * turns, so an invalid payload can still be fixed).
+ */
+export const SUBMIT_WARN_TURNS_LEFT = 4;
+export const SUBMIT_ONLY_TURNS = 2;
+
+export const submitWarnText = (turnsLeft: number): string =>
+  `You have ${turnsLeft} turns left. When they run out this session is stopped and everything you found is lost. ` +
+  "Stop searching and re-checking: call submit_result in your next turn with what you have verified so far (exact paths and lines). " +
+  "Put anything you could not confirm in `missing`. A partial result is far better than none.";
+
+export const SUBMIT_NOW_TEXT =
+  "Your exploration budget is used up. Call submit_result NOW with what you found (exact paths and lines; anything unconfirmed goes in `missing`). " +
+  "Every other tool is disabled from here on.";
+
+export const THINK_LOOP_TEXT =
+  "Your last turn used its whole output on thinking and did nothing. Stop deliberating. Make ONE small concrete move now: " +
+  "write or edit a file, run a command, or call submit_result (if something cannot be done, say so in submit_result). Keep your reasoning short.";
+
+/** Two turns in a row that hit the output cap without a tool call end the session. */
+export const THINK_LOOP_ABORT_AT = 2;
+
+export const AUTHOR_WRITE_NUDGE_TEXT =
+  "You have spent many turns reading and have not written a file yet. Stop reading: write your file(s) with the write tool in your next turn " +
+  "(use what you already know; the facts and code excerpts in the task are verified), then run them and fix what fails.";
+
+export function writerWarnText(left: number, edited: boolean): string {
+  return edited
+    ? `Only ${left} turns left. Run your files once more, fix what fails, and call submit_result with the paths before the turns run out.`
+    : `Only ${left} turns left and you have written NOTHING yet. Write your file(s) NOW with the write tool, then call submit_result with the paths.`;
+}
+
+/** Turn after which the warning goes out, and turn after which only submit_result is allowed (undefined = never). */
+export function submitDeadlines(maxTurns: number): { warnAfter?: number; submitOnlyAfter?: number } {
+  const submitOnlyAfter = maxTurns - SUBMIT_ONLY_TURNS;
+  const warnAfter = maxTurns - SUBMIT_WARN_TURNS_LEFT;
+  return {
+    ...(warnAfter >= 1 && warnAfter < submitOnlyAfter ? { warnAfter } : {}),
+    ...(submitOnlyAfter >= 1 ? { submitOnlyAfter } : {}),
+  };
+}
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-tested without a model)                          */
@@ -235,9 +313,13 @@ export function createFactoryGuard(
     const repeats = new RepeatTracker();
     const blockedIds = new Set<string>();
 
+    /* --- read helpers ----------------------------------------------- */
+    pi.registerTool(outlineTool(task.cwd));
+
     /* --- the structured-result contract ------------------------------- */
     if (task.mode === "scout") pi.registerTool(scoutSubmitTool(state, log));
     else if (task.mode === "explore") pi.registerTool(exploreSubmitTool(state, log));
+    else if (task.mode === "author" && task.submit) pi.registerTool(authorSubmitTool(task, state, log));
     else
       pi.registerTool(
         defineTool({
@@ -282,8 +364,15 @@ export function createFactoryGuard(
         return terminate ? { block: true as const, reason, terminate: true as const } : { block: true as const, reason };
       };
 
+      // The last turns of a read-only session are reserved for submit_result.
+      if (state.submitOnly && name !== "submit_result") {
+        state.guardBlocks++;
+        log("block_submit_only", name);
+        return block(`"${name}" is disabled: your exploration budget is used up. Call submit_result now with what you found; put anything unconfirmed in \`missing\`.`);
+      }
+
       // A scout is read-only: nothing may change, whatever the tool list says.
-      if (isReadOnlyMode(task.mode) && (name === "edit" || name === "write" || name === "bash")) {
+      if (isReadOnlyTask(task) && (name === "edit" || name === "write" || name === "bash")) {
         state.guardBlocks++;
         log("block_scope", `${name} (scout is read-only)`);
         return block(`"${name}" is not available: you are a read-only scout. Use read, grep, find and ls, then call submit_result with your findings.`);
@@ -352,6 +441,16 @@ export function createFactoryGuard(
       }
 
       let changed = false;
+      const extra: Array<{ type: "text"; text: string }> = [];
+      if ((event.toolName === "edit" || event.toolName === "write") && !event.isError && task.editCheckCmd) {
+        const rel = String((event.input as { path?: unknown })?.path ?? "");
+        const diag = await editDiagnostics(task, rel);
+        if (diag) {
+          extra.push({ type: "text", text: diag.text });
+          changed = true;
+          log("edit_diagnostics", `${rel}: ${diag.count} error line(s)`);
+        }
+      }
       const content = (event.content ?? []).map((b) => {
         if (b.type !== "text") return b;
         const t = truncateText(b.text, opts.maxResultChars);
@@ -362,7 +461,7 @@ export function createFactoryGuard(
         }
         return b;
       });
-      return changed ? { content } : undefined;
+      return changed ? { content: [...content, ...extra] } : undefined;
     });
 
     /* --- shrink OLD tool results before each model call -------------- */
@@ -380,7 +479,7 @@ export function createFactoryGuard(
     pi.on("turn_end", async (event, ctx) => {
       const msg = event.message as { usage?: { input?: number; output?: number }; stopReason?: string; errorMessage?: string } | undefined;
       const u = msg?.usage;
-      state.tokens += (u?.input ?? 0) + (u?.output ?? 0);
+      addTurnUsage(state, u);
       // A provider error (429, 5xx, timeout) produced no work: it must not eat the turn budget. pi's own retry
       // settings bound how many of these happen in a row.
       if (msg?.stopReason === "error") {
@@ -388,14 +487,48 @@ export function createFactoryGuard(
         return undefined;
       }
       state.turn++;
-      if (state.submitted || state.scout || state.explore || isReadOnlyMode(task.mode)) {
-        // A read-only session never edits: only the plain budgets apply (no "start editing" nudge or explore abort).
+      // Thinking without acting (run 5: two 8192-token turns of pure reasoning, ~3.5 min each, then a timeout).
+      const content = (msg as { content?: Array<{ type?: string }> } | undefined)?.content ?? [];
+      const acted = content.some((b) => b.type === "toolCall");
+      if (msg?.stopReason === "length" && !acted) state.thinkTurns = (state.thinkTurns ?? 0) + 1;
+      else if (acted) state.thinkTurns = 0;
+      if (hasResult(state) || isReadOnlyTask(task) || task.mode === "author") {
+        // A read-only or authoring session: no "start editing" nudge or explore abort. It is told to submit before the cap.
+        // A WRITING author (test author) must never lose write/edit/bash to the submit-only phase: it writes its files
+        // last (run 5 R5-1: "submit only" blocked `write` at turn 37 of a session that had written nothing yet). It gets a
+        // "stop reading, write now" nudge instead, and a warning before the cap.
+        const writer = task.mode === "author" && !isReadOnlyTask(task);
+        if (writer && !hasResult(state) && !state.edited && !state.exploreNudged && (task.exploreNudgeAt ?? 0) > 0 && state.turn >= task.exploreNudgeAt!) {
+          state.exploreNudged = true;
+          log("nudge_explore", `turn ${state.turn}: write now`);
+          pi.sendMessage({ customType: "factory-write-nudge", content: AUTHOR_WRITE_NUDGE_TEXT, display: false }, { deliverAs: "steer" });
+        }
+        if ((isReadOnlyTask(task) || task.mode === "author") && !hasResult(state) && state.turn < task.budget.maxTurns) {
+          const { warnAfter, submitOnlyAfter } = submitDeadlines(task.budget.maxTurns);
+          if (writer) {
+            if (warnAfter !== undefined && state.turn >= warnAfter && !state.submitWarned) {
+              state.submitWarned = true;
+              const left = task.budget.maxTurns - state.turn;
+              log("nudge_submit", `turn ${state.turn}: ${left} turns left (writer)`);
+              pi.sendMessage({ customType: "factory-submit-warning", content: writerWarnText(left, state.edited), display: false }, { deliverAs: "steer" });
+            }
+          } else if (submitOnlyAfter !== undefined && state.turn >= submitOnlyAfter && !state.submitOnly) {
+            state.submitOnly = true;
+            log("nudge_submit", `turn ${state.turn}: submit_result only`);
+            pi.sendMessage({ customType: "factory-submit-now", content: SUBMIT_NOW_TEXT, display: false }, { deliverAs: "steer" });
+          } else if (warnAfter !== undefined && state.turn >= warnAfter && !state.submitWarned && !state.submitOnly) {
+            state.submitWarned = true;
+            const left = task.budget.maxTurns - state.turn;
+            log("nudge_submit", `turn ${state.turn}: ${left} turns left`);
+            pi.sendMessage({ customType: "factory-submit-warning", content: submitWarnText(left), display: false }, { deliverAs: "steer" });
+          }
+        }
         if (state.turn >= task.budget.maxTurns) {
           log("abort_budget", `turns ${state.turn}`);
           state.abortReason = "budget_turns";
           ctx.abort();
-        } else if (state.tokens >= task.budget.maxTokens) {
-          log("abort_budget", `tokens ${state.tokens}`);
+        } else if (state.fresh >= task.budget.maxTokens) {
+          log("abort_budget", `tokens ${state.fresh} new (${state.tokens} billed)`);
           state.abortReason = "budget_tokens";
           ctx.abort();
         }
@@ -403,9 +536,9 @@ export function createFactoryGuard(
       }
       const nudgeAt = task.exploreNudgeAt ?? 0;
       const share = task.exploreTokens;
-      const explored = share && !state.edited ? state.tokens / task.budget.maxTokens : 0;
+      const explored = share && !state.edited ? state.fresh / task.budget.maxTokens : 0;
       if (share && share.abortShare > 0 && !state.edited && explored >= share.abortShare) {
-        log("abort_explore", `tokens ${state.tokens} without an edit`);
+        log("abort_explore", `tokens ${state.fresh} new without an edit`);
         state.abortReason = "explore_exhausted";
         ctx.abort();
         return undefined;
@@ -419,8 +552,8 @@ export function createFactoryGuard(
         log("abort_budget", `turns ${state.turn}`);
         state.abortReason = "budget_turns";
         ctx.abort();
-      } else if (state.tokens >= task.budget.maxTokens) {
-        log("abort_budget", `tokens ${state.tokens}`);
+      } else if (state.fresh >= task.budget.maxTokens) {
+        log("abort_budget", `tokens ${state.fresh} new (${state.tokens} billed)`);
         state.abortReason = "budget_tokens";
         ctx.abort();
       }
@@ -431,7 +564,19 @@ export function createFactoryGuard(
     pi.on("agent_before_settle", async (event) => {
       // Only push back on a clean stop. After a provider error or abort, another request just burns tokens.
       if (event.outcome !== "completed") return undefined;
-      if (state.submitted || state.scout || state.explore || state.abortReason) return undefined;
+      if (hasResult(state) || state.abortReason) return undefined;
+      if ((state.thinkTurns ?? 0) >= THINK_LOOP_ABORT_AT) {
+        log("abort_think", `${state.thinkTurns} turns of thinking without acting`);
+        state.abortReason = "thinking_loop";
+        return undefined;
+      }
+      if ((state.thinkTurns ?? 0) > 0) {
+        log("nudge_think", `turn ${state.turn}`);
+        return {
+          entries: [...event.entries, { type: "custom_message" as const, customType: "factory-think-loop", content: THINK_LOOP_TEXT, display: false }],
+          continue: true,
+        };
+      }
       if (state.nudges >= opts.maxNudges) return undefined;
       state.nudges++;
       log("nudge_no_submit", `nudge ${state.nudges}`);
@@ -568,4 +713,93 @@ function scoutSubmitTool(state: GuardState, log: (kind: GuardEventKind, detail?:
       return { content: [{ type: "text", text: "Findings recorded." }], details: {}, terminate: true };
     },
   });
+}
+
+/** submit_result for author mode: the task's own contract, verified by the task's check before the session may end. */
+function authorSubmitTool(task: WorkerTask, state: GuardState, log: (kind: GuardEventKind, detail?: string) => void) {
+  const sub = task.submit!;
+  return defineTool({
+    name: "submit_result",
+    label: sub.label,
+    description: sub.description,
+    promptSnippet: `${sub.label} (required last action)`,
+    promptGuidelines: sub.guidelines ?? ["Always end by calling submit_result."],
+    parameters: sub.parameters as ReturnType<typeof Type.Object>,
+    async execute(_id, params) {
+      let problems: string[];
+      try {
+        problems = await sub.check(params);
+      } catch (e) {
+        problems = [`the check crashed: ${(e as Error).message}`];
+      }
+      if (problems.length > 0) {
+        state.lastRejection = problems;
+        log("submit_rejected", problems.join("; ").slice(0, 300));
+        return {
+          content: [{ type: "text", text: `NOT accepted yet. Fix every problem below (look at the code/files again), then call submit_result again:\n- ${problems.join("\n- ")}` }],
+          details: {},
+        };
+      }
+      state.authored = params;
+      state.lastRejection = undefined;
+      log("submit_ok");
+      return { content: [{ type: "text", text: "Accepted." }], details: {}, terminate: true };
+    },
+  });
+}
+
+export const EDIT_CHECK_MAX_LINES = 20;
+const EDIT_CHECK_TIMEOUT_MS = 60_000;
+
+/**
+ * Run a shell command WITHOUT blocking the event loop. Run 5: a synchronous eslint (type-aware, up to ~60 s) after
+ * each edit starved the orchestrator's lease heartbeat (a setInterval), the 120 s lease expired and the run stopped
+ * with "lease lost" right after implementing.
+ */
+function runAsync(cmd: string, cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<{ code: number | null; out: string; failed: boolean }> {
+  return new Promise((resolve) => {
+    let out = "";
+    let done = false;
+    const finish = (r: { code: number | null; out: string; failed: boolean }) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(r);
+    };
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(cmd, { cwd, shell: true, env, windowsHide: true });
+    } catch {
+      resolve({ code: null, out: "", failed: true });
+      return;
+    }
+    const timer = setTimeout(() => {
+      child.kill();
+      finish({ code: null, out, failed: true });
+    }, timeoutMs);
+    child.stdout?.on("data", (d) => (out += String(d)));
+    child.stderr?.on("data", (d) => (out += String(d)));
+    child.on("error", () => finish({ code: null, out, failed: true }));
+    child.on("close", (code) => finish({ code, out, failed: false }));
+  });
+}
+
+/** Run the task's per-file check on a JS/TS file just edited; the error lines (at most 20), or undefined when clean. */
+export async function editDiagnostics(task: Pick<WorkerTask, "cwd" | "editCheckCmd">, rel: string): Promise<{ text: string; count: number } | undefined> {
+  if (!task.editCheckCmd || !/\.(?:m|c)?[jt]sx?$/.test(rel)) return undefined;
+  const abs = path.resolve(task.cwd, rel);
+  if (!abs.startsWith(path.resolve(task.cwd)) || !fs.existsSync(abs)) return undefined;
+  const file = path.relative(task.cwd, abs).replace(/\\/g, "/");
+  const cmd = task.editCheckCmd.replace("{files}", `"${file}"`);
+  const r = await runAsync(cmd, task.cwd, withVenvPath(scrubEnv(process.env), task.cwd), EDIT_CHECK_TIMEOUT_MS);
+  if (r.code === 0 || r.failed) return undefined;
+  const out = r.out.replace(/\u001b\[[0-9;]*m/g, "");
+  // eslint stylish rows ("  12:5  error  message  rule") and tsc-style "file(12,5): error TS..." lines.
+  const rows = out.split(/\r?\n/).filter((l) => /^\s+\d+:\d+\s+error\s/.test(l) || /\berror TS\d+/.test(l)).map((l) => l.trim());
+  if (rows.length === 0) return undefined;
+  const shown = rows.slice(0, EDIT_CHECK_MAX_LINES);
+  return {
+    count: rows.length,
+    text: `[factory check] \`${cmd}\` reports ${rows.length} error(s) in ${file} - fix them now:\n${shown.join("\n")}${rows.length > shown.length ? `\n... ${rows.length - shown.length} more` : ""}`,
+  };
 }
