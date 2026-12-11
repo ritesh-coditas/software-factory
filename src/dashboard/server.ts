@@ -16,6 +16,8 @@ import { resolveRoles, roleWarnings } from "../pipeline/config.ts";
 import { ActivityLog, LEVELS, SOURCES, watchStore, type Level, type Source } from "./activity.ts";
 import { renderPage } from "./page.ts";
 import { RunManager, type RunFn } from "./runner.ts";
+import { blockedWorkOrders, childrenOf, familyStatus } from "../pipeline/children.ts";
+import { ARTIFACT_DEPS, type DepsArtifact } from "../pipeline/decompose.ts";
 
 /**
  * Local read-mostly dashboard (node:http only, no dependencies).
@@ -161,9 +163,22 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     return wo;
   };
 
-  function listItem(w: WorkOrder) {
+  /** Child -> unmet dependency ids, for every non-terminal, non-gate work order held back by its siblings. */
+  const blockedMap = (): Map<string, string[]> => new Map(blockedWorkOrders(deps).map((b) => [b.wo.id, b.blockedBy]));
+  const depsOf = (id: string): { index: number | null; dependsOn: string[] } => {
+    const d = store.getArtifact<DepsArtifact>(id, ARTIFACT_DEPS)?.body;
+    return { index: d?.index ?? null, dependsOn: d?.dependsOnWoIds ?? [] };
+  };
+
+  function listItem(w: WorkOrder, blocked: Map<string, string[]> = blockedMap()) {
+    const d = depsOf(w.id);
     return {
       id: w.id,
+      parentId: w.parentId ?? null,
+      depIndex: d.index,
+      dependsOn: d.dependsOn,
+      blockedBy: blocked.get(w.id) ?? [],
+      resumeState: w.resumeState ?? null,
       repo: w.repoId,
       title: w.title,
       state: w.state,
@@ -220,6 +235,14 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
         : null,
       receipt: receipt ? { version: receipt.version, branch: receipt.body.branch ?? null, headSha: receipt.body.headSha ?? null, cost: receipt.body.cost ?? null } : null,
       tasks,
+      deps: { ...depsOf(id), blockedBy: blockedMap().get(id) ?? [] },
+      children: (() => {
+        const kids = childrenOf(deps, id);
+        if (!kids.length) return [];
+        const blocked = blockedMap();
+        return kids.map((k) => listItem(k, blocked));
+      })(),
+      family: childrenOf(deps, id).length ? familyStatus(deps, id) : null,
     };
   }
 
@@ -677,7 +700,10 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     if (pathname === "/") return sendPage(res);
     if (pathname === "/healthz") return sendJson(res, 200, { ok: true });
     if (pathname === "/api/summary") return sendJson(res, 200, summary());
-    if (pathname === "/api/work-orders") return sendJson(res, 200, store.listWorkOrders().map(listItem));
+    if (pathname === "/api/work-orders") {
+      const blocked = blockedMap();
+      return sendJson(res, 200, store.listWorkOrders().map((w) => listItem(w, blocked)));
+    }
     if (pathname === "/api/runner") return sendJson(res, 200, manager.status());
     if (pathname === "/api/repos") return sendJson(res, 200, listRepos(deps.paths.dataDir).map(repoView));
     if (pathname === "/api/roles") {

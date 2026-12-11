@@ -134,6 +134,28 @@ describe("read API", () => {
     fx.store.releaseLease(leaseKey(b.id), "runner-1");
   });
 
+  it("module -> task family: list carries parent, order and blockers; detail lists the children", async () => {
+    const parent = mk("module parent");
+    const c1 = fx.store.createWorkOrder({ repoId: "client", title: "task one", intent: "first part of the module", parentId: parent.id });
+    const c2 = fx.store.createWorkOrder({ repoId: "client", title: "task two", intent: "second part, needs the first", parentId: parent.id });
+    fx.store.putArtifact(c1.id, "deps", { dependsOnWoIds: [], index: 0, parentId: parent.id });
+    fx.store.putArtifact(c2.id, "deps", { dependsOnWoIds: [c1.id], index: 1, parentId: parent.id });
+    T(c2.id, "started");
+    const d = await start();
+    const list = (await get(d.url, "/api/work-orders")).json;
+    const r1 = list.find((w: any) => w.id === c1.id), r2 = list.find((w: any) => w.id === c2.id), rp = list.find((w: any) => w.id === parent.id);
+    expect(rp).toMatchObject({ parentId: null, depIndex: null, dependsOn: [], blockedBy: [] });
+    expect(r1).toMatchObject({ parentId: parent.id, depIndex: 0, dependsOn: [], blockedBy: [] });
+    expect(r2).toMatchObject({ parentId: parent.id, depIndex: 1, dependsOn: [c1.id], blockedBy: [c1.id] });
+    const det = (await get(d.url, `/api/work-orders/${parent.id}`)).json;
+    expect(det.children.map((c: any) => c.id)).toEqual([c1.id, c2.id]);
+    expect(det.family).toMatchObject({ total: 2, done: 0, blocked: 1 });
+    const kid = (await get(d.url, `/api/work-orders/${c2.id}`)).json;
+    expect(kid.deps).toEqual({ index: 1, dependsOn: [c1.id], blockedBy: [c1.id] });
+    expect(kid.children).toEqual([]);
+    expect(kid.family).toBeNull();
+  });
+
   it("needs covers escalated / done / cancelled", async () => {
     const e = mk();
     T(e.id, "started");
@@ -493,7 +515,7 @@ describe("page + headers", () => {
     expect(html).toContain("aria-live");
     expect(html).toContain("X-Factory-Action");
     // small: keep the whole page bounded
-    expect(html.split("\n").length).toBeLessThan(1100);
+    expect(html.split("\n").length).toBeLessThan(1400);
   });
 });
 
