@@ -16,12 +16,21 @@ import type { PipelineDeps } from "./types.ts";
  * A scout failure never blocks the stage: it continues without findings, as before.
  */
 
-export type ScoutStage = "test_author" | "plan";
+export type ScoutStage = "spec" | "test_author" | "plan";
 
 export interface ScoutKeyFile {
   path: string;
   lines?: string;
   why: string;
+}
+
+/** An answer the scout gave to one of its questions; `verified` = at least one evidence path exists. */
+export interface ScoutAnswer {
+  question: string;
+  answer: string;
+  /** Evidence that exists in the scouted tree ("path" or "path:lines"). */
+  evidence: string[];
+  verified: boolean;
 }
 
 /** Stored per work order and stage; reused while `key` is unchanged (retries of the same stage do not re-scout). */
@@ -37,6 +46,10 @@ export interface ScoutReport {
   keyFiles: ScoutKeyFile[];
   /** Paths the scout reported that do not exist (kept for audit, never shown to the next model as facts). */
   dropped: string[];
+  /** Answers to the explicit questions (evidence verified against the tree). */
+  answers: ScoutAnswer[];
+  /** Things the scout searched for and did not find. */
+  missing: string[];
   /** Rendered section for the next model's prompt. */
   text: string;
 }
@@ -115,6 +128,8 @@ export async function scoutRepo(deps: PipelineDeps, req: ScoutRequest): Promise<
     facts: payload?.facts ?? [],
     keyFiles,
     dropped,
+    answers: verifyAnswers(req.cwd, payload?.answers ?? []),
+    missing: payload?.missing ?? [],
     text: "",
   };
   report.text = renderScoutReport(req.cwd, report, cfg.excerptPad, cfg.maxChars);
@@ -124,7 +139,7 @@ export async function scoutRepo(deps: PipelineDeps, req: ScoutRequest): Promise<
 }
 
 /** `git status --porcelain` paths of cwd (null when git fails). */
-function dirtyPaths(cwd: string): Set<string> | null {
+export function dirtyPaths(cwd: string): Set<string> | null {
   const r = tryGit(cwd, ["status", "--porcelain", "-uall", "-z"]);
   if (r.code !== 0) return null;
   return new Set(r.stdout.split("\0").filter(Boolean).map((e) => e.slice(3)));
@@ -135,15 +150,20 @@ function dirtyPaths(cwd: string): Set<string> | null {
  * stage builds on: anything that appeared or changed during the scout is put back, and said so loudly.
  */
 function undoScoutChanges(deps: PipelineDeps, req: ScoutRequest, before: Set<string> | null): void {
+  revertStrayChanges(deps, req.cwd, before, `scout ${req.stage}`);
+}
+
+/** Put back anything a read-only session changed in `cwd` (compared with `before`, from dirtyPaths). */
+export function revertStrayChanges(deps: Pick<PipelineDeps, "log">, cwd: string, before: Set<string> | null, label: string): void {
   if (!before) return;
-  const after = dirtyPaths(req.cwd);
+  const after = dirtyPaths(cwd);
   if (!after) return;
   const changed = [...after].filter((p) => !before.has(p));
   if (changed.length === 0) return;
-  deps.log(`scout ${req.stage}: reverting ${changed.length} unexpected change(s): ${changed.slice(0, 5).join(", ")}`);
+  deps.log(`${label}: reverting ${changed.length} unexpected change(s): ${changed.slice(0, 5).join(", ")}`);
   for (const p of changed) {
-    if (tryGit(req.cwd, ["ls-files", "--error-unmatch", "--", p]).code === 0) tryGit(req.cwd, ["checkout", "--", p]);
-    else fs.rmSync(path.join(req.cwd, p), { force: true, recursive: true });
+    if (tryGit(cwd, ["ls-files", "--error-unmatch", "--", p]).code === 0) tryGit(cwd, ["checkout", "--", p]);
+    else fs.rmSync(path.join(cwd, p), { force: true, recursive: true });
   }
 }
 
@@ -175,6 +195,30 @@ export function verifyKeyFiles(cwd: string, files: readonly ScoutKeyFile[]): { k
     keyFiles.push({ path: rel, why: f.why, ...(lines ? { lines } : {}) });
   }
   return { keyFiles, dropped };
+}
+
+/** Keep only evidence references that exist under cwd; an answer with none left is marked unverified (never dropped: "not found" answers have no file). */
+export function verifyAnswers(cwd: string, answers: ReadonlyArray<{ question: string; answer: string; evidence?: string[] }>): ScoutAnswer[] {
+  return answers.map((a) => {
+    const evidence: string[] = [];
+    for (const raw of a.evidence ?? []) {
+      const m = /^(.*?)(?::(\d+(?:-\d+)?))?$/.exec(raw.trim());
+      const rel = normalizeRepoPath(m?.[1] ?? "");
+      if (!rel) continue;
+      try {
+        fs.statSync(path.join(cwd, rel));
+        evidence.push(m?.[2] ? `${rel}:${m[2]}` : rel);
+      } catch {
+        /* does not exist: not evidence */
+      }
+    }
+    return { question: a.question.trim(), answer: a.answer.trim(), evidence, verified: evidence.length > 0 };
+  });
+}
+
+/** Evidence paths (line suffix stripped) of all answers. */
+export function evidencePaths(answers: ReadonlyArray<{ evidence: string[] }>): string[] {
+  return [...new Set(answers.flatMap((a) => a.evidence.map((e) => e.replace(/:\d+(?:-\d+)?$/, ""))))];
 }
 
 /** "218" -> [218, 218]; "210-230" / "210..230" / "L210-L230" -> [210, 230]; anything else -> undefined. */
@@ -220,6 +264,9 @@ export function renderScoutReport(cwd: string, r: Omit<ScoutReport, "text">, pad
   const head: string[] = ["## Scout findings (a read-only agent looked at the real code; every path below exists, the lines are copied from disk)"];
   if (r.summary) head.push(r.summary.trim());
   if (r.facts.length) head.push(`Facts:\n${r.facts.map((f) => `- ${f.trim()}`).join("\n")}`);
+  if (r.answers?.length)
+    head.push(`Answers:\n${r.answers.map((a) => `- Q: ${a.question}\n  A: ${a.answer}${a.evidence.length ? ` (evidence: ${a.evidence.join(", ")})` : " (UNVERIFIED: no evidence file exists)"}`).join("\n")}`);
+  if (r.missing?.length) head.push(`Searched for and NOT found:\n${r.missing.map((m) => `- ${m.trim()}`).join("\n")}`);
   if (!r.submitted) head.push("(The scout did not finish; these are the files it opened.)");
   let text = head.join("\n\n");
   for (const f of r.keyFiles) {

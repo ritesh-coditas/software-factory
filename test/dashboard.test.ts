@@ -49,6 +49,7 @@ function toAwaitingMerge(id: string): void {
   toSpecApproval(id);
   T(id, "spec_approved", { by: "x", specVersion: 1 }, "human");
   T(id, "tests_authored", { testFiles: ["test/a.test.js"] });
+  T(id, "exploration_completed", { skipped: true });
   T(id, "plan_validated", { taskCount: 1 });
   T(id, "implementation_completed", { tasks: 1 });
   T(id, "integration_passed");

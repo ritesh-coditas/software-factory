@@ -302,6 +302,7 @@ describe("deliverStage", () => {
     s.applyTransition(id, "spec_drafted", { specVersion: 1 });
     s.applyTransition(id, "spec_approved", { by: "h", specVersion: 1 });
     s.applyTransition(id, "tests_authored", { testFiles: ["test/slug.test.js"] });
+    s.applyTransition(id, "exploration_completed", { skipped: true });
     s.applyTransition(id, "plan_validated", { taskCount: 1 });
     s.applyTransition(id, "implementation_completed", { tasks: 1 });
     s.applyTransition(id, "integration_passed", {});

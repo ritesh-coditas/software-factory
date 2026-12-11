@@ -77,6 +77,7 @@ function toRework(s: Setup, failure: { type: EventType; payload: Record<string, 
   st.applyTransition(id, "spec_drafted", { specVersion: 1 });
   st.applyTransition(id, "spec_approved", { by: "t", specVersion: 1 }, { actor: "human" });
   st.applyTransition(id, "tests_authored", { testFiles: [TEST_FILE] });
+  st.applyTransition(id, "exploration_completed", { skipped: true });
   st.applyTransition(id, "plan_validated", { taskCount: 1 });
   st.applyTransition(id, "implementation_completed", { tasks: 1 });
   if (failure.type === "review_rework") st.applyTransition(id, "integration_passed", {});

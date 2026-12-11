@@ -93,6 +93,7 @@ describe("pipeline full stack (real pi worker + real HTTP, scripted model)", () 
         worker: { maxTurns: 10, maxTokens: 200000, timeoutMs: 120000 },
         // the scripted mock model only knows the coder conversation; the scout is covered in scout.test.ts
         scout: { enabled: false },
+        explore: { enabled: false },
       }),
     );
     const deps = await buildDeps({ dataDir, modelsFile, pipelineFile, env: { ...process.env, MOCK_LLM_KEY: "k-test-123" } });

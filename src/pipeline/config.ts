@@ -24,6 +24,10 @@ export const PipelineConfigSchema = z.object({
       maxRepairs: z.number().int().min(0).max(5).default(2),
       temperature: z.number().min(0).max(2).default(0.2),
       maxTokens: z.number().int().positive().default(4096),
+      /** Retries of one JSON-stage call on the SAME model after a network/timeout/server error, before any fallback model. */
+      transportRetries: z.number().int().min(0).max(10).default(3),
+      /** Base wait before a transport retry (doubles each time). */
+      transportBackoffMs: z.number().int().min(0).default(5_000),
     })
     .default({}),
   worker: z
@@ -43,6 +47,12 @@ export const PipelineConfigSchema = z.object({
       providerRetryBaseMs: z.number().int().min(0).default(8_000),
       /** Successful turns without any edit after which the worker is told once to start editing. 0 = never. */
       exploreNudgeAt: z.number().int().min(0).default(12),
+      /**
+       * Share of maxTokens a worker may spend before its first edit. At this share it is nudged (once); at
+       * exploreAbortShare it is stopped with "explore_exhausted" so the next round starts with what it read. 0 = off.
+       */
+      exploreTokenShare: z.number().min(0).max(1).default(0.35),
+      exploreAbortShare: z.number().min(0).max(1).default(0.6),
     })
     .default({}),
   /** Role -> models. When a role is omitted, `resolveRoles` derives it from models.json. */
@@ -54,6 +64,8 @@ export const PipelineConfigSchema = z.object({
       planner: z.array(ModelRefSchema).optional(),
       /** Read-only scout (a pi session with read/grep/find/ls) run before test authoring and planning. Default: the coders. */
       scout: z.array(ModelRefSchema).optional(),
+      /** Read-only explorer (pi session) of the `exploring` stage, rotated across attempts. Default: the scout models. */
+      explorer: z.array(ModelRefSchema).optional(),
       /** Coder candidates for best-of-N: candidate k uses coder[k % coder.length]. Mixed families recommended. */
       coder: z.array(ModelRefSchema).optional(),
       reviewer: z.array(ModelRefSchema).optional(),
@@ -82,6 +94,24 @@ export const PipelineConfigSchema = z.object({
       maxChars: z.number().int().positive().default(16_000),
     })
     .default({}),
+  /**
+   * The `exploring` stage between test authoring and planning: a read-only pi worker maps every acceptance criterion to
+   * the files to edit, create and reuse; the factory verifies the map and the plan must follow it.
+   */
+  explore: z
+    .object({
+      enabled: z.boolean().default(true),
+      /** Worker sessions per exploration (a retry gets the gaps of the previous one; models rotate). */
+      attempts: z.number().int().min(1).max(4).default(2),
+      maxTurns: z.number().int().positive().default(30),
+      maxTokens: z.number().int().positive().default(400_000),
+      timeoutMs: z.number().int().positive().default(12 * 60_000),
+      /** Cap on the rendered map in the planner's prompt (chars). */
+      maxChars: z.number().int().positive().default(20_000),
+      /** Lines shown around each cited line. */
+      excerptPad: z.number().int().min(0).max(80).default(8),
+    })
+    .default({}),
 });
 export type PipelineConfig = z.output<typeof PipelineConfigSchema>;
 export type PipelineConfigInput = z.input<typeof PipelineConfigSchema>;
@@ -94,6 +124,7 @@ export interface ResolvedRoles {
   coder: ModelRef[];
   reviewer: ModelRef[];
   scout: ModelRef[];
+  explorer: ModelRef[];
 }
 
 export function loadPipelineConfig(file: string | undefined): PipelineConfig {
@@ -128,6 +159,7 @@ export function resolveRoles(models: ModelsConfig, cfg: PipelineConfig): Resolve
     coder,
     reviewer,
     scout: r.scout ?? coder,
+    explorer: r.explorer ?? r.scout ?? coder,
   };
 }
 

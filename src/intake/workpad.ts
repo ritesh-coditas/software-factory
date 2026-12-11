@@ -21,6 +21,7 @@ const MEANING: Record<WoState, string> = {
   spec_drafting: "the factory is writing the spec (acceptance criteria)",
   awaiting_spec_approval: "the spec is ready and waiting for your approval before any code is written",
   test_authoring: "writing acceptance tests from the approved spec",
+  exploring: "exploring the code to map every criterion to the files to change",
   planning: "planning the implementation tasks",
   implementing: "writing the code",
   integrating: "running the full checks on the combined change",

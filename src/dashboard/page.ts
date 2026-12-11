@@ -35,6 +35,25 @@ export const PAGE_TEMPLATE = String.raw`<!DOCTYPE html>
 html { scroll-behavior: smooth; }
 body { font: 14px/1.5 var(--sans); margin: 0; color: var(--fg); padding-bottom: calc(var(--dock) + 1rem); -webkit-font-smoothing: antialiased; transition: padding-bottom .35s var(--ease);
   background: radial-gradient(1100px 520px at 8% -12%, color-mix(in srgb, var(--acc) 13%, transparent), transparent 62%), radial-gradient(900px 480px at 100% -8%, color-mix(in srgb, var(--acc2) 10%, transparent), transparent 60%), var(--bg); background-attachment: fixed; }
+/* ---- left sidebar nav ---- */
+body { --sb: 15rem; padding-left: var(--sb); transition: padding-left .3s var(--ease), padding-bottom .35s var(--ease); }
+body.sbm { --sb: 4rem; }
+#sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: var(--sb); z-index: 50; display: flex; flex-direction: column; gap: .25rem; padding: .7rem .6rem; background: var(--bg2); border-right: 1px solid var(--bd); transition: width .3s var(--ease); overflow: hidden; }
+#sidebar .sb-top { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; min-height: 36px; }
+#sidebar .sb-top .nm { font-weight: 700; white-space: nowrap; flex: 1; }
+#sidebar .sb-tog { width: 32px; height: 32px; padding: 0; flex: none; display: grid; place-items: center; }
+#sidebar nav { display: flex; flex-direction: column; gap: .2rem; }
+#sidebar .nv { display: flex; align-items: center; gap: .7rem; width: 100%; text-align: left; padding: .55rem .6rem; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--fg); cursor: pointer; font: 600 .86rem var(--sans); white-space: nowrap; }
+#sidebar .nv:hover { background: var(--bg3); }
+#sidebar .nv[aria-current="page"] { background: color-mix(in srgb, var(--acc) 14%, transparent); border-color: color-mix(in srgb, var(--acc) 35%, transparent); color: var(--acc); }
+#sidebar .nv .ic { width: 22px; text-align: center; flex: none; font-size: 1.05rem; }
+#sidebar .nv .bd { margin-left: auto; font: 700 .68rem var(--mono); padding: .05rem .4rem; border-radius: 99px; background: var(--warn); color: #000; }
+#sidebar .nv .bd:empty { display: none; }
+body.sbm #sidebar .nm, body.sbm #sidebar .nv .tx, body.sbm #sidebar .nv .bd { display: none; }
+body.sbm #sidebar .sb-top { justify-content: center; } body.sbm #sidebar .logo { display: none; }
+.pg-off { display: none !important; }
+#dock { left: calc(var(--sb) + .75rem) !important; transition: height .38s var(--ease), left .3s var(--ease); }
+@media (max-width: 760px) { body { --sb: 4rem; } body:not(.sbm) { --sb: 4rem; } #sidebar .nm, #sidebar .nv .tx { display: none; } }
 body.d0 { --dock: 2.9rem; } body.d1 { --dock: 30vh; } body.d2 { --dock: 78vh; }
 body.has-max { overflow: hidden; }
 .mono, code, pre { font-family: var(--mono); font-size: .92em; }
@@ -88,7 +107,6 @@ header.top { position: sticky; top: 0; z-index: 40; padding: .6rem 1.25rem; bord
 /* ---- cards ---- */
 #grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1rem; padding: 1rem 1.25rem; align-items: start; }
 .s12 { grid-column: span 12; } .s7 { grid-column: span 7; } .s5 { grid-column: span 5; } .s6 { grid-column: span 6; } .s4 { grid-column: span 4; }
-#repos:has(+ #newwo[hidden]) { grid-column: span 12; }
 @media (max-width: 1180px) { .s7, .s5 { grid-column: span 12; } .s4 { grid-column: span 6; } }
 @media (max-width: 760px) { .s4, .s6 { grid-column: span 12; } }
 .card { background: var(--bg2); border: 1px solid var(--bd); border-radius: var(--r); box-shadow: var(--shadow); min-width: 0; display: flex; flex-direction: column; animation: rise .55s var(--ease) both; transition: border-color .2s, box-shadow .25s; }
@@ -264,6 +282,19 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
 <script nonce="%%NONCE%%">(function () { try { var t = localStorage.getItem('sf.theme'); if (t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('dark'); } catch (e) { /* storage blocked */ } })();</script>
 </head>
 <body class="d1">
+<aside id="sidebar" aria-label="Main navigation">
+  <div class="sb-top">
+    <div class="logo" aria-hidden="true">SF</div><span class="nm">Software Factory</span>
+    <button type="button" class="sb-tog" id="sb-tog" aria-label="Minimize sidebar" aria-expanded="true" title="Minimize sidebar">&#9776;</button>
+  </div>
+  <nav>
+    <button type="button" class="nv" data-nav="overview" title="Overview"><span class="ic">&#9673;</span><span class="tx">Overview</span><span class="bd" id="nb-needs"></span></button>
+    <button type="button" class="nv" data-nav="orders" title="Work orders"><span class="ic">&#9776;</span><span class="tx">Work orders</span></button>
+    <button type="button" class="nv" data-nav="new" title="New intent"><span class="ic">&#43;</span><span class="tx">New intent</span></button>
+    <button type="button" class="nv" data-nav="repos" title="Repos"><span class="ic">&#9707;</span><span class="tx">Repos</span></button>
+    <button type="button" class="nv" data-nav="config" title="Config"><span class="ic">&#9881;</span><span class="tx">Config</span></button>
+  </nav>
+</aside>
 <header class="top">
   <div class="hrow">
     <div class="logo" aria-hidden="true">SF</div>
@@ -289,7 +320,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     </div>
   </div>
 </header>
-<section class="kpis" aria-label="Key figures">
+<section class="kpis" data-page="overview" aria-label="Key figures">
   <div class="kpi"><div class="l">Work orders</div><div class="v" id="k-total">0</div></div>
   <div class="kpi c-warn"><div class="l">Needs you</div><div class="v" id="k-needs">0</div></div>
   <div class="kpi c-info"><div class="l">Running</div><div class="v" id="k-run">0</div></div>
@@ -299,11 +330,11 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   <div class="kpi c-acc"><div class="l">Spend</div><div class="v" id="k-usd">$0</div></div>
 </section>
 <main id="grid">
-  <section class="card s12" data-card="needs" id="c-needs" aria-labelledby="h-needs">
+  <section class="card s12" data-page="overview" data-card="needs" id="c-needs" aria-labelledby="h-needs">
     <header class="ch"><h2 id="h-needs">Needs you</h2><span id="needcount" class="cnt"></span><span class="sp"></span></header>
     <div class="cw"><div class="cb short"><ul id="needs" class="needs"></ul></div></div>
   </section>
-  <section class="card s7" data-card="list" id="c-list" aria-labelledby="h-list">
+  <section class="card s7" data-page="orders" data-card="list" id="c-list" aria-labelledby="h-list">
     <header class="ch"><h2 id="h-list">Work orders</h2><span id="listcount" class="cnt"></span><span class="sp"></span>
       <span class="seg" role="group" aria-label="View"><button type="button" data-view="board" aria-pressed="true">Board</button><button type="button" data-view="tree" aria-pressed="false">Modules</button><button type="button" data-view="table" aria-pressed="false">Table</button></span>
     </header>
@@ -322,7 +353,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
       <div class="legend" aria-label="Legend"><span><i class="f-done"></i>done</span><span><i class="f-run"></i>in progress</span><span><i class="f-hum"></i>needs you</span><span><i class="f-esc"></i>escalated</span><span><i class="f-blk"></i>blocked by a dependency</span><span><i></i>not reached</span></div>
     </div></div>
   </section>
-  <section class="card s5" data-card="detail" id="detail" aria-labelledby="h-detail">
+  <section class="card s5" data-page="orders" data-card="detail" id="detail" aria-labelledby="h-detail">
     <header class="ch"><h2 id="h-detail">Detail</h2><span class="sp"></span></header>
     <div class="cw"><div class="cb tall">
       <div id="nodetail" class="empty-st"><span class="ic">&#9673;</span><span id="nodetail-msg">Select a work order from the board, the module tree or the needs strip.</span></div>
@@ -358,19 +389,19 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
       </div>
     </div></div>
   </section>
-  <section class="card s4" data-card="runner" aria-labelledby="h-runner">
+  <section class="card s4" data-page="overview" data-card="runner" aria-labelledby="h-runner">
     <header class="ch"><h2 id="h-runner">Runner</h2><span class="sp"></span></header>
     <div class="cw"><div class="cb"><div id="runner" class="mut"><div class="skel"></div><div class="skel w2"></div></div></div></div>
   </section>
-  <section class="card s4" data-card="funnel" aria-labelledby="h-funnel">
+  <section class="card s4" data-page="overview" data-card="funnel" aria-labelledby="h-funnel">
     <header class="ch"><h2 id="h-funnel">Pipeline</h2><span class="sp"></span></header>
     <div class="cw"><div class="cb"><div id="states"><div class="skel"></div><div class="skel w2"></div><div class="skel w3"></div></div></div></div>
   </section>
-  <section class="card s4" data-card="models" aria-labelledby="h-models">
+  <section class="card s4" data-page="overview" data-card="models" aria-labelledby="h-models">
     <header class="ch"><h2 id="h-models">Model usage</h2><span class="sp"></span></header>
     <div class="cw"><div class="cb"><div id="models"><div class="skel"></div><div class="skel w2"></div></div></div></div>
   </section>
-  <section class="card s6" data-card="repos" id="repos" aria-labelledby="h-repos">
+  <section class="card s12" data-page="repos" data-card="repos" id="repos" aria-labelledby="h-repos">
     <header class="ch"><h2 id="h-repos">Repos</h2><span id="repocount" class="cnt"></span><span class="sp"></span></header>
     <div class="cw"><div class="cb">
       <div id="replist" class="mut"><div class="skel"></div><div class="skel w2"></div></div>
@@ -395,10 +426,11 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
       <div id="ob-res"></div>
     </div></div>
   </section>
-  <section class="card s6 ctl" data-card="newwo" id="newwo" aria-labelledby="h-newwo" hidden>
-    <header class="ch"><h2 id="h-newwo">New work order</h2><span class="sp"></span></header>
+  <section class="card s12" data-page="new" data-card="newwo" id="newwo" aria-labelledby="h-newwo">
+    <header class="ch"><h2 id="h-newwo">New intent</h2><span class="sp"></span></header>
     <div class="cw"><div class="cb">
       <form id="nwform" autocomplete="off">
+        <p id="nw-ro" class="bad" hidden>Read-only: restart the dashboard with --actions to submit intents here, or run the intent CLI.</p>
         <div class="row"><label for="nw-repo">Repo</label><select id="nw-repo"></select><span id="nw-help" class="mut"></span></div>
         <div class="row"><label for="nw-title">Title</label><input id="nw-title" class="grow" type="text" maxlength="200" required><label for="nw-ref">Ref</label><input id="nw-ref" type="text" maxlength="200" placeholder="optional branch/ref"></div>
         <label for="nw-intent">Intent</label>
@@ -408,7 +440,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
       </form>
     </div></div>
   </section>
-  <section class="card s12" data-card="config" id="p-config" data-min-default="1" aria-labelledby="h-config">
+  <section class="card s12" data-page="config" data-card="config" id="p-config" aria-labelledby="h-config">
     <header class="ch"><h2 id="h-config">Config (roles, read-only)</h2><span class="sp"></span></header>
     <div class="cw"><div class="cb"><div id="roles" class="mut"><div class="skel"></div><div class="skel w2"></div></div></div></div>
   </section>
@@ -461,7 +493,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   const safe = (s) => String(s).replace(/[^a-z_]/g, '');
   const store = { get(k, d) { try { const v = localStorage.getItem('sf.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('sf.' + k, JSON.stringify(v)); } catch (e) { /* ignore */ } } };
   const ID_RE = /^wo_[a-z0-9]+$/;
-  const STATES = ['created', 'triage', 'awaiting_decomposition_approval', 'split', 'spec_drafting', 'awaiting_spec_approval', 'test_authoring', 'planning', 'implementing', 'integrating', 'reviewing', 'delivering', 'awaiting_merge', 'done', 'escalated', 'cancelled'];
+  const STATES = ['created', 'triage', 'awaiting_decomposition_approval', 'split', 'spec_drafting', 'awaiting_spec_approval', 'test_authoring', 'exploring', 'planning', 'implementing', 'integrating', 'reviewing', 'delivering', 'awaiting_merge', 'done', 'escalated', 'cancelled'];
   const HUMAN = ['awaiting_decomposition_approval', 'awaiting_spec_approval', 'awaiting_merge'];
   const tone = (s) => (s === 'escalated' ? 'esc' : s === 'cancelled' || s === 'split' ? 'mut' : s === 'done' ? 'ok' : HUMAN.includes(s) ? 'hum' : 'run');
   const badge = (s) => h('span', { class: 'badge b-' + tone(s), title: s }, String(s).replace(/_/g, ' '));
@@ -488,7 +520,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   const STAGES = [
     { k: 'intake', l: 'Intake', s: ['created'] }, { k: 'triage', l: 'Triage', s: ['triage'] },
     { k: 'spec', l: 'Spec', s: ['spec_drafting', 'awaiting_spec_approval'] }, { k: 'tests', l: 'Tests', s: ['test_authoring'] },
-    { k: 'plan', l: 'Plan', s: ['planning'] }, { k: 'impl', l: 'Implement', s: ['implementing'] }, { k: 'integ', l: 'Integrate', s: ['integrating'] },
+    { k: 'explore', l: 'Explore', s: ['exploring'] }, { k: 'plan', l: 'Plan', s: ['planning'] }, { k: 'impl', l: 'Implement', s: ['implementing'] }, { k: 'integ', l: 'Integrate', s: ['integrating'] },
     { k: 'review', l: 'Review', s: ['reviewing'] }, { k: 'deliver', l: 'Deliver', s: ['delivering', 'awaiting_merge'] }, { k: 'done', l: 'Merged', s: ['done'] },
   ];
   const MOD_STAGES = [STAGES[0], STAGES[1], { k: 'decomp', l: 'Decompose', s: ['awaiting_decomposition_approval'] }, { k: 'split', l: 'Tasks', s: ['split'] }];
@@ -631,11 +663,13 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     for (const el of document.querySelectorAll('.ctl')) el.hidden = !S.actions;
     if (S.rActions !== S.actions) { S.rActions = S.actions; renderRepos(); }
     $('romsg').hidden = S.actions;
+    $('nw-ro').hidden = S.actions; $('nw-go').disabled = !S.actions;
     const m = $('mode'); clear(m).append(h('span', { class: 'dot' }), S.actions ? 'controls enabled' : 'read-only'); m.className = 'chip t ' + (S.actions ? 'c-acc' : 'c-mut');
   }
   function renderNeeds(items) {
     const ul = clear($('needs'));
     $('needcount').textContent = items.length ? String(items.length) : '';
+    $('nb-needs').textContent = items.length ? String(items.length) : '';
     if (!items.length) { ul.append(h('li', { class: 'need clear' }, h('span', { class: 'chip t c-ok' }, '✓ all clear'), 'Nothing is waiting for a human.')); return; }
     for (const x of items) {
       const w = S.byId.get(x.id) || x;
@@ -667,7 +701,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     box.append(h('h3', null, 'Recent'));
     box.append(r.recent.length ? table(['Work order', 'Stopped because', 'State', 'Age'], r.recent.slice().reverse().map((x) => [link(x.woId), h('span', { title: x.message || '' }, x.stoppedBecause), badge(x.state), age(x.finishedAt)])) : h('div', { class: 'mut' }, 'no runs yet'));
   }
-  const FUNNEL = [['Intake', ['created', 'triage'], ''], ['Decompose', ['awaiting_decomposition_approval'], 'p-hum'], ['Split modules', ['split'], 'p-mut'], ['Spec', ['spec_drafting', 'awaiting_spec_approval'], ''], ['Tests', ['test_authoring'], ''], ['Plan', ['planning'], ''], ['Implement', ['implementing'], ''], ['Integrate', ['integrating'], ''], ['Review', ['reviewing'], ''], ['Deliver', ['delivering', 'awaiting_merge'], ''], ['Done', ['done'], 'p-ok'], ['Escalated', ['escalated'], 'p-esc'], ['Cancelled', ['cancelled'], 'p-mut']];
+  const FUNNEL = [['Intake', ['created', 'triage'], ''], ['Decompose', ['awaiting_decomposition_approval'], 'p-hum'], ['Split modules', ['split'], 'p-mut'], ['Spec', ['spec_drafting', 'awaiting_spec_approval'], ''], ['Tests', ['test_authoring'], ''], ['Explore', ['exploring'], ''], ['Plan', ['planning'], ''], ['Implement', ['implementing'], ''], ['Integrate', ['integrating'], ''], ['Review', ['reviewing'], ''], ['Deliver', ['delivering', 'awaiting_merge'], ''], ['Done', ['done'], 'p-ok'], ['Escalated', ['escalated'], 'p-esc'], ['Cancelled', ['cancelled'], 'p-mut']];
   function renderFunnel(s) {
     const box = clear($('states'));
     if (!s.total) { box.append(emptySt('◌', 'No work orders yet.')); return; }
@@ -718,7 +752,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   /* ---- work orders: board / module tree / table ---- */
   const GROUPS = { all: () => true, human: (w) => w.needs === 'human', running: (w) => w.needs === 'running', escalated: (w) => w.needs === 'escalated', done: (w) => w.needs === 'done' || w.needs === 'cancelled' };
   const COLS = [['triage', 'Intake & triage'], ['mod', 'Modules'], ['spec', 'Spec'], ['tests', 'Tests'], ['plan', 'Plan'], ['build', 'Build'], ['review', 'Review'], ['deliver', 'Deliver'], ['done', 'Done'], ['stuck', 'Escalated / cancelled']];
-  const COL_OF = { created: 'triage', triage: 'triage', awaiting_decomposition_approval: 'mod', split: 'mod', spec_drafting: 'spec', awaiting_spec_approval: 'spec', test_authoring: 'tests', planning: 'plan', implementing: 'build', integrating: 'build', reviewing: 'review', delivering: 'deliver', awaiting_merge: 'deliver', done: 'done', escalated: 'stuck', cancelled: 'stuck' };
+  const COL_OF = { created: 'triage', triage: 'triage', awaiting_decomposition_approval: 'mod', split: 'mod', spec_drafting: 'spec', awaiting_spec_approval: 'spec', test_authoring: 'tests', exploring: 'plan', planning: 'plan', implementing: 'build', integrating: 'build', reviewing: 'review', delivering: 'deliver', awaiting_merge: 'deliver', done: 'done', escalated: 'stuck', cancelled: 'stuck' };
   function indexList(list) {
     S.byId = new Map(list.map((w) => [w.id, w]));
     S.kids = new Map();
@@ -983,9 +1017,33 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     } catch (e) { if (my === S.seq) $('upd').textContent = 'refresh failed: ' + e.message; }
   }
 
+  /* ---- sidebar navigation ---- */
+  const PAGES = ['overview', 'orders', 'new', 'repos', 'config'];
+  function showPage(pg, quiet) {
+    if (!PAGES.includes(pg)) pg = 'overview';
+    S.page = pg;
+    for (const el of document.querySelectorAll('[data-page]')) el.classList.toggle('pg-off', el.dataset.page !== pg);
+    for (const b of document.querySelectorAll('[data-nav]')) { if (b.dataset.nav === pg) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+    if (maxCard && maxCard.dataset.page !== pg) setMax(null);
+    if (!quiet) { store.set('page', pg); window.scrollTo(0, 0); }
+  }
+  function navTo(pg) {
+    showPage(pg);
+    if (pg !== 'orders' && location.hash) history.replaceState(null, '', location.pathname + location.search);
+    if (pg === 'new') setTimeout(() => $('nw-title').focus(), 50);
+  }
+  function setSb(min) {
+    document.body.classList.toggle('sbm', min);
+    const b = $('sb-tog'); b.setAttribute('aria-expanded', String(!min)); b.title = b.ariaLabel = min ? 'Expand sidebar' : 'Minimize sidebar';
+    store.set('sbmin', min);
+  }
+  for (const b of document.querySelectorAll('[data-nav]')) b.addEventListener('click', () => navTo(b.dataset.nav));
+  $('sb-tog').addEventListener('click', () => setSb(!document.body.classList.contains('sbm')));
+
   /* ---- selection (URL hash deep link) ---- */
   function go(id) {
     if (!ID_RE.test(id)) return;
+    showPage('orders', true);
     if (location.hash.slice(1) === id) { onHash(); } else location.hash = '#' + id;
     const det = $('detail');
     if (maxCard && maxCard !== det) setMax(null);
@@ -995,6 +1053,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   function onHash() {
     const id = location.hash.slice(1);
     S.selected = ID_RE.test(id) ? id : null;
+    if (S.selected) showPage('orders', true);
     S.sigDetail = ''; S.extrasFor = null; $('err').textContent = ''; $('tview').hidden = true; disarm();
     if (!S.selected) noDetail('Select a work order from the board, the module tree or the needs strip.');
     renderList(); refresh(true);
@@ -1044,7 +1103,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     kv(dl, 'Source', h('span', { class: 'mono' }, r.sourcePath));
     kv(dl, 'Pinned', (r.defaultBranch || '?') + ' @ ' + String(r.headSha).slice(0, 12));
     kv(dl, 'Stack', (r.stack || '?') + ', ' + num(r.fileCount) + ' files');
-    kv(dl, 'Linked deps', ((r.linkDeps ? ['node_modules'] : []).concat(r.linkPaths || [])).join(', ') || 'none (build/typecheck/test cannot run in worktrees)');
+    kv(dl, 'Environment', r.envMode === 'install' ? 'installed per worktree: ' + (r.setupCmd || '?') : ((r.linkDeps ? ['node_modules'] : []).concat(r.linkPaths || [])).join(', ') || 'none (build/typecheck/test cannot run in worktrees)');
     const cmds = Object.keys(r.commands || {});
     kv(dl, 'Commands', cmds.length ? list(cmds.map((k) => k + ': ' + r.commands[k].cmd + ' (baseline ' + r.commands[k].baseline + ')')) : 'none detected');
     box.append(h('h3', null, title || 'Repo ' + r.repoId), dl);
@@ -1275,7 +1334,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   document.addEventListener('keydown', (ev) => {
     const t = ev.target && ev.target.tagName;
     if (ev.key === 'Escape' && maxCard) { setMax(null); return; }
-    if (ev.key === '/' && t !== 'INPUT' && t !== 'TEXTAREA' && t !== 'SELECT' && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); setMin($('c-list'), false); $('f-q').focus(); }
+    if (ev.key === '/' && t !== 'INPUT' && t !== 'TEXTAREA' && t !== 'SELECT' && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); showPage('orders'); setMin($('c-list'), false); $('f-q').focus(); }
   });
   window.addEventListener('hashchange', onHash);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(false); });
@@ -1284,6 +1343,8 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   const dk = store.get('dock', 1); if (dk === 0 || dk === 1 || dk === 2) setDock(dk);
   const first = location.hash.slice(1);
   if (ID_RE.test(first)) S.selected = first;
+  setSb(!!store.get('sbmin', false));
+  showPage(ID_RE.test(first) ? 'orders' : store.get('page', 'overview'), true);
   applyMode(); loadRepos(); loadRoles(); initLog(); refresh(true);
 })();
 </script>

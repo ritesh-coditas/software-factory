@@ -33,10 +33,46 @@ interface Advice {
   actions: string[];
 }
 
-function advise(woId: string, reason: string, resumeState: string, counters: { testAuthorRetries: number; integrationRetries: number; rework: number }): Advice {
+export function advise(woId: string, reason: string, resumeState: string, counters: { testAuthorRetries: number; integrationRetries: number; rework: number }, cause?: string): Advice {
   const r = reason.toLowerCase();
   const resume = (to?: string): string => `intent resume ${woId}${to ? ` --to ${to}` : ""}`;
   const stay = `${resume()} (continues at ${resumeState})`;
+  // A cause class recorded by the stage beats guessing from the reason text.
+  switch (cause) {
+    case "tests_broken":
+      return {
+        id: "tests-broken",
+        actions: [
+          "The required gates fail only inside the locked acceptance tests (type/lint/import errors), which no coder may edit. Another implementation round cannot fix this.",
+          `Re-author the tests: \`${resume("test_authoring")} --note "<what was wrong with the tests>"\`.`,
+        ],
+      };
+    case "repeated_failure":
+      return {
+        id: "repeated-failure",
+        actions: [
+          "Two rounds failed in exactly the same way, so the run stopped instead of spending another round. Read the last attempt's gate output in this report.",
+          `If the plan or whitelist is the problem: \`${resume("planning")} --note "<guidance>"\`; if the coder needs a hint: \`${resume("implementing")} --note "<hint>"\`.`,
+        ],
+      };
+    case "explore_exhausted":
+      return {
+        id: "explore-exhausted",
+        actions: [
+          "The coder spent its exploration budget reading without editing. Usually the task is under-specified or the right file is not in the whitelist.",
+          `Name the file(s) and the change: \`${resume("implementing")} --note "<edit X in file Y>"\`, or re-plan with \`${resume("planning")}\`.`,
+        ],
+      };
+    case "environment":
+      return {
+        id: "environment",
+        actions: ["A model could not be used (missing key, region or unknown model id). Fix the environment (`intent roles` shows what is missing).", `Then \`${stay}\`.`],
+      };
+    case "provider":
+      return { id: "provider-transient", actions: ["Every candidate failed on provider errors (network / rate limit / 5xx). Check connectivity or quota.", `Then \`${stay}\`.`] };
+    default:
+      break;
+  }
   if (/open questions/.test(r)) {
     return {
       id: "spec-questions",
@@ -145,7 +181,9 @@ export function buildEscalationReport(deps: PipelineDeps, woId: string): Escalat
     const lastEsc = [...events].reverse().find((e) => e.toState === "escalated");
     const reason = oneLine(wo.escalationReason ?? (lastEsc?.payload?.reason as string | undefined) ?? (escalatedNow ? "unspecified" : ""));
     const stateLeft = wo.resumeState ?? lastEsc?.fromState ?? wo.state;
-    const advice = advise(woId, reason, stateLeft, wo.counters);
+    const failedEv = [...events].reverse().find((e) => e.type === "implementation_failed");
+    const cause = lastEsc && failedEv && failedEv.seq <= lastEsc.seq && typeof failedEv.payload?.cause === "string" ? (failedEv.payload.cause as string) : undefined;
+    const advice = advise(woId, reason, stateLeft, wo.counters, cause);
     const actions = [...advice.actions, `To abandon it: \`intent cancel ${woId} --reason "<why>"\`.`];
 
     // ---- header
@@ -154,6 +192,7 @@ export function buildEscalationReport(deps: PipelineDeps, woId: string): Escalat
     head.push(escalatedNow ? `- Status: escalated (needs a human); it left state \`${stateLeft}\`; resume target: \`${wo.resumeState ?? stateLeft}\`` : `- Status: not currently escalated (state \`${wo.state}\`); showing the last known problem`);
     if (lastEsc) head.push(`- Escalated at: ${lastEsc.at}`);
     head.push(`- Reason: ${clip(reason || "(none recorded)", 600)}`);
+    if (cause) head.push(`- Cause: ${cause}`);
 
     // ---- counters vs budgets
     const c = wo.counters;
@@ -178,11 +217,11 @@ export function buildEscalationReport(deps: PipelineDeps, woId: string): Escalat
     const rows: string[] = [];
     for (const a of [...attempts].reverse()) {
       if (rows.length >= MAX_ATTEMPT_ROWS) break;
-      const gates = (a.detail as { gates?: Array<{ name?: string; status?: string; required?: boolean; detail?: string; baselineBroken?: boolean }> } | undefined)?.gates;
+      const gates = (a.detail as { gates?: Array<{ name?: string; status?: string; required?: boolean; detail?: string; baselineBroken?: boolean; outputTail?: string }> } | undefined)?.gates;
       if (!Array.isArray(gates)) continue;
       const bad = gates.filter(isFailing).slice(0, MAX_GATES_PER_ROW);
       if (bad.length === 0) continue;
-      rows.push(`- ${a.taskId}/${a.candidateId} (${a.model}, ${a.status}): ${bad.map((g) => `${g.name} ${g.status}${g.detail ? ` - ${clip(oneLine(g.detail), 160)}` : ""}`).join("; ")}`);
+      rows.push(`- ${a.taskId}/${a.candidateId} (${a.model}, ${a.status}): ${bad.map((g) => `${g.name} ${g.status}${g.detail ? ` - ${clip(oneLine(g.detail), 160)}` : ""}${g.outputTail ? ` | output: ${clip(oneLine(g.outputTail.slice(-300)), 300)}` : ""}`).join("; ")}`);
     }
     gateLines.push(...rows);
 

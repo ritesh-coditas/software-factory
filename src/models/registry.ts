@@ -147,6 +147,45 @@ export function providerKey(p: ProviderCfg, env: NodeJS.ProcessEnv = process.env
   return p.apiKeyLiteral ?? (p.apiKeyEnv ? env[p.apiKeyEnv] : undefined);
 }
 
+export interface EnvProblem {
+  model: string;
+  problem: string;
+}
+
+/**
+ * Offline check of what a model needs from the environment: its API key and every variable its baseUrl uses.
+ * No network. Returns one problem per unusable model ref (empty = all usable).
+ */
+export function envProblems(cfg: ModelsConfig, refs: ReadonlyArray<{ provider: string; id: string }>, env: NodeJS.ProcessEnv = process.env): EnvProblem[] {
+  const { unresolved } = resolveProviderUrls(cfg, env);
+  const out: EnvProblem[] = [];
+  const seen = new Set<string>();
+  for (const r of refs) {
+    const key = `${r.provider}/${r.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const p = cfg.providers[r.provider];
+    if (!p) out.push({ model: key, problem: `provider "${r.provider}" is not configured` });
+    else if (!providerKey(p, env)) out.push({ model: key, problem: `${p.apiKeyEnv ?? "API key"} is not set` });
+    else if (unresolved[r.provider]) out.push({ model: key, problem: unresolved[r.provider]! });
+  }
+  return out;
+}
+
+/**
+ * Roles none of whose models can run in this environment, with the reasons. Run before a work order starts, so a
+ * missing key or region fails the command at once instead of escalating the work order halfway through.
+ */
+export function blockedRoles(cfg: ModelsConfig, roles: Record<string, ReadonlyArray<{ provider: string; id: string }>>, env: NodeJS.ProcessEnv = process.env): Array<{ role: string; problems: EnvProblem[] }> {
+  const out: Array<{ role: string; problems: EnvProblem[] }> = [];
+  for (const [role, refs] of Object.entries(roles)) {
+    if (refs.length === 0) continue;
+    const problems = envProblems(cfg, refs, env);
+    if (problems.length === new Set(refs.map((r) => `${r.provider}/${r.id}`)).size) out.push({ role, problems });
+  }
+  return out;
+}
+
 /**
  * GET {baseUrl}/models. Returns model ids, or throws with a classified-friendly message. Messages show the configured
  * baseUrl template (never the resolved one or the key). A body without an OpenAI-style `data[]` list throws instead of

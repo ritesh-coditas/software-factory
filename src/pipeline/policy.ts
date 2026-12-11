@@ -59,6 +59,7 @@ const REASON_TO_CLASS: Record<Exclude<FailureReason, "none">, FailureClass> = {
   contract_no_submit: "contract_no_submit",
   budget_turns: "budget",
   budget_tokens: "budget",
+  explore_exhausted: "budget",
   timeout: "timeout",
   stalled_repeat: "stalled",
   stalled_no_tools: "stalled",

@@ -1,6 +1,51 @@
 import { defineGate, type BaselineStatus, type GateDef } from "../gates/defs.ts";
 import { renderTestCmd } from "../eval/testcmd.ts";
 import type { RepoConfig } from "../schemas/index.ts";
+import type { PipelineDeps } from "./types.ts";
+
+/** Artifact: status of build/typecheck/lint on the untouched base of a work order (measured once, when onboarding did not). */
+export const BASE_GATES_ARTIFACT = "base_gates";
+
+export interface BaseGates {
+  baseSha: string;
+  results: Record<string, { status: "pass" | "fail" | "timeout"; tail: string }>;
+}
+
+export type StaticGateName = "build" | "typecheck" | "lint";
+
+/**
+ * Status of the static gates on the clean base tree at `cwd` (which must be exactly `baseSha`, nothing added). Measured
+ * once per base and cached; commands whose onboarding baseline is already known are not re-run. Never throws.
+ * Without this, a repo onboarded without --baseline blames every pre-existing typecheck/lint error on the candidate.
+ */
+export async function baseGateStatus(deps: Pick<PipelineDeps, "store" | "shell" | "log">, woId: string, repo: RepoConfig, cwd: string, baseSha: string, names: readonly StaticGateName[] = ["build", "typecheck", "lint"]): Promise<BaseGates> {
+  const stored = deps.store.getArtifact<BaseGates>(woId, BASE_GATES_ARTIFACT)?.body;
+  const out: BaseGates = stored && stored.baseSha === baseSha ? { baseSha, results: { ...stored.results } } : { baseSha, results: {} };
+  let changed = !stored || stored.baseSha !== baseSha;
+  for (const n of names) {
+    const c = repo.commands[n];
+    if (!c || out.results[n]) continue;
+    if (c.baseline === "pass" || c.baseline === "fail" || c.baseline === "timeout") {
+      out.results[n] = { status: c.baseline, tail: c.baselineTail ?? "" };
+      changed = true;
+      continue;
+    }
+    try {
+      const r = await deps.shell(c.cmd, cwd, c.timeoutMs);
+      out.results[n] = { status: r.timedOut ? "timeout" : r.code === 0 ? "pass" : "fail", tail: r.tail.slice(-3000) };
+    } catch (e) {
+      out.results[n] = { status: "fail", tail: `runner threw: ${(e as Error).message}` };
+    }
+    deps.log(`base gates ${woId}: ${n} is ${out.results[n]!.status} on base ${baseSha.slice(0, 8)}`);
+    changed = true;
+  }
+  if (changed) deps.store.putArtifact(woId, BASE_GATES_ARTIFACT, out);
+  return out;
+}
+
+export function loadBaseGates(deps: Pick<PipelineDeps, "store">, woId: string): BaseGates | undefined {
+  return deps.store.getArtifact<BaseGates>(woId, BASE_GATES_ARTIFACT)?.body;
+}
 
 /** Command that runs exactly `files` (testTargeted template), or the whole suite when the runner cannot take file args. undefined = no test command. */
 export function acceptanceCmd(repo: RepoConfig, files: string[]): string | undefined {
@@ -9,12 +54,16 @@ export function acceptanceCmd(repo: RepoConfig, files: string[]): string | undef
   return repo.commands.test?.cmd ?? t;
 }
 
-/** Baseline status per gate name, from onboarding. Unknown = "not_run" (a failure then counts against the candidate). */
-export function baselineFor(repo: RepoConfig): Record<string, BaselineStatus> {
+/**
+ * Baseline status per gate name: onboarding's, else what the work order measured on its base (`base_gates`).
+ * Unknown = "not_run" (a failure then counts against the candidate).
+ */
+export function baselineFor(repo: RepoConfig, base?: BaseGates): Record<string, BaselineStatus> {
   const out: Record<string, BaselineStatus> = {};
   for (const n of ["build", "typecheck", "lint", "test"] as const) {
     const c = repo.commands[n];
-    if (c) out[n] = c.baseline;
+    if (!c) continue;
+    out[n] = c.baseline === "not_run" && base?.results[n] ? base.results[n]!.status : c.baseline;
   }
   return out;
 }

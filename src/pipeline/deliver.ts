@@ -5,7 +5,7 @@ import { isBlockingFailure, runGates } from "../gates/index.ts";
 import { ReceiptSchema, ReviewVerdictSchema, SpecSchema, type GateResult, type Receipt, type RepoConfig, type ReviewVerdict, type Spec, type WorkOrder } from "../schemas/index.ts";
 import { commitAll, deliveryBranchName, headSha, leftovers, listWorktrees, mergeBaseIsUpToDate, rebaseOnto, refreshRepoCache } from "../vcs/index.ts";
 import { tryGit } from "../vcs/util.ts";
-import { baselineFor, integrationGateDefs } from "./gatedefs.ts";
+import { baselineFor, integrationGateDefs, loadBaseGates } from "./gatedefs.ts";
 import { cachePathFor, ensureIntegration, modelsUsed, pinBase, totalUsage } from "./common.ts";
 import { redactSecrets, renderReceiptMarkdown, type ReceiptAttempt, type ReceiptReviewCheck } from "./receipt.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type BaseArtifact, type IntegrationArtifact, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
@@ -130,7 +130,7 @@ async function deliver(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Pro
   const gates = await runGates({
     defs: integrationGateDefs(repo, { cmd: acceptance.cmd }, "delivery"),
     cwd: integ.path,
-    baseline: baselineFor(repo),
+    baseline: baselineFor(repo, loadBaseGates(deps, wo.id)),
     run: deps.shell,
     phase: "delivery",
   });

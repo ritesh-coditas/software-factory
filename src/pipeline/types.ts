@@ -143,6 +143,8 @@ export interface PipelineDeps {
   worker: WorkerRunner;
   /** Runs gate/test/build commands (default: runShell with a scrubbed env). */
   shell: ShellRunner;
+  /** Synchronous runner for per-worktree environment setup (default: runShell). Tests inject a fake. */
+  setupShell?: (cmd: string, cwd: string, timeoutMs: number, extraEnv?: NodeJS.ProcessEnv) => import("../eval/gitutil.ts").ShellResult;
   now: () => Date;
   log: (msg: string) => void;
   /** Loads the onboarded repo config (default: loadRepoConfig(dataDir, repoId)). Throws if the repo is not onboarded. */

@@ -76,7 +76,11 @@ function isBareSpecifier(spec: string): boolean {
   return true;
 }
 
-export function explainRed(output: string, exitCode: number | null): RedClassification {
+/**
+ * @param plannedModules import specifiers (exactly as written in the tests) that resolve to files the spec says the change
+ *   will CREATE. "Cannot find module <planned>" is then the legitimate red of test-first work, not an import mistake.
+ */
+export function explainRed(output: string, exitCode: number | null, plannedModules: ReadonlySet<string> = new Set()): RedClassification {
   if (exitCode === 0) return { kind: "not_red", evidence: ["exit code 0"] };
   const text = output.replace(ANSI, "");
   const hits: Record<string, string[]> = { infra: [], syntax: [], import: [], assertion: [] };
@@ -90,18 +94,31 @@ export function explainRed(output: string, exitCode: number | null): RedClassifi
   for (const re of MODULE_RE) {
     for (const m of text.matchAll(re)) {
       const spec = m[1]!;
-      if (isBareSpecifier(spec)) hits.infra!.push(`missing dependency: ${spec}`);
+      if (isPlanned(spec, plannedModules)) hits.assertion!.push(`planned module not yet created: ${spec}`);
+      else if (isBareSpecifier(spec)) hits.infra!.push(`missing dependency: ${spec}`);
       else hits.import!.push(`missing module: ${spec}`);
     }
   }
   // Compile failures (go/cargo/tsc/esbuild): syntax unless the cause is an unresolved import (already recorded).
-  if (/could not compile|\[build failed\]|\[setup failed\]|error\[E\d+\]|error TS\d+|Build failed with \d+ error/.test(text) && hits.import!.length === 0) {
+  if (/could not compile|\[build failed\]|\[setup failed\]|error\[E\d+\]|error TS\d+|Build failed with \d+ error/.test(text) && hits.import!.length === 0 && !hits.assertion!.some((e) => e.startsWith("planned module"))) {
     hits.syntax!.push("compile/build failure");
   }
   for (const kind of ["infra", "syntax", "import", "assertion"] as const) {
     if (hits[kind]!.length > 0) return { kind, evidence: hits[kind]!.slice(0, 5) };
   }
   return { kind: "unknown", evidence: [] };
+}
+
+/** True when a reported specifier is one of the planned ones (runners print it as written, sometimes with an extension or as an absolute path). */
+function isPlanned(spec: string, planned: ReadonlySet<string>): boolean {
+  if (planned.size === 0) return false;
+  const norm = (s: string) => s.replace(/\\/g, "/").replace(/\.(m|c)?[jt]sx?$/, "");
+  const s = norm(spec);
+  for (const p of planned) {
+    const q = norm(p);
+    if (s === q || s.endsWith(`/${q.replace(/^(\.\.?\/)+/, "")}`)) return true;
+  }
+  return false;
 }
 
 /** Classify why a command is red. See `RedClass`. Recognises node:test/TAP, vitest/jest, pytest, go test, cargo test. */
@@ -119,7 +136,7 @@ export interface RedOnBaseResult {
 }
 
 /** Run `cmd` (the acceptance tests) on the BASE tree and require it to be red for the right reason. Never throws. */
-export async function checkRedOnBase(opts: { run?: ShellRunner; cmd: string; cwd: string; timeoutMs?: number }): Promise<RedOnBaseResult> {
+export async function checkRedOnBase(opts: { run?: ShellRunner; cmd: string; cwd: string; timeoutMs?: number; plannedModules?: ReadonlySet<string> }): Promise<RedOnBaseResult> {
   const run = opts.run ?? runShell;
   const timeoutMs = opts.timeoutMs ?? 120_000;
   let r;
@@ -129,7 +146,7 @@ export async function checkRedOnBase(opts: { run?: ShellRunner; cmd: string; cwd
     return { ok: false, reason: "infra", detail: `runner threw: ${(e as Error).message}`, exitCode: null, outputTail: "" };
   }
   const exitCode = r.timedOut ? null : r.code;
-  const c = explainRed(r.tail, exitCode);
+  const c = explainRed(r.tail, exitCode, opts.plannedModules);
   const detail =
     c.kind === "assertion"
       ? `red for the right reason (assertion failure): ${c.evidence.join("; ")}`

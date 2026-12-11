@@ -1,5 +1,6 @@
 import path from "node:path";
-import { listWorktrees } from "../vcs/worktree.ts";
+import { listWorktrees, removeWorktree } from "../vcs/worktree.ts";
+import { prepareEnvironment } from "./envsetup.ts";
 import { createWorktree, ensureRepoCache, refreshRepoCache, type LinkSpec, type WorktreeRef } from "../vcs/index.ts";
 import type { RepoConfig, WorkOrder } from "../schemas/index.ts";
 import type { Attempt } from "../store/index.ts";
@@ -52,6 +53,17 @@ export function ensureIntegration(deps: PipelineDeps, wo: WorkOrder, repo: RepoC
   const links = linkSpecFor(repo);
   const ref: WorktreeRef = createWorktree({ cache: base.cache, workRoot: deps.paths.workRoot, woId: wo.id, taskId: INTEGRATION_TASK, candId: INTEGRATION_CAND, baseRef: base.baseSha, ...(links ? { links } : {}) });
   reportLinks(deps, wo, ref);
+  const env = prepareEnvironment(deps, repo, ref.path);
+  if (!env.ok) {
+    // Do not leave a half-installed worktree behind: the next call would find it and skip setup.
+    try {
+      removeWorktree(base.cache, ref);
+    } catch {
+      /* best effort; the error below is what matters */
+    }
+    throw new Error(`${wo.id}: ${env.detail}`);
+  }
+  if (env.ran) deps.log(`${wo.id}: environment ready in integration worktree (${Math.round(env.ms / 1000)}s)`);
   return { path: ref.path, branch: ref.branch, baseSha: base.baseSha, cache: base.cache };
 }
 
@@ -80,4 +92,23 @@ export function lastEvent(deps: PipelineDeps, woId: string, type: string) {
 /** Compact failure text so a model/human can read it: bounded, no secrets expected (outputs come from scrubbed runs). */
 export function clip(s: string, max = 1500): string {
   return s.length <= max ? s : `${s.slice(0, max / 2)}\n...(clipped)...\n${s.slice(-max / 2)}`;
+}
+
+/**
+ * What humans told the factory when they resumed it (`intent resume --note "..."`): the only free-text guidance channel
+ * after the intent itself. Every model-facing stage renders it with top priority.
+ */
+export function humanNotes(deps: PipelineDeps, woId: string): string[] {
+  return deps.store
+    .listEvents(woId)
+    .filter((e) => e.type === "resume" && e.actor === "human")
+    .map((e) => String((e.payload as { note?: unknown }).note ?? "").trim())
+    .filter(Boolean);
+}
+
+/** Prompt block for human notes, or undefined when there are none. */
+export function humanNotesBlock(deps: PipelineDeps, woId: string): string | undefined {
+  const notes = humanNotes(deps, woId);
+  if (notes.length === 0) return undefined;
+  return `Human guidance (highest priority; follow it over your own assumptions):\n${notes.map((n, i) => `${i + 1}. ${clip(n, 1500)}`).join("\n")}`;
 }

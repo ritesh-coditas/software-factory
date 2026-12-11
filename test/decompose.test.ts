@@ -171,6 +171,7 @@ const DONE_STEPS: Array<[keyof typeof EVENT_PAYLOADS, Record<string, unknown>?]>
   ["spec_drafted", { specVersion: 1 }],
   ["spec_approved", { by: "a", specVersion: 1 }],
   ["tests_authored", { testFiles: ["t.test.js"] }],
+  ["exploration_completed", { skipped: true }],
   ["plan_validated", { taskCount: 1 }],
   ["implementation_completed", { tasks: 1 }],
   ["integration_passed"],

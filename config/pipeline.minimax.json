@@ -1,0 +1,75 @@
+{
+  "_comment": "Copy of config/pipeline.json (Bedrock default) with every role except the reviewer on MiniMax M3.1 Flash served by NVIDIA NIM. Created 2026-12-11 mid-run for wo_61f4aa6b4cf8 (PharmaFlow all-bills run 2) from test_authoring on; spec/triage were drafted on bedrock zai.glm-5. Reviewer stays bedrock openai.gpt-oss-120b-1:0 (different family from the coder, as review.ts requires). Select with FACTORY_PIPELINE=config/pipeline.minimax.json; needs NVIDIA_API_KEY, plus AWS_REGION + AWS_BEARER_TOKEN_BEDROCK for the reviewer.",
+  "bestOfN": 1,
+  "maxFixRounds": 2,
+  "llm": {
+    "timeoutMs": 180000,
+    "maxRepairs": 2,
+    "temperature": 0.2,
+    "maxTokens": 4096
+  },
+  "scout": {
+    "enabled": true,
+    "maxTurns": 16,
+    "timeoutMs": 480000,
+    "maxChars": 16000
+  },
+  "worker": {
+    "maxTurns": 40,
+    "maxTokens": 400000,
+    "timeoutMs": 900000,
+    "providerRetries": 6,
+    "providerRetryBaseMs": 8000,
+    "exploreNudgeAt": 12
+  },
+  "roles": {
+    "triage": [
+      {
+        "provider": "nim",
+        "id": "minimaxai/minimax-m3.1-flash"
+      }
+    ],
+    "spec": [
+      {
+        "provider": "nim",
+        "id": "minimaxai/minimax-m3.1-flash"
+      }
+    ],
+    "testAuthor": [
+      {
+        "provider": "nim",
+        "id": "minimaxai/minimax-m3.1-flash"
+      }
+    ],
+    "planner": [
+      {
+        "provider": "nim",
+        "id": "minimaxai/minimax-m3.1-flash"
+      }
+    ],
+    "coder": [
+      {
+        "provider": "nim",
+        "id": "minimaxai/minimax-m3.1-flash"
+      }
+    ],
+    "scout": [
+      {
+        "provider": "nim",
+        "id": "minimaxai/minimax-m3.1-flash"
+      }
+    ],
+    "reviewer": [
+      {
+        "provider": "bedrock",
+        "id": "openai.gpt-oss-120b-1:0"
+      }
+    ],
+    "explorer": [
+      {
+        "provider": "nim",
+        "id": "minimaxai/minimax-m3.1-flash"
+      }
+    ]
+  }
+}

@@ -12,6 +12,7 @@ export const WO_STATES = [
   "spec_drafting",
   "awaiting_spec_approval", // human gate 1
   "test_authoring", // acceptance tests from the approved spec; must be red on base
+  "exploring", // read-only pi worker maps each criterion to the files to edit / create / reuse
   "planning", // tasks JSON {id, goal, files_whitelist, deps, checks}
   "implementing", // best-of-N per task
   "integrating", // full suite + acceptance tests + regression vs baseline
@@ -96,10 +97,18 @@ export const EVENT_PAYLOADS = {
   spec_rejected: z.object({ by: z.string(), feedback: z.string() }),
   tests_authored: z.object({ testFiles: z.array(z.string()).min(1) }),
   tests_invalid: z.object({ reason: z.string() }),
+  exploration_completed: z.object({
+    /** Exploration is disabled in the pipeline config. */
+    skipped: z.boolean().optional(),
+    /** The explorer produced nothing usable; planning falls back to its own scout. */
+    usable: z.boolean().optional(),
+    files: z.number().int().nonnegative().optional(),
+    gaps: z.array(z.string()).optional(),
+  }),
   plan_validated: z.object({ taskCount: z.number().int().positive() }),
   plan_invalid: z.object({ reason: z.string() }),
   implementation_completed: z.object({ tasks: z.number().int().nonnegative() }),
-  implementation_failed: z.object({ taskId: z.string(), reason: z.string() }),
+  implementation_failed: z.object({ taskId: z.string(), reason: z.string(), cause: z.string().optional() }),
   integration_passed: z.object({}).passthrough(),
   integration_failed: z.object({ failedGates: z.array(z.string()) }),
   review_passed: z.object({}).passthrough(),
@@ -109,7 +118,14 @@ export const EVENT_PAYLOADS = {
   merged: z.object({ by: z.string(), sha: z.string().optional() }),
   merge_rejected: z.object({ by: z.string(), feedback: z.string() }),
   escalate: z.object({ reason: z.string() }),
-  resume: z.object({ by: z.string(), note: z.string().optional(), /** override target; default = resumeState */ to: WoStateSchema.optional() }),
+  resume: z.object({
+    by: z.string(),
+    note: z.string().optional(),
+    /** override target; default = resumeState */
+    to: WoStateSchema.optional(),
+    /** Loop counters before the resume reset them (reports show totals across resumes). */
+    previousCounters: z.record(z.number()).optional(),
+  }),
   cancel: z.object({ by: z.string(), reason: z.string().optional() }),
 } as const;
 export type EventType = keyof typeof EVENT_PAYLOADS;
@@ -141,11 +157,26 @@ export const AcceptanceCriterionSchema = z.object({
   then: z.string().min(1),
 });
 
+/** An answer to a question the request asked (or implied), backed by code the scout actually read. */
+export const FindingSchema = z.object({
+  question: z.string().min(1),
+  answer: z.string().min(1),
+  /** "path" or "path:line(-line)" references; verified to exist when produced by the scout. */
+  evidence: z.array(z.string()).default([]),
+  verified: z.boolean().default(false),
+});
+export type Finding = z.infer<typeof FindingSchema>;
+
 export const SpecSchema = z.object({
   problem: z.string().min(1),
   acceptance: z.array(AcceptanceCriterionSchema).min(1),
   outOfScope: z.array(z.string()).default([]),
+  /** EXISTING repo files/dirs the change touches (validated against the base tree). */
   affectedAreas: z.array(z.string()).default([]),
+  /** Files the change must CREATE (parent directory exists). Tests may import them; the plan must whitelist them. */
+  newFiles: z.array(z.string()).optional(),
+  /** Answers to the request's questions (does X exist, where is Y), with evidence. */
+  findings: z.array(FindingSchema).optional(),
   openQuestions: z.array(z.string()).default([]),
 });
 export type Spec = z.infer<typeof SpecSchema>;
@@ -163,7 +194,11 @@ export const TaskSchema = z.object({
 });
 export type Task = z.infer<typeof TaskSchema>;
 
-export const PlanSchema = z.object({ tasks: z.array(TaskSchema).min(1).max(12) });
+export const PlanSchema = z.object({
+  tasks: z.array(TaskSchema).min(1).max(12),
+  /** Spec paths deliberately left out of every whitelist, with the reason (otherwise every spec path must be whitelisted). */
+  excluded: z.array(z.object({ path: z.string().min(1), why: z.string().min(1) })).optional(),
+});
 export type Plan = z.infer<typeof PlanSchema>;
 
 export interface PlanIssue {
@@ -290,7 +325,18 @@ export const RepoConfigSchema = z.object({
   defaultBranch: z.string(),
   headSha: z.string(),
   stack: z.string(),
+  /** Dependency install command run INSIDE every factory worktree when envMode is "install" (detected, or set with --setup-cmd). */
   setupCmd: z.string().optional(),
+  /**
+   * How a worktree gets its dependencies. "install": run setupCmd in the worktree (own node_modules / .venv, like a fresh clone).
+   * "link": junction the client checkout's node_modules/linkPaths instead (fast, shares the client's install). Old configs: "link".
+   */
+  envMode: z.enum(["install", "link"]).default("link"),
+  setupTimeoutMs: z.number().int().positive().default(600_000),
+  /** NAMES of host env vars passed to setupCmd ONLY (e.g. a private-registry token). Everything else secret-like is scrubbed. */
+  setupEnv: z.array(z.string()).default([]),
+  /** Fixed variables the detected tool needs (e.g. POETRY_VIRTUALENVS_IN_PROJECT=1 so the venv lands in <worktree>/.venv). */
+  setupVars: z.record(z.string()).default({}),
   /** Junction the checkout's node_modules into every factory worktree (set at onboarding; needs an existing node_modules). */
   linkDeps: z.boolean().default(false),
   /** Extra gitignored directories (e.g. generated code) linked into every factory worktree, repo-relative. */

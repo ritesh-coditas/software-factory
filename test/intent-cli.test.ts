@@ -60,6 +60,7 @@ function toAwaitingMerge(id: string): void {
   toSpecApproval(id);
   T(id, "spec_approved", { by: "x", specVersion: 1 }, "human");
   T(id, "tests_authored", { testFiles: ["test/a.test.js"] });
+  T(id, "exploration_completed", { skipped: true });
   T(id, "plan_validated", { taskCount: 1 });
   T(id, "implementation_completed", { tasks: 1 });
   T(id, "integration_passed");
@@ -614,14 +615,17 @@ describe("buildDeps", () => {
         }),
       );
       const dataDir = path.join(dir, "data");
-      deps = await buildDeps({ dataDir, modelsFile, env: { FAKE_KEY: SECRET } });
+      // empty pipeline file -> built-in defaults, independent of the repo's own config/pipeline.json
+      const pipelineFile = path.join(dir, "pipeline.json");
+      fs.writeFileSync(pipelineFile, "{}");
+      deps = await buildDeps({ dataDir, modelsFile, pipelineFile, env: { FAKE_KEY: SECRET } });
       expect(deps.paths.dataDir).toBe(path.resolve(dataDir));
       expect(deps.paths.cacheRoot).toBe(path.join(path.resolve(dataDir), "cache"));
       expect(deps.paths.workRoot).toBe(path.join(path.resolve(dataDir), "work"));
       expect(deps.paths.agentDir).toBe(path.join(path.resolve(dataDir), "agent"));
       expect(fs.existsSync(path.join(dataDir, "factory.db"))).toBe(true);
       expect(deps.models.candidates[0]!.id).toBe("m1");
-      expect(deps.config.bestOfN).toBe(3); // defaults when config/pipeline.json is absent
+      expect(deps.config.bestOfN).toBe(3); // built-in defaults for an empty pipeline file
       expect(() => deps!.loadRepo("nope")).toThrow(/not onboarded/);
       const created = deps.store.createWorkOrder({ repoId: "r", title: "t", intent: "i" });
       expect(deps.store.getWorkOrder(created.id)?.state).toBe("created");

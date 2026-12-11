@@ -384,7 +384,7 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
         if (to !== undefined && !(WO_STATES as readonly string[]).includes(to)) throw new HttpError(400, '"to" is not a valid state');
         const note = optStr(b, "note", 2000);
         if (!allowedEvents(wo.state).includes("resume")) throw wrongState("escalated");
-        return human(wo, "resume", { by, ...(note ? { note } : {}), ...(to ? { to } : {}) });
+        return human(wo, "resume", { by, ...(note ? { note } : {}), ...(to ? { to } : {}), previousCounters: wo.counters });
       }
       case "cancel": {
         const reason = optStr(b, "reason", 2000);
@@ -498,6 +498,8 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     onboardedAt: r.onboardedAt,
     fileCount: r.map.fileCount,
     linkDeps: r.linkDeps,
+    envMode: r.envMode,
+    setupCmd: r.setupCmd,
     linkPaths: r.linkPaths,
     commands: Object.fromEntries(Object.entries(r.commands).flatMap(([k, v]) => (typeof v === "object" ? [[k, { cmd: v.cmd, baseline: v.baseline }]] : [[k, { cmd: v, baseline: "n/a" }]]))),
     warnings: r.warnings,

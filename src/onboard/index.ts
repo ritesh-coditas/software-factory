@@ -14,7 +14,7 @@ export { defaultRepoId, resolveSource, sanitizeRepoName } from "./source.ts";
 export { listRepos, loadRepoConfig, repoConfigPath, saveRepoConfig } from "./store.ts";
 
 /** Injectable command runner (default: `runShell`, scrubbed env + hard timeout). */
-export type CommandRunner = (cmd: string, cwd: string, timeoutMs: number) => ShellResult | Promise<ShellResult>;
+export type CommandRunner = (cmd: string, cwd: string, timeoutMs: number, extraEnv?: NodeJS.ProcessEnv) => ShellResult | Promise<ShellResult>;
 
 export interface OnboardTimeouts {
   setup: number;
@@ -42,6 +42,10 @@ export interface OnboardOptions {
    * (fast/offline, but the deps come from the client's working tree and may not match the committed lockfile). Default false.
    */
   linkDeps?: boolean;
+  /** Override the detected dependency-install command (run inside every worktree). `null` disables installing. */
+  setupCmd?: string | null;
+  /** Names of host env vars passed to the setup command only (private-registry tokens, ...). */
+  setupEnv?: string[];
   /**
    * Extra directories of the client checkout to link into every factory worktree (and the baseline snapshot), repo-relative,
    * e.g. generated code that is gitignored. Must exist, be directories and hold no tracked files.
@@ -61,9 +65,9 @@ export interface OnboardOptions {
 const tail = (s: string) => s.slice(-BASELINE_TAIL_CHARS);
 const firstLines = (s: string, n = 300) => s.trim().slice(-n).replace(/\s+/g, " ");
 
-async function exec(run: CommandRunner, cmd: string, cwd: string, timeoutMs: number): Promise<ShellResult> {
+async function exec(run: CommandRunner, cmd: string, cwd: string, timeoutMs: number, extraEnv?: NodeJS.ProcessEnv): Promise<ShellResult> {
   try {
-    return await run(cmd, cwd, timeoutMs);
+    return await (extraEnv ? run(cmd, cwd, timeoutMs, extraEnv) : run(cmd, cwd, timeoutMs));
   } catch (e) {
     return { code: 1, timedOut: false, tail: `runner threw: ${e instanceof Error ? e.message : String(e)}`, ms: 0 };
   }
@@ -88,6 +92,18 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
   const det = detectStack(src.sourcePath, src.headSha, files);
   for (const n of det.notes) warnings.push(`detection: ${n}`);
   if (det.extraStacks.length > 0) warnings.push(`additional stacks detected at the repo root (${det.extraStacks.join(", ")}); only "${det.stack}" commands were configured`);
+
+  let setupCmd = det.setupCmd;
+  if (opts.setupCmd === null) setupCmd = undefined;
+  else if (opts.setupCmd !== undefined) {
+    const c = opts.setupCmd.trim();
+    if (!c || c.length > 500 || /[\r\n\0]/.test(c)) throw new Error("onboard: invalid setup command (one line, 1-500 characters)");
+    warnings.push(`setup command overridden at onboarding: "${c}"${det.setupCmd ? ` (detected: "${det.setupCmd}")` : " (none was detected)"}`);
+    setupCmd = c;
+  }
+  const setupEnv = [...new Set((opts.setupEnv ?? []).map((n) => n.trim()).filter(Boolean))];
+  for (const n of setupEnv) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n)) throw new Error(`onboard: "${n}" is not an environment variable name`);
+  const setupVars = opts.setupCmd === undefined ? (det.setupVars ?? {}) : {};
 
   const commands: RepoConfig["commands"] = {};
   const cfg = (cmd: string, ms: number): CommandCfg => ({ cmd, timeoutMs: ms, baseline: "not_run" });
@@ -125,7 +141,7 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
   const nodeModules = path.join(src.sourcePath, "node_modules");
   const hasNodeModules = fs.existsSync(nodeModules) && fs.statSync(nodeModules).isDirectory();
   if (opts.runBaseline) {
-    const r = await runBaselineSuite({ src: src.sourcePath, sha: src.headSha, dataDir: opts.dataDir, setupCmd: det.setupCmd, commands, timeouts, run, wantLink: opts.linkDeps === true, extraLinks, warnings });
+    const r = await runBaselineSuite({ src: src.sourcePath, sha: src.headSha, dataDir: opts.dataDir, setupCmd, setupVars, setupEnv, commands, timeouts, run, wantLink: opts.linkDeps === true, extraLinks, warnings });
     linkDeps = r.linkDeps;
   } else {
     if (opts.linkDeps === true) {
@@ -134,9 +150,12 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
     }
     if (Object.values(commands).some((c) => typeof c === "object")) warnings.push("baseline was not run; pre-existing failures are unknown until it is");
   }
+  // Install mode (default): every worktree runs the setup command itself, like a fresh clone. Link mode is opt-in (--link-deps).
+  const envMode: "install" | "link" = opts.linkDeps === true || !setupCmd ? "link" : "install";
+  if (envMode === "install") warnings.push(`each factory worktree runs \`${setupCmd}\` itself before work starts (its own dependencies, nothing shared with your checkout)`);
   if (linkDeps) warnings.push("node_modules is linked from the client checkout into every factory worktree (not installed from the lockfile); the factory never installs packages");
   if (extraLinks.length > 0) warnings.push(`linked from the client checkout into every factory worktree: ${extraLinks.join(", ")}`);
-  if (det.setupCmd && !linkDeps && det.stack !== "unknown" && /node/.test(det.stack)) warnings.push("node project without linked dependencies: worktrees have no node_modules (the factory never runs the install), so build/typecheck/test gates will fail; onboard again with linkDeps after installing in your checkout");
+  if (envMode === "link" && setupCmd && !linkDeps && det.stack !== "unknown" && /node/.test(det.stack)) warnings.push("node project without linked dependencies: worktrees have no node_modules, so build/typecheck/test gates will fail; drop --link-deps to install per worktree, or install in your checkout first");
 
   // ---- honest warnings
   if (map.fileCount === 0) warnings.push(`repository has no files at ${sha7} (empty tree)`);
@@ -159,7 +178,10 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
     defaultBranch: src.defaultBranch,
     headSha: src.headSha,
     stack: det.stack,
-    ...(det.setupCmd ? { setupCmd: det.setupCmd } : {}),
+    ...(setupCmd ? { setupCmd } : {}),
+    envMode,
+    setupEnv,
+    setupVars,
     linkDeps,
     linkPaths: extraLinks,
     commands,
@@ -176,6 +198,8 @@ interface BaselineArgs {
   sha: string;
   dataDir: string;
   setupCmd: string | undefined;
+  setupVars: Record<string, string>;
+  setupEnv: string[];
   commands: RepoConfig["commands"];
   timeouts: OnboardTimeouts;
   run: CommandRunner;
@@ -210,7 +234,7 @@ async function runBaselineSuite(a: BaselineArgs): Promise<{ linkDeps: boolean }>
 
     let setupFailed = false;
     if (a.setupCmd && !linked) {
-      const r = await exec(a.run, a.setupCmd, snap, a.timeouts.setup);
+      const r = await exec(a.run, a.setupCmd, snap, a.timeouts.setup, { ...a.setupVars, ...Object.fromEntries(a.setupEnv.flatMap((n) => (process.env[n] === undefined ? [] : [[n, process.env[n]!]]))) });
       if (r.timedOut || r.code !== 0) {
         setupFailed = true;
         a.warnings.push(`baseline setup \`${a.setupCmd}\` ${r.timedOut ? `timed out after ${a.timeouts.setup}ms` : `failed (exit ${r.code})`}; baseline commands were NOT run, so pre-existing failures are unknown. Output tail: ${firstLines(r.tail)}`);

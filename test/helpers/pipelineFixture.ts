@@ -145,6 +145,8 @@ export async function makeFixture(opts: FixtureOptions = {}): Promise<Fixture> {
     roles: { coder: CODER_REFS, reviewer: REVIEWER_REFS },
     // Off by default: fake workers write their scripted files wherever they run. scout.test.ts turns it on.
     scout: { enabled: false },
+    // The exploring stage still runs (a state transition) but passes straight through.
+    explore: { enabled: false },
     ...opts.config,
   });
   let llm: LlmClient;

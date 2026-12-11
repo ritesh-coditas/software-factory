@@ -12,10 +12,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai/compat";
 import { classifyError } from "../models/failure.ts";
-import { createFactoryGuard, newGuardState, scrubEnv, type GuardOptions } from "./guard.ts";
+import { createFactoryGuard, newGuardState, scrubEnv, withVenvPath, type GuardOptions } from "./guard.ts";
 import { buildSystemPrompt, buildUserPrompt } from "./prompt.ts";
 import { matchesAny } from "./scope.ts";
-import type { FailureReason, WorkerResult, WorkerStatus, WorkerTask } from "./types.ts";
+import { isReadOnlyMode, type FailureReason, type WorkerResult, type WorkerStatus, type WorkerTask } from "./types.ts";
 
 export type ThinkingLevelName = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
@@ -45,7 +45,7 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   const modelName = `${model.provider}/${model.id}`;
   fs.mkdirSync(agentDir, { recursive: true });
 
-  const scout = task.mode === "scout";
+  const scout = isReadOnlyMode(task.mode);
   const systemPrompt = buildSystemPrompt(task.mode ?? "code");
   const resourceLoader = new DefaultResourceLoader({
     cwd: task.cwd,
@@ -63,7 +63,7 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   // Replace the built-in bash with one whose child environment has secrets stripped.
   const bash = createBashToolDefinition(task.cwd, {
     exposeSessionEnvironment: false,
-    spawnHook: (ctx) => ({ ...ctx, env: scrubEnv(ctx.env) }),
+    spawnHook: (ctx) => ({ ...ctx, env: withVenvPath(scrubEnv(ctx.env), task.cwd) }),
   });
 
   const { session } = await createAgentSession({
@@ -133,12 +133,12 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   const providerError = thrown ?? (lastAssistant?.stopReason === "error" ? lastAssistant.errorMessage : undefined);
   let status: WorkerStatus;
   let failure: FailureReason = "none";
-  if (state.submitted || state.scout) {
+  if (state.submitted || state.scout || state.explore) {
     status = "submitted";
   } else if (timedOut || state.abortReason === "timeout") {
     status = "timeout";
     failure = "timeout";
-  } else if (state.abortReason === "budget_turns" || state.abortReason === "budget_tokens") {
+  } else if (state.abortReason === "budget_turns" || state.abortReason === "budget_tokens" || state.abortReason === "explore_exhausted") {
     status = "budget_exceeded";
     failure = state.abortReason;
   } else if (state.abortReason === "stalled_repeat") {
@@ -159,6 +159,7 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
     failure,
     submitted: state.submitted,
     ...(state.scout ? { scout: state.scout } : {}),
+    ...(state.explore ? { explore: state.explore } : {}),
     changedFiles,
     scopeViolations: violations,
     metrics: {

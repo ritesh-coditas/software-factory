@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
@@ -5,11 +7,14 @@ import { Type } from "typebox";
 import { checkWriteScope } from "./scope.ts";
 import {
   ScoutPayloadSchema,
+  ExplorePayloadSchema,
+  isReadOnlyMode,
   SubmitPayloadSchema,
   type FailureReason,
   type GuardEvent,
   type GuardEventKind,
   type ScoutPayload,
+  type ExplorePayload,
   type SubmitPayload,
   type WorkerTask,
 } from "./types.ts";
@@ -52,6 +57,8 @@ export interface GuardState {
   submitted?: SubmitPayload;
   /** Scout-mode findings (the scout's submit_result). */
   scout?: ScoutPayload;
+  /** Explore-mode implementation map (the explorer's submit_result). */
+  explore?: ExplorePayload;
   events: GuardEvent[];
   /** Set when the guard itself aborted the run. */
   abortReason?: FailureReason;
@@ -187,6 +194,17 @@ export function stableStringify(v: unknown): string {
 }
 
 /** Remove secrets from an environment before it reaches an agent shell. */
+/**
+ * Put the worktree's own virtualenv (`<cwd>/.venv`, created by uv/poetry/pipenv/venv at environment setup) first on PATH,
+ * so `python`, `pytest`, `ruff` ... resolve to the worktree's install instead of the host's. No-op without a `.venv`.
+ */
+export function withVenvPath(env: NodeJS.ProcessEnv, cwd: string): NodeJS.ProcessEnv {
+  const bin = path.join(cwd, ".venv", process.platform === "win32" ? "Scripts" : "bin");
+  if (!fs.existsSync(bin)) return env;
+  const key = Object.keys(env).find((k) => k.toLowerCase() === "path") ?? "PATH";
+  return { ...env, [key]: `${bin}${path.delimiter}${env[key] ?? ""}`, VIRTUAL_ENV: path.join(cwd, ".venv") };
+}
+
 export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   const secretName = /(KEY|TOKEN|SECRET|PASSW(OR)?D|CREDENTIAL|AUTH|COOKIE|SESSION)/i;
@@ -219,6 +237,7 @@ export function createFactoryGuard(
 
     /* --- the structured-result contract ------------------------------- */
     if (task.mode === "scout") pi.registerTool(scoutSubmitTool(state, log));
+    else if (task.mode === "explore") pi.registerTool(exploreSubmitTool(state, log));
     else
       pi.registerTool(
         defineTool({
@@ -264,7 +283,7 @@ export function createFactoryGuard(
       };
 
       // A scout is read-only: nothing may change, whatever the tool list says.
-      if (task.mode === "scout" && (name === "edit" || name === "write" || name === "bash")) {
+      if (isReadOnlyMode(task.mode) && (name === "edit" || name === "write" || name === "bash")) {
         state.guardBlocks++;
         log("block_scope", `${name} (scout is read-only)`);
         return block(`"${name}" is not available: you are a read-only scout. Use read, grep, find and ls, then call submit_result with your findings.`);
@@ -369,9 +388,29 @@ export function createFactoryGuard(
         return undefined;
       }
       state.turn++;
-      if (state.submitted || state.scout) return undefined;
+      if (state.submitted || state.scout || state.explore || isReadOnlyMode(task.mode)) {
+        // A read-only session never edits: only the plain budgets apply (no "start editing" nudge or explore abort).
+        if (state.turn >= task.budget.maxTurns) {
+          log("abort_budget", `turns ${state.turn}`);
+          state.abortReason = "budget_turns";
+          ctx.abort();
+        } else if (state.tokens >= task.budget.maxTokens) {
+          log("abort_budget", `tokens ${state.tokens}`);
+          state.abortReason = "budget_tokens";
+          ctx.abort();
+        }
+        return undefined;
+      }
       const nudgeAt = task.exploreNudgeAt ?? 0;
-      if (nudgeAt > 0 && !state.edited && !state.exploreNudged && state.turn >= nudgeAt) {
+      const share = task.exploreTokens;
+      const explored = share && !state.edited ? state.tokens / task.budget.maxTokens : 0;
+      if (share && share.abortShare > 0 && !state.edited && explored >= share.abortShare) {
+        log("abort_explore", `tokens ${state.tokens} without an edit`);
+        state.abortReason = "explore_exhausted";
+        ctx.abort();
+        return undefined;
+      }
+      if (!state.edited && !state.exploreNudged && ((nudgeAt > 0 && state.turn >= nudgeAt) || (share && share.nudgeShare > 0 && explored >= share.nudgeShare))) {
         state.exploreNudged = true;
         log("nudge_explore", `turn ${state.turn}`);
         pi.sendMessage({ customType: "factory-explore-nudge", content: EXPLORE_NUDGE_TEXT, display: false }, { deliverAs: "steer" });
@@ -392,7 +431,7 @@ export function createFactoryGuard(
     pi.on("agent_before_settle", async (event) => {
       // Only push back on a clean stop. After a provider error or abort, another request just burns tokens.
       if (event.outcome !== "completed") return undefined;
-      if (state.submitted || state.scout || state.abortReason) return undefined;
+      if (state.submitted || state.scout || state.explore || state.abortReason) return undefined;
       if (state.nudges >= opts.maxNudges) return undefined;
       state.nudges++;
       log("nudge_no_submit", `nudge ${state.nudges}`);
@@ -412,6 +451,72 @@ export function createFactoryGuard(
       };
     });
   };
+}
+
+/** submit_result for explore mode: the implementation map (per criterion: edit / create / reuse). */
+function exploreSubmitTool(state: GuardState, log: (kind: GuardEventKind, detail?: string) => void) {
+  const fileRef = Type.Object({
+    path: Type.String({ description: "Repo-relative path you opened" }),
+    lines: Type.Optional(Type.String({ description: 'Line or range that changes, e.g. "40" or "38-52"' })),
+    why: Type.String({ description: "What must change there and why" }),
+  });
+  return defineTool({
+    name: "submit_result",
+    label: "Submit implementation map",
+    description:
+      "Finish the exploration. Call this exactly once as your LAST action with the implementation map: for every acceptance " +
+      "criterion, the existing files to edit, the new files to create and the existing code to reuse.",
+    promptSnippet: "Finish with the verified implementation map (required last action)",
+    promptGuidelines: [
+      "Always end by calling submit_result. Only list existing paths you actually opened; never guess a file name.",
+      "Include every file that must change for a criterion to pass, including where new code must be registered or wired in.",
+    ],
+    parameters: Type.Object({
+      summary: Type.String({ description: "How the change fits this codebase (4-10 sentences)" }),
+      criteria: Type.Array(
+        Type.Object({
+          id: Type.String({ description: 'Acceptance criterion id, e.g. "AC-1"' }),
+          approach: Type.String({ description: "How the change satisfies this criterion (1-3 sentences)" }),
+          edit: Type.Array(fileRef, { description: "Existing files that must change (with lines)" }),
+          create: Type.Array(
+            Type.Object({
+              path: Type.String({ description: "New file, inside an existing directory" }),
+              why: Type.String({ description: "What it holds" }),
+              like: Type.Optional(Type.String({ description: "Existing sibling file to follow (naming, structure)" })),
+            }),
+            { description: "New files to create (empty when none)" },
+          ),
+          reuse: Type.Array(
+            Type.Object({
+              path: Type.String({ description: "Existing file" }),
+              symbol: Type.Optional(Type.String({ description: "Function / component / class to call" })),
+              why: Type.String({ description: "What it already does" }),
+            }),
+            { description: "Existing code the change should call instead of writing new code" },
+          ),
+        }),
+        { description: "One entry per acceptance criterion" },
+      ),
+      tests: Type.Array(Type.Object({ path: Type.String({ description: "Locked acceptance test file" }), uses: Type.Array(Type.String(), { description: "Source files it imports or reads" }) }), {
+        description: "For each locked acceptance test: the source files it imports or reads",
+      }),
+      risks: Type.Array(Type.String(), { description: "What could break (callers, shared components, other screens)" }),
+      missing: Type.Array(Type.String(), { description: "Things you searched for and did NOT find (what and where you looked)" }),
+    }),
+    async execute(_id, params) {
+      const parsed = ExplorePayloadSchema.safeParse(params);
+      if (!parsed.success) {
+        log("submit_invalid", parsed.error.issues.map((i) => i.message).join("; "));
+        return {
+          content: [{ type: "text", text: `Invalid submit_result: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}. Fix and call submit_result again.` }],
+          details: {},
+        };
+      }
+      state.explore = parsed.data;
+      log("submit_ok");
+      return { content: [{ type: "text", text: "Implementation map recorded." }], details: {}, terminate: true };
+    },
+  });
 }
 
 /** submit_result for scout mode: structured findings instead of a change report. */
@@ -436,7 +541,18 @@ function scoutSubmitTool(state: GuardState, log: (kind: GuardEventKind, detail?:
         }),
         { description: "At most 20 files, most important first" },
       ),
-      facts: Type.Array(Type.String(), { description: "Short verified facts, e.g. 'the All bills button is DashboardLists.tsx:218 and links to /billing/history'" }),
+      facts: Type.Array(Type.String(), { description: "Short verified facts, e.g. 'the <label> button is <file>:<line> and links to <route>'" }),
+      answers: Type.Optional(
+        Type.Array(
+          Type.Object({
+            question: Type.String({ description: "A question from 'What to find out' (or implied by the request)" }),
+            answer: Type.String({ description: "The answer, stated plainly (yes/no + where/what)" }),
+            evidence: Type.Array(Type.String(), { description: 'Files you opened that prove it, as "path" or "path:line"' }),
+          }),
+          { description: "One entry per question you were asked; at most 10" },
+        ),
+      ),
+      missing: Type.Optional(Type.Array(Type.String(), { description: "Things you searched for and did NOT find (name what and where you looked)" })),
     }),
     async execute(_id, params) {
       const parsed = ScoutPayloadSchema.safeParse(params);

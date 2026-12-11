@@ -93,6 +93,7 @@ export async function buildDeps(o: BuildDepsOptions): Promise<PipelineDeps> {
     models,
     transport: httpTransport(env),
     defaults: { maxRepairs: config.llm.maxRepairs, timeoutMs: config.llm.timeoutMs },
+    transportRetry: { retries: config.llm.transportRetries, backoffMs: config.llm.transportBackoffMs },
   });
   // Optional prompt recording for replay/canary (secrets are redacted by the recorder). Off unless FACTORY_RECORD_DIR is set.
   if (env.FACTORY_RECORD_DIR) {

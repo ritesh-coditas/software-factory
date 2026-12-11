@@ -37,7 +37,7 @@ export function defineGate(input: GateDefInput): GateDef {
 export type BaselineStatus = "pass" | "fail" | "timeout" | "not_run";
 
 /** Injectable shell runner. Sync (like `runShell`) or async. May throw; callers must tolerate it. */
-export type ShellRunner = (cmd: string, cwd: string, timeoutMs: number) => ShellResult | Promise<ShellResult>;
+export type ShellRunner = (cmd: string, cwd: string, timeoutMs: number, extraEnv?: NodeJS.ProcessEnv) => ShellResult | Promise<ShellResult>;
 
 /**
  * True when this result must count against the candidate: a REQUIRED gate that failed/errored and was NOT

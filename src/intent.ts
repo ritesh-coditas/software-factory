@@ -7,6 +7,7 @@ import { allowedEvents } from "./core/machine.ts";
 import { listRepos, onboardRepo } from "./onboard/index.ts";
 import { cachePathFor, totalUsage } from "./pipeline/common.ts";
 import { resolveRoles, roleWarnings } from "./pipeline/config.ts";
+import { blockedRoles, envProblems } from "./models/registry.ts";
 import { approveDecomposition, blockedWorkOrders, childrenOf, familyStatus, runReady } from "./pipeline/children.ts";
 import { createGithubAdapter, createJiraAdapter, syncIntake, type IntakeAdapter } from "./intake/index.ts";
 import { ESCALATION_ARTIFACT } from "./pipeline/hooks.ts";
@@ -22,7 +23,7 @@ import { cleanupWorkOrder } from "./vcs/worktree.ts";
 /* ------------------------------------------------------------------ */
 
 const LINES: Record<string, string> = {
-  onboard: "intent onboard <path> [--repo-id id] [--ref ref] [--link-deps] [--link-paths a,b] [--build-cmd c] [--typecheck-cmd c] [--lint-cmd c] [--test-cmd c] [--baseline --yes-run-client-code]",
+  onboard: "intent onboard <path> [--repo-id id] [--ref ref] [--setup-cmd c|-] [--setup-env VAR,VAR] [--link-deps] [--link-paths a,b] [--build-cmd c] [--typecheck-cmd c] [--lint-cmd c] [--test-cmd c] [--baseline --yes-run-client-code]",
   new: 'intent new --repo <id> --title <t> (--intent <text> | --intent-file <f>) [--ref <ticket-ref>]',
   run: "intent run <wo> [--max-steps N] [--stop-at <state>]",
   status: "intent status [<wo>] [--json]",
@@ -51,9 +52,11 @@ global:
   --by defaults to $USERNAME / $USER / "human".
 
 onboard only DETECTS the stack and commands; nothing of the client repo is executed unless you pass
---baseline together with --yes-run-client-code. --link-deps / --link-paths junction dependency folders of your
-checkout into every factory worktree (the factory never installs packages). --<gate>-cmd overrides a detected
-command ("-" disables that gate).
+--baseline together with --yes-run-client-code. By default every factory worktree installs its own dependencies
+before work starts (detected: npm ci / pnpm / yarn / uv sync / poetry install / pipenv sync / venv + pip; override
+with --setup-cmd, "-" disables; --setup-env passes named host variables, e.g. a registry token, to setup ONLY).
+--link-deps / --link-paths instead junction folders of your checkout into every worktree (shares your install).
+--<gate>-cmd overrides a detected command ("-" disables that gate).
 exit codes: 0 ok, 1 runtime error / run stopped on escalation, 2 usage error.
 `;
 
@@ -89,6 +92,24 @@ interface Ctx {
   dataDir: string;
   deps: () => Promise<PipelineDeps>;
   run: typeof runWorkOrder;
+  /** Check model keys / env vars before running (off when tests inject their own deps). */
+  preflight: boolean;
+}
+
+/** "$0.0000" for real tokens means the model has no price configured, not that it was free. */
+export function fmtUsd(usd: number, tokens: number): string {
+  return usd === 0 && tokens > 0 ? "n/a (unpriced model)" : usd.toFixed(4);
+}
+
+/** Fail fast (before any work order runs) when a pipeline role has no model usable in this environment. */
+function preflightRoles(ctx: Ctx, deps: PipelineDeps): boolean {
+  if (!ctx.preflight) return true;
+  const blocked = blockedRoles(deps.models, resolveRoles(deps.models, deps.config) as unknown as Record<string, ModelRef[]>, ctx.env);
+  if (blocked.length === 0) return true;
+  ctx.err("preflight: these roles have no usable model in this environment (nothing was run):");
+  for (const b of blocked) ctx.err(`  ${b.role}: ${b.problems.map((p) => `${p.model} (${p.problem})`).join("; ")}`);
+  ctx.err("set the missing variables (or change config/pipeline.json roles) and run again; `intent roles` shows the status per model.");
+  return false;
 }
 
 type OptSpec = Record<string, { type: "string" | "boolean" }>;
@@ -202,6 +223,8 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
       "yes-run-client-code": { type: "boolean" },
       "link-deps": { type: "boolean" },
       "link-paths": { type: "string" },
+      "setup-cmd": { type: "string" },
+      "setup-env": { type: "string" },
       "build-cmd": { type: "string" },
       "typecheck-cmd": { type: "string" },
       "lint-cmd": { type: "string" },
@@ -226,6 +249,8 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
     ...(str(values.ref) ? { ref: str(values.ref)! } : {}),
     runBaseline: values.baseline === true,
     linkDeps: values["link-deps"] === true,
+    ...(str(values["setup-cmd"]) !== undefined ? { setupCmd: str(values["setup-cmd"])!.trim() === "-" ? null : str(values["setup-cmd"])! } : {}),
+    ...(str(values["setup-env"]) ? { setupEnv: str(values["setup-env"])!.split(",").map((x) => x.trim()).filter(Boolean) } : {}),
     ...(str(values["link-paths"]) ? { linkPaths: str(values["link-paths"])!.split(",").map((x) => x.trim()).filter(Boolean) } : {}),
     commands: Object.fromEntries((["build", "typecheck", "lint", "test"] as const).flatMap((n) => { const v = str(values[`${n}-cmd`]); return v === undefined ? [] : [[n, v.trim() === "-" ? null : v]]; })),
   });
@@ -233,6 +258,7 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
   ctx.out(`source:  ${cfg.sourcePath}`);
   ctx.out(`branch:  ${cfg.defaultBranch} @ ${cfg.headSha.slice(0, 8)}`);
   ctx.out(`stack:   ${cfg.stack}`);
+  ctx.out(`env:     ${cfg.envMode === "install" ? `install per worktree (${cfg.setupCmd})` : "link from your checkout"}`);
   ctx.out(`links:   ${[...(cfg.linkDeps ? ["node_modules"] : []), ...cfg.linkPaths].join(", ") || "(none)"}`);
   ctx.out("commands:");
   const cmds = Object.entries(cfg.commands);
@@ -288,6 +314,7 @@ async function cmdRun(ctx: Ctx): Promise<number> {
   if (stopAt !== undefined && !(WO_STATES as readonly string[]).includes(stopAt)) throw new UsageError(`--stop-at must be one of: ${WO_STATES.join(", ")} (got "${stopAt}")`, ctx.cmd);
 
   const deps = await ctx.deps();
+  if (!preflightRoles(ctx, deps)) return 1;
   const s = await ctx.run(deps, id, { owner: `cli-${process.pid}`, ...(maxSteps !== undefined ? { maxSteps } : {}), ...(stopAt !== undefined ? { stopAt } : {}) });
 
   s.steps.forEach((st, i) => ctx.out(`step ${i + 1}: ${st.state} --${st.event}--> ${st.ok ? "ok" : "FAILED"}`));
@@ -354,7 +381,7 @@ async function cmdStatus(ctx: Ctx): Promise<number> {
   for (const l of woFields(w)) ctx.out(l);
   if (w.escalationReason) ctx.out(`escalation reason: ${oneLine(w.escalationReason)}${w.state === "escalated" ? "" : "  (from an earlier escalation)"}`);
   ctx.out(last ? `latest event: #${last.seq} ${last.type} ${last.fromState ?? "-"} -> ${last.toState ?? "-"} by ${last.actor} at ${last.at}` : "latest event: (none yet)");
-  ctx.out(`attempts:  ${attempts.length}   tokens in=${usage.tokensIn} out=${usage.tokensOut}   usd=${usage.usd.toFixed(4)}`);
+  ctx.out(`attempts:  ${attempts.length}   tokens in=${usage.tokensIn} out=${usage.tokensOut}   usd=${fmtUsd(usage.usd, usage.tokensIn + usage.tokensOut)}`);
   ctx.out(`artifacts: ${artifacts.length ? artifacts.map((a) => `${a.kind} v${a.version}`).join(", ") : "(none)"}`);
   for (const l of nextSteps(w.id, w.state, w.escalationReason)) ctx.out(l);
   return 0;
@@ -422,7 +449,7 @@ async function cmdResume(ctx: Ctx): Promise<number> {
   const w = mustWo(deps, pos[0]!);
   if (!allowedEvents(w.state).includes("resume")) throw new Error(`cannot resume ${w.id}: state is "${w.state}"; only escalated work orders can be resumed`);
   const note = str(values.note);
-  recordHuman(ctx, deps, w, "resume", { by: by(ctx, values.by), ...(note ? { note } : {}), ...(to ? { to } : {}) });
+  recordHuman(ctx, deps, w, "resume", { by: by(ctx, values.by), ...(note ? { note } : {}), ...(to ? { to } : {}), previousCounters: w.counters });
   ctx.out(`next: intent run ${w.id}`);
   return 0;
 }
@@ -477,7 +504,7 @@ async function cmdShow(ctx: Ctx): Promise<number> {
   if (attempts) {
     ctx.out("\nattempts:");
     if (attempts.length === 0) ctx.out("(none)");
-    else for (const l of table(["task", "cand", "model", "status", "in", "out", "usd"], attempts.map((a) => [a.taskId, a.candidateId, a.model, a.status, String(a.tokensIn), String(a.tokensOut), a.usd.toFixed(4)]))) ctx.out(l);
+    else for (const l of table(["task", "cand", "model", "status", "in", "out", "usd"], attempts.map((a) => [a.taskId, a.candidateId, a.model, a.status, String(a.tokensIn), String(a.tokensOut), fmtUsd(a.usd, a.tokensIn + a.tokensOut)]))) ctx.out(l);
   }
   return 0;
 }
@@ -498,7 +525,9 @@ async function cmdRoles(ctx: Ctx): Promise<number> {
   parse(ctx, {}, { min: 0, max: 0, names: "" });
   const deps = await ctx.deps();
   const roles = resolveRoles(deps.models, deps.config);
-  for (const [role, refs] of (Object.entries(roles) as Array<[string, ModelRef[]]>)) ctx.out(`${role.padEnd(11)} ${refs.length ? refs.map((m) => `${m.provider}/${m.id}`).join(", ") : "(none)"}`);
+  const bad = new Map(envProblems(deps.models, Object.values(roles).flat(), ctx.env).map((p) => [p.model, p.problem]));
+  for (const [role, refs] of (Object.entries(roles) as Array<[string, ModelRef[]]>))
+    ctx.out(`${role.padEnd(11)} ${refs.length ? refs.map((m) => `${m.provider}/${m.id}${bad.has(`${m.provider}/${m.id}`) ? ` [unusable: ${bad.get(`${m.provider}/${m.id}`)}]` : ""}`).join(", ") : "(none)"}`);
   const warns = roleWarnings(deps.models, roles);
   if (warns.length) {
     ctx.out("warnings:");
@@ -532,6 +561,7 @@ async function cmdRunReady(ctx: Ctx): Promise<number> {
     return Number(raw);
   };
   const deps = await ctx.deps();
+  if (!preflightRoles(ctx, deps)) return 1;
   const maxWorkOrders = num("max");
   const maxSteps = num("max-steps");
   const summaries = await runReady(deps, { ...(str(values.parent) ? { parentId: str(values.parent)! } : {}), ...(maxWorkOrders !== undefined ? { maxWorkOrders } : {}), ...(maxSteps !== undefined ? { maxSteps } : {}), runner: ctx.run });
@@ -668,6 +698,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
       env,
       dataDir,
       run: io.run ?? runWorkOrder,
+      preflight: !io.deps,
       deps: async () => {
         if (io.deps) return io.deps;
         if (!built) {

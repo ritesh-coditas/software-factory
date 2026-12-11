@@ -9,6 +9,8 @@ export interface DetectedStack {
   packageManager?: PackageManager;
   /** Dependency install command (only when the project actually has dependencies to install). */
   setupCmd?: string;
+  /** Variables setupCmd needs (e.g. keep the virtualenv inside the worktree). */
+  setupVars?: Record<string, string>;
   build?: string;
   typecheck?: string;
   lint?: string;
@@ -64,6 +66,74 @@ function setupFor(ctx: Ctx, pm: PackageManager): string {
   }
 }
 
+const E2E_RE = /\b(playwright|cypress|puppeteer|webdriver(?:io)?|wdio|selenium|detox|testcafe|nightwatch)\b/i;
+const CHAIN_RE = /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?[\w:.-]+|\brun-[sp]\b|\bnpm-run-all\b|\bconcurrently\b/;
+const FAST_TEST_SCRIPTS = ["test:unit", "test:ci", "unit", "test:fast"];
+
+/**
+ * When `scripts.test` runs a browser/e2e suite (directly or through a chain of scripts), prefer a fast unit script the
+ * project already has. Returns the script name to use (or undefined) and a note naming the e2e part.
+ */
+export function preferFastTestScript(scripts: Readonly<Record<string, string>>): { script?: string; note?: string } {
+  const test = scripts.test;
+  if (!test) return {};
+  const seen = new Set<string>();
+  const expand = (name: string, depth: number): string => {
+    if (depth > 4 || seen.has(name)) return "";
+    seen.add(name);
+    const body = scripts[name] ?? "";
+    const refs = [...body.matchAll(/\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([\w:.-]+)/g)].map((m) => m[1]!).filter((n) => n !== "test" && scripts[n]);
+    const globs = [...body.matchAll(/\brun-[sp]\s+([^&|;]+)|\bnpm-run-all\s+(?:-[a-z-]+\s+)*([^&|;]+)/g)].flatMap((m) => (m[1] ?? m[2] ?? "").trim().split(/\s+/));
+    const globRefs = globs.flatMap((g) => (g.includes("*") ? Object.keys(scripts).filter((k) => new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(k)) : scripts[g] ? [g] : []));
+    return [body, ...[...refs, ...globRefs].map((r) => expand(r, depth + 1))].join("\n");
+  };
+  const full = expand("test", 0);
+  const e2e = E2E_RE.exec(full)?.[1];
+  if (!e2e) return {};
+  const fast = FAST_TEST_SCRIPTS.find((n) => scripts[n] && !E2E_RE.test(scripts[n]!));
+  const chained = CHAIN_RE.test(test) ? " (through a chain of scripts)" : "";
+  return {
+    ...(fast ? { script: fast } : {}),
+    note: fast
+      ? `"test" script runs a ${e2e} browser/e2e suite${chained}; using "${fast}" as the test command instead (override with --test-cmd)`
+      : `"test" script runs a ${e2e} browser/e2e suite${chained} and there is no unit-only script; pass --test-cmd with a fast command`,
+  };
+}
+
+interface CodegenRule {
+  name: string;
+  /** Committed file whose presence (anywhere unless it contains "/" or is root-only) triggers the rule. */
+  marker: RegExp;
+  /** Any of these dependencies must be present (empty = marker alone is enough). */
+  deps: string[];
+  /** Command, run with the package manager's exec prefix. */
+  cmd: string;
+}
+
+/** Generic code generators whose output is usually gitignored and needed before typecheck/tests. Tool knowledge only. */
+const CODEGEN_RULES: CodegenRule[] = [
+  { name: "prisma", marker: /(^|\/)schema\.prisma$/, deps: ["prisma", "@prisma/client"], cmd: "npx prisma generate" },
+  { name: "graphql-codegen", marker: /^codegen\.(?:ya?ml|ts|js|json)$/, deps: ["@graphql-codegen/cli"], cmd: "npx graphql-codegen" },
+  { name: "buf", marker: /^buf\.gen\.ya?ml$/, deps: [], cmd: "npx buf generate" },
+  { name: "openapi-generator", marker: /^openapitools\.json$/, deps: ["@openapitools/openapi-generator-cli"], cmd: "npx openapi-generator-cli generate" },
+];
+
+/** Codegen steps a fresh worktree needs, skipping any the install already runs (postinstall/prepare scripts). */
+export function codegenSteps(files: readonly string[], deps: Readonly<Record<string, unknown>>, scripts: Readonly<Record<string, string>>, pm: PackageManager): Array<{ name: string; cmd: string }> {
+  const lifecycle = `${scripts.postinstall ?? ""}\n${scripts.prepare ?? ""}\n${scripts.preinstall ?? ""}`;
+  const out: Array<{ name: string; cmd: string }> = [];
+  for (const r of CODEGEN_RULES) {
+    if (!files.some((f) => r.marker.test(f))) continue;
+    if (r.deps.length > 0 && !r.deps.some((d) => d in deps)) continue;
+    const bin = r.cmd.split(" ")[1]!;
+    if (lifecycle.includes(bin)) continue;
+    // A script that already wraps the generator (e.g. "db:generate": "prisma generate") is used as is.
+    const wrapped = Object.entries(scripts).find(([, body]) => body.trim() === r.cmd.replace(/^npx /, ""));
+    out.push({ name: r.name, cmd: wrapped ? (pm === "npm" ? `npm run ${wrapped[0]}` : `${pm} run ${wrapped[0]}`) : forPm(r.cmd, pm) });
+  }
+  return out;
+}
+
 function detectNode(ctx: Ctx): Detected | undefined {
   const text = ctx.read("package.json");
   if (text === undefined) return undefined;
@@ -82,6 +152,11 @@ function detectNode(ctx: Ctx): Detected | undefined {
 
   const out: Detected = { stack: "node", packageManager: pm, notes };
   if (Object.keys(deps).length > 0) out.setupCmd = setupFor(ctx, pm);
+  const gen = codegenSteps(ctx.files, deps, scripts, pm);
+  if (gen.length > 0 && out.setupCmd) {
+    out.setupCmd = [out.setupCmd, ...gen.map((g) => g.cmd)].join(" && ");
+    notes.push(`code generation added to setup (${gen.map((g) => g.name).join(", ")}): its output is not committed, so every fresh worktree needs it`);
+  }
 
   // tests: reuse the eval detector for framework + targeted template
   const stub = /no test specified/i.test(scripts.test ?? "");
@@ -90,6 +165,9 @@ function detectNode(ctx: Ctx): Detected | undefined {
   if (nodeDt) {
     out.stack = nodeDt.stack;
     out.test = scripts.test && !stub ? runScript("test") : forPm(nodeDt.full, pm);
+    const fast = preferFastTestScript(scripts);
+    if (fast.script) out.test = runScript(fast.script);
+    if (fast.note) notes.push(fast.note);
     out.testTargeted = forPm(nodeDt.targeted, pm);
     if (nodeDt.note) notes.push(nodeDt.note);
   } else if (stub) {
@@ -129,8 +207,16 @@ function detectPython(ctx: Ctx): Detected | undefined {
     out.testTargeted = "python -m unittest {files}";
     notes.push("no pytest configuration found; assuming stdlib unittest for test_*.py files");
   }
-  if (reqFiles.includes("requirements.txt")) out.setupCmd = "python -m pip install -r requirements.txt";
-  else if (ctx.root.has("pyproject.toml") || ctx.root.has("setup.py")) out.setupCmd = "python -m pip install -e .";
+  // Every variant puts the virtualenv at <worktree>/.venv; runShell and the worker's bash put it first on PATH.
+  if (ctx.root.has("uv.lock")) out.setupCmd = "uv sync --frozen";
+  else if (ctx.root.has("poetry.lock")) {
+    out.setupCmd = "poetry install --no-interaction";
+    out.setupVars = { POETRY_VIRTUALENVS_IN_PROJECT: "1" };
+  } else if (ctx.root.has("Pipfile.lock")) {
+    out.setupCmd = "pipenv sync --dev";
+    out.setupVars = { PIPENV_VENV_IN_PROJECT: "1" };
+  } else if (reqFiles.includes("requirements.txt")) out.setupCmd = "python -m venv .venv && python -m pip --python .venv install -r requirements.txt";
+  else if (ctx.root.has("pyproject.toml") || ctx.root.has("setup.py")) out.setupCmd = "python -m venv .venv && python -m pip --python .venv install -e .";
 
   if (ctx.root.has("ruff.toml") || ctx.root.has(".ruff.toml") || /\[tool\.ruff/.test(cfgText)) out.lint = "ruff check .";
   else if (ctx.root.has(".flake8") || /\[flake8\]/.test(cfgText)) out.lint = "flake8";

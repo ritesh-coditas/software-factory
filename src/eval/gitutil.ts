@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { scrubEnv } from "../worker/guard.ts";
+import { scrubEnv, withVenvPath } from "../worker/guard.ts";
 
 /** Run git and return stdout. Throws with stderr in the message on failure. */
 export function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): string {
@@ -98,7 +98,7 @@ export interface ShellResult {
 }
 
 /** Run a shell command with a scrubbed environment (no API keys / tokens) and a hard timeout. */
-export function runShell(cmd: string, cwd: string, timeoutMs: number): ShellResult {
+export function runShell(cmd: string, cwd: string, timeoutMs: number, extraEnv?: NodeJS.ProcessEnv): ShellResult {
   const started = Date.now();
   const r = spawnSync(cmd, {
     cwd,
@@ -106,7 +106,8 @@ export function runShell(cmd: string, cwd: string, timeoutMs: number): ShellResu
     encoding: "utf8",
     timeout: timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...scrubEnv(process.env), CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
+    // A project-local virtualenv (.venv) wins on PATH so `python`/`pytest`/`ruff` resolve to the worktree's own install.
+    env: withVenvPath({ ...scrubEnv(process.env), ...extraEnv, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" }, cwd),
     stdio: ["ignore", "pipe", "pipe"],
   });
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;

@@ -53,7 +53,8 @@ export function linkProblem(sourceRoot: string, rel: string): string | null {
   return null;
 }
 
-function addExcludes(wt: string, rels: string[]): void {
+/** Add `/<rel>` lines to the worktree repo's info/exclude so status/clean/diff never see those paths. */
+export function addExcludes(wt: string, rels: string[]): void {
   const r = tryGit(wt, ["rev-parse", "--git-common-dir"]);
   if (r.code !== 0) return;
   const common = path.resolve(wt, r.stdout.trim());

@@ -1,5 +1,6 @@
 import type { WoState } from "../schemas/index.ts";
 import { deliverStage } from "./deliver.ts";
+import { exploreStage } from "./explore.ts";
 import { implementStage } from "./implement.ts";
 import { integrateStage } from "./integrate.ts";
 import { planStage } from "./plan.ts";
@@ -19,6 +20,7 @@ export function defaultStages(): Partial<Record<WoState, Stage>> {
     triage: triageStage,
     spec_drafting: specStage,
     test_authoring: testAuthorStage,
+    exploring: exploreStage,
     planning: planStage,
     implementing: implementStage,
     integrating: integrateStage,

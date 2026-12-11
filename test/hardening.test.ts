@@ -735,6 +735,7 @@ describe("buildEscalationReport", () => {
       ["spec_drafted", { specVersion: 1 }],
       ["spec_approved", { by: "me", specVersion: 1 }],
       ["tests_authored", { testFiles: ["test/slug.test.js"] }],
+      ["exploration_completed", { skipped: true }],
       ["plan_validated", { taskCount: 1 }],
       ["implementation_failed", { taskId: "T1", reason: `no candidate passed the required gates in 3 round(s): token=${FAKE_KEY}` }],
     ]);

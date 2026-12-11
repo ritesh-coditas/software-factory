@@ -77,7 +77,7 @@ describe("pipeline e2e (offline, scripted model + fake worker)", () => {
     const after = f.store.getWorkOrder(wo.id)!;
     expect(after.state).toBe("awaiting_merge");
     expect(events(f, wo.id)).toEqual([
-      "started", "triage_completed", "spec_drafted", "spec_approved", "tests_authored", "plan_validated",
+      "started", "triage_completed", "spec_drafted", "spec_approved", "tests_authored", "exploration_completed", "plan_validated",
       "implementation_completed", "integration_passed", "review_passed", "delivered",
     ]);
 
@@ -255,8 +255,8 @@ describe("pipeline e2e (offline, scripted model + fake worker)", () => {
     const wo = f1.newWorkOrder();
     await toSpecGate(f1, wo.id);
     approve(f1, wo.id);
-    // run only two steps (tests_authored, plan_validated) then "crash" (abandon the runner)
-    const r1 = await runWorkOrder(f1.deps, wo.id, { owner: "t", maxSteps: 2 });
+    // run only three steps (tests_authored, exploration_completed, plan_validated) then "crash" (abandon the runner)
+    const r1 = await runWorkOrder(f1.deps, wo.id, { owner: "t", maxSteps: 3 });
     expect(r1.stoppedBecause).toBe("max_steps");
     expect(f1.store.getWorkOrder(wo.id)!.state).toBe("implementing");
     f1.store.close();

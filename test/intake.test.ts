@@ -736,6 +736,7 @@ describe("syncIntake", () => {
     if (target === "awaiting_spec_approval") return;
     tr(id, "spec_approved", { by: "x", specVersion: specVersions });
     tr(id, "tests_authored", { testFiles: ["t.test.js"] });
+    tr(id, "exploration_completed", { skipped: true });
     tr(id, "plan_validated", { taskCount: 1 });
     tr(id, "implementation_completed", { tasks: 1 });
     tr(id, "integration_passed");
@@ -960,6 +961,7 @@ describe("syncIntake", () => {
 
     // run to awaiting_merge then merge
     tr(id, "tests_authored", { testFiles: ["t"] });
+    tr(id, "exploration_completed", { skipped: true });
     tr(id, "plan_validated", { taskCount: 1 });
     tr(id, "implementation_completed", { tasks: 1 });
     tr(id, "integration_passed");

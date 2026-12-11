@@ -44,6 +44,7 @@ const TO_PLANNING: Step[] = [
   ["spec_drafted", { specVersion: 1 }],
   ["spec_approved", { by: "alice", specVersion: 1 }],
   ["tests_authored", { testFiles: ["test/slug.test.js"] }],
+  ["exploration_completed", { skipped: true }],
 ];
 
 function payloadOk(type: keyof typeof EVENT_PAYLOADS, payload: unknown) {

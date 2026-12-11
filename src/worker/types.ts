@@ -23,14 +23,62 @@ export const ScoutPayloadSchema = z.object({
     )
     .max(20),
   facts: z.array(z.string().min(1).max(400)).max(20),
+  /** Answers to the explicit questions of the request ("does X exist?", "where is Y?"), each with evidence paths. */
+  answers: z
+    .array(
+      z.object({
+        question: z.string().min(1).max(400),
+        answer: z.string().min(1).max(600),
+        /** "path" or "path:line(-line)" the answer is based on. */
+        evidence: z.array(z.string().min(1).max(300)).max(8).default([]),
+      }),
+    )
+    .max(10)
+    .optional(),
+  /** Things searched for and NOT found (so "does not exist yet" is stated, not implied). */
+  missing: z.array(z.string().min(1).max(300)).max(20).optional(),
 });
 export type ScoutPayload = z.infer<typeof ScoutPayloadSchema>;
+
+const ExploreFileRef = z.object({
+  path: z.string().min(1).max(300),
+  lines: z.string().max(40).optional(),
+  why: z.string().min(1).max(500),
+});
+
+/**
+ * Implementation map an explorer hands back via `submit_result` (explore mode): per acceptance criterion, the existing
+ * files to edit, the new files to create and the existing code to reuse. Every path is verified by the factory.
+ */
+export const ExplorePayloadSchema = z.object({
+  summary: z.string().min(1).max(4000),
+  criteria: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(20),
+        approach: z.string().min(1).max(1500),
+        edit: z.array(ExploreFileRef).max(15).default([]),
+        create: z.array(z.object({ path: z.string().min(1).max(300), why: z.string().min(1).max(500), like: z.string().max(300).optional() })).max(10).default([]),
+        reuse: z.array(z.object({ path: z.string().min(1).max(300), symbol: z.string().max(200).optional(), why: z.string().min(1).max(500) })).max(15).default([]),
+      }),
+    )
+    .min(1)
+    .max(20),
+  tests: z.array(z.object({ path: z.string().min(1).max(300), uses: z.array(z.string().min(1).max(300)).max(20).default([]) })).max(10).default([]),
+  risks: z.array(z.string().min(1).max(500)).max(10).default([]),
+  missing: z.array(z.string().min(1).max(300)).max(20).default([]),
+});
+export type ExplorePayload = z.infer<typeof ExplorePayloadSchema>;
 
 /**
  * code: the coding worker (edit/write/bash, submit_result = SubmitPayload).
  * scout: read-only exploration (read/grep/find/ls only, nothing writable, submit_result = ScoutPayload).
+ * explore: read-only like scout, submit_result = ExplorePayload (the implementation map before planning).
  */
-export type WorkerMode = "code" | "scout";
+export type WorkerMode = "code" | "scout" | "explore";
+
+/** Modes that may not change anything (no edit/write/bash). */
+export const isReadOnlyMode = (mode: WorkerMode | undefined): boolean => mode === "scout" || mode === "explore";
 
 export interface WorkerBudget {
   /** Max assistant turns (one LLM response + its tool calls). */
@@ -68,6 +116,8 @@ export interface WorkerTask {
    * changing code. 0 or unset = never.
    */
   exploreNudgeAt?: number;
+  /** Token-based exploration budget: nudge at `nudgeShare` x maxTokens without any edit, abort at `abortShare`. 0/unset = off. */
+  exploreTokens?: { nudgeShare: number; abortShare: number };
   /** Default "code". "scout" = read-only exploration with a findings contract (see ScoutPayloadSchema). */
   mode?: WorkerMode;
 }
@@ -86,6 +136,7 @@ export type FailureReason =
   | "contract_no_submit"
   | "budget_turns"
   | "budget_tokens"
+  | "explore_exhausted"
   | "timeout"
   | "stalled_repeat"
   | "stalled_no_tools"
@@ -112,6 +163,7 @@ export type GuardEventKind =
   | "provider_error_turn" // a turn that ended in a provider error; not counted against the turn budget
   | "abort_stall"
   | "abort_budget"
+  | "abort_explore" // the exploration token share ran out before any edit
   | "submit_invalid"
   | "submit_ok";
 
@@ -146,6 +198,8 @@ export interface WorkerResult {
   submitted?: SubmitPayload;
   /** Scout-mode findings (set instead of `submitted` when task.mode is "scout"). */
   scout?: ScoutPayload;
+  /** Explore-mode implementation map (set instead of `submitted` when task.mode is "explore"). */
+  explore?: ExplorePayload;
   /** Files changed in cwd per `git status`, computed after the run (ground truth, not model-reported). */
   changedFiles: string[];
   /** Changed files that are outside the whitelist or protected (e.g. via bash redirection). */

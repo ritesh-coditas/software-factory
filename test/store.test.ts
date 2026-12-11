@@ -44,6 +44,7 @@ const HAPPY: Step[] = [
   ["spec_drafted", { specVersion: 1 }],
   ["spec_approved", { by: "alice", specVersion: 1 }],
   ["tests_authored", { testFiles: ["test/x.test.ts"] }],
+  ["exploration_completed", { skipped: true }],
   ["plan_validated", { taskCount: 2 }],
   ["implementation_completed", { tasks: 2 }],
   ["integration_passed", {}],
@@ -55,7 +56,7 @@ const HAPPY: Step[] = [
 /** Drive a fresh WO up to `implementing`. */
 function toImplementing(s: Store): string {
   const wo = s.createWorkOrder(NEW);
-  for (const [t, p] of HAPPY.slice(0, 6)) s.applyTransition(wo.id, t, p);
+  for (const [t, p] of HAPPY.slice(0, 7)) s.applyTransition(wo.id, t, p);
   expect(s.getWorkOrder(wo.id)!.state).toBe("implementing");
   return wo.id;
 }
@@ -127,9 +128,9 @@ describe("applyTransition", () => {
     const s = mem({ now: () => new Date((t += 1000)) });
     const wo = s.createWorkOrder(NEW);
     let prev = wo.state as string;
-    const expectedTo = ["triage", "spec_drafting", "awaiting_spec_approval", "test_authoring", "planning", "implementing", "integrating", "reviewing", "delivering", "awaiting_merge", "done"];
+    const expectedTo = ["triage", "spec_drafting", "awaiting_spec_approval", "test_authoring", "exploring", "planning", "implementing", "integrating", "reviewing", "delivering", "awaiting_merge", "done"];
     HAPPY.forEach(([type, payload], i) => {
-      const r = s.applyTransition(wo.id, type, payload, { actor: i === 3 || i === 10 ? "human" : "system" });
+      const r = s.applyTransition(wo.id, type, payload, { actor: i === 3 || i === 11 ? "human" : "system" });
       expect(r.wo.state).toBe(expectedTo[i]);
       expect(r.wo.version).toBe(i + 2);
       expect(r.event).toMatchObject({ woId: wo.id, seq: i + 1, type, fromState: prev, toState: expectedTo[i] });
@@ -143,13 +144,13 @@ describe("applyTransition", () => {
     for (let i = 1; i < events.length; i++) expect(events[i]!.fromState).toBe(events[i - 1]!.toState);
     expect(events[3]!.actor).toBe("human");
     expect(events[3]!.payload).toEqual({ by: "alice", specVersion: 1 });
-    expect(events[10]!.toState).toBe("done");
+    expect(events[11]!.toState).toBe("done");
     const final = s.getWorkOrder(wo.id)!;
-    expect(final).toMatchObject({ state: "done", kind: "bug", size: "s", version: 12 });
+    expect(final).toMatchObject({ state: "done", kind: "bug", size: "s", version: 13 });
     expect(final.updatedAt > final.createdAt).toBe(true);
     // terminal: nothing more allowed
     expect(() => s.applyTransition(wo.id, "cancel", { by: "x" })).toThrow(IllegalTransition);
-    expect(s.listEvents(wo.id, { afterSeq: 10 })).toHaveLength(1);
+    expect(s.listEvents(wo.id, { afterSeq: 11 })).toHaveLength(1);
   });
 
   it("seq is per work order", () => {

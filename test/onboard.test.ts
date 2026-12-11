@@ -113,12 +113,12 @@ describe("detection (no baseline)", () => {
     expect(py.commands.testTargeted).toBe("python -m pytest -q {files}");
     expect(py.commands.lint?.cmd).toBe("ruff check .");
     expect(py.commands.typecheck?.cmd).toBe("mypy .");
-    expect(py.setupCmd).toBe("python -m pip install -e .");
+    expect(py.setupCmd).toBe("python -m venv .venv && python -m pip --python .venv install -e .");
 
     const ut = await detect({ "requirements.txt": "requests\n", "tests/test_a.py": "import unittest\n" });
     expect(ut.stack).toBe("python/unittest");
     expect(ut.commands.test?.cmd).toBe("python -m unittest discover");
-    expect(ut.setupCmd).toBe("python -m pip install -r requirements.txt");
+    expect(ut.setupCmd).toBe("python -m venv .venv && python -m pip --python .venv install -r requirements.txt");
 
     const none = await detect({ "pyproject.toml": "[project]\nname='x'\n", "x/__init__.py": "" });
     expect(none.stack).toBe("python");

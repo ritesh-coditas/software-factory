@@ -1,0 +1,69 @@
+{
+  "_comment": "DEFAULT pipeline (loaded when FACTORY_PIPELINE is unset). Same as pipeline.bedrock.json. AWS Bedrock (ap-south-1): every role on zai.glm-5 (ON_DEMAND, verified by a direct Converse call and a probe), reviewer on openai.gpt-oss-120b-1:0 because review.ts drops reviewers of the coders' family. Select with FACTORY_PIPELINE=config/pipeline.bedrock.json; needs AWS_BEARER_TOKEN_BEDROCK + AWS_REGION. Never run end to end.",
+  "bestOfN": 1,
+  "maxFixRounds": 2,
+  "llm": {
+    "timeoutMs": 180000,
+    "maxRepairs": 2,
+    "temperature": 0.2,
+    "maxTokens": 4096
+  },
+  "scout": {
+    "enabled": true,
+    "maxTurns": 16,
+    "timeoutMs": 480000,
+    "maxChars": 16000
+  },
+  "worker": {
+    "maxTurns": 40,
+    "maxTokens": 400000,
+    "timeoutMs": 900000,
+    "providerRetries": 6,
+    "providerRetryBaseMs": 8000,
+    "exploreNudgeAt": 12
+  },
+  "roles": {
+    "triage": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "spec": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "testAuthor": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "planner": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "coder": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "scout": [
+      {
+        "provider": "bedrock",
+        "id": "zai.glm-5"
+      }
+    ],
+    "reviewer": [
+      {
+        "provider": "bedrock",
+        "id": "openai.gpt-oss-120b-1:0"
+      }
+    ]
+  }
+}

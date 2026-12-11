@@ -3,14 +3,18 @@ import { classifyWorkerFailure, shouldAbortWorkOrder } from "./policy.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_PROTECTED_GLOBS, rankCandidates, runGates, type RankedCandidate } from "../gates/index.ts";
-import { PlanSchema, planOrder, type GateResult, type Plan, type Task } from "../schemas/index.ts";
+import { PlanSchema, planOrder, type GateResult, type Plan, type Spec, type Task } from "../schemas/index.ts";
+import { matchesAny } from "../worker/scope.ts";
+import { scoutArtifact, type ScoutReport } from "./scout.ts";
+import { loadExploration } from "./explore.ts";
 import { branchName, changedFiles, commitAll, createWorktree, diffStat, headSha, listWorktrees, removeWorktree } from "../vcs/index.ts";
 import { IDENTITY_ENV, rmDir, samePath, tryGit } from "../vcs/util.ts";
 import type { WorkerResult, WorkerTask } from "../worker/types.ts";
-import { clip, ensureIntegration, lastEvent, linkSpecFor, reportLinks, type Integration } from "./common.ts";
+import { clip, ensureIntegration, humanNotesBlock, lastEvent, linkSpecFor, reportLinks, type Integration } from "./common.ts";
+import { prepareEnvironment } from "./envsetup.ts";
 import { coderForCandidate, resolveRoles, type ResolvedRoles } from "./config.ts";
 import { buildContextPack } from "./context.ts";
-import { baselineFor, taskGateDefs } from "./gatedefs.ts";
+import { baselineFor, loadBaseGates, taskGateDefs } from "./gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type BaseArtifact, type ImplementationLedger, type LedgerEntry, type ModelRef, type PipelineDeps, type Stage, type StageContext, type StageResult } from "./types.ts";
 
 /**
@@ -83,7 +87,10 @@ export interface CarryState {
 const CARRY_ARTIFACT = "implement_carry";
 type CarryMap = Record<string, CarryState>;
 
-type TaskResult = { ok: true; entry: LedgerEntry } | { ok: false; reason: string };
+type TaskResult = { ok: true; entry: LedgerEntry } | { ok: false; reason: string; cause?: FailureCause };
+
+/** Why a unit of work failed, for escalation advice (Phase 5): the pipeline's cause, not just "no candidate passed". */
+export type FailureCause = "tests_broken" | "repeated_failure" | "explore_exhausted" | "budget" | "environment" | "candidate" | "provider";
 
 export const implementStage: Stage = async (ctx) => {
   try {
@@ -143,7 +150,7 @@ async function runImplement(ctx: StageContext): Promise<StageResult> {
     if (ledger.entries.some((e) => e.taskId === task.id)) continue;
     const note = planNoteFor(order, task, acceptance);
     const r = await implementUnit(unit, { id: task.id, goal: task.goal, whitelist: task.filesWhitelist, ...(note ? { planNote: note } : {}) });
-    if (!r.ok) return { type: "implementation_failed", payload: { taskId: task.id, reason: r.reason } };
+    if (!r.ok) return { type: "implementation_failed", payload: { taskId: task.id, reason: r.reason, ...(r.cause ? { cause: r.cause } : {}) } };
     upsert(r.entry);
   }
 
@@ -152,7 +159,7 @@ async function runImplement(ctx: StageContext): Promise<StageResult> {
   if (failure && failure.seq > (ledger.handledEventSeq ?? 0)) {
     const fix = buildFixUp(deps, wo.id, order, failure);
     const r = await implementUnit(unit, fix);
-    if (!r.ok) return { type: "implementation_failed", payload: { taskId: fix.id, reason: r.reason } };
+    if (!r.ok) return { type: "implementation_failed", payload: { taskId: fix.id, reason: r.reason, ...(r.cause ? { cause: r.cause } : {}) } };
     upsert(r.entry, failure.seq);
   }
 
@@ -180,6 +187,8 @@ export function planNoteFor(order: Task[], task: Task, acceptance: AcceptanceTes
 /** Extra guidance when the best candidate of a round changed nothing: the gate output alone ("no changes") says nothing. */
 function noChangeAdvice(o: { workerStatus: string; failure: string; changed: string[] }): string {
   if (o.changed.length > 0) return "";
+  if (o.failure === "explore_exhausted")
+    return "Your previous attempt spent its budget reading and never edited a file. The files you need are pinned in the context below: start editing in your first turns, read nothing else unless an edit fails.";
   if (o.workerStatus === "timeout" || o.failure === "budget_turns" || o.failure === "budget_tokens")
     return "Your previous attempt ran out of time or turns while still reading code and changed nothing. This time read only the few files you need (the context below lists the most relevant ones) and start editing within your first few turns.";
   if (o.failure.startsWith("provider_")) return "Your previous attempt was cut off by a provider error before it changed anything. Start editing early.";
@@ -258,9 +267,12 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
   let carry = loadCarry(u, w.id);
   if (carry) deps.log(`implement ${w.id}: continuing from the previous attempt${carry.sha ? ` (${carry.changed.length} changed file(s) kept)` : " (no file changes; its notes are kept)"}`);
   let feedback = carry?.feedback ?? "";
+  let lastSignature: string | undefined;
+  const protectedGlobs = [...u.acceptance.files, ...DEFAULT_PROTECTED_GLOBS];
 
   for (let round = 0; round <= maxRound; round++) {
-    const goal = goalWithFeedback(w.goal, feedback, carry);
+    const notes = humanNotesBlock(deps, wo.id);
+    const goal = goalWithFeedback(notes ? `${w.goal}\n\n${notes}` : w.goal, feedback, carry);
     const outcomes: Outcome[] = [];
     // Sequential: deterministic, one worker at a time on a laptop; ranking does not depend on finish order anyway.
     for (let k = 0; k < n; k++) outcomes.push(await runCandidate(u, w, goal, `u${run}r${round}c${k}`, k, carry));
@@ -304,12 +316,66 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
     carry = next;
     saveCarry(u, w.id, carry);
 
+    // Errors that all sit in files no worker may edit (the locked acceptance tests) cannot be fixed by another round.
+    const broken = protectedOnlyFailures(best.gates, protectedGlobs, best.wtPath);
+    if (broken) {
+      return { ok: false, cause: "tests_broken", reason: clip(`the required gate(s) ${broken.gates.join(", ")} fail only in protected files the worker may not edit (${broken.files.slice(0, 6).join(", ")}); the acceptance tests must be re-authored: ${history.join(" | ")}`, 3000) };
+    }
+    // The same failure twice in a row: a third round would spend the same tokens for the same result.
+    const signature = failureSignature(best);
+    if (!mergeError && lastSignature !== undefined && signature === lastSignature) {
+      return { ok: false, cause: best.failure === "explore_exhausted" ? "explore_exhausted" : "repeated_failure", reason: clip(`round ${round} failed exactly like round ${round - 1} (${signature}); stopping instead of repeating: ${history.join(" | ")}`, 3000) };
+    }
+    lastSignature = signature;
     // a provider/config failure on every candidate (bad key, unknown model, ...) will not be fixed by another round
     const abort = shouldAbortWorkOrder(outcomes.map((o) => classifyWorkerFailure({ status: o.workerStatus as never, failure: o.failure as never, scopeViolations: [], changedFiles: o.changed })));
-    if (abort) return { ok: false, reason: clip(abort + ": " + history.join(" | "), 3000) };
+    if (abort) return { ok: false, cause: /auth|config|model_not_found/.test(abort) ? "environment" : "provider", reason: clip(abort + ": " + history.join(" | "), 3000) };
     deps.log(`implement ${w.id}: round ${round} produced no qualified candidate${carry?.branch ? "; the next attempt continues from its changes" : ""}`);
   }
-  return { ok: false, reason: clip(`no candidate passed the required gates in ${maxRound + 1} round(s): ${history.join(" | ")}`, 3000) };
+  return { ok: false, cause: "candidate", reason: clip(`no candidate passed the required gates in ${maxRound + 1} round(s): ${history.join(" | ")}`, 3000) };
+}
+
+/** Repo-relative-looking paths in gate output (tsc "src/a.ts(3,4)", eslint "C:\\x\\src\\a.ts", "src/a.ts:3:4"). */
+export function pathsInOutput(output: string, cwd?: string): string[] {
+  const out = new Set<string>();
+  const re = /((?:[A-Za-z]:)?[\w@.\-\\/]+\.(?:tsx?|jsx?|mjs|cjs|mts|cts|py|go|rs|java|kt|rb|cs|vue|svelte))(?=[(:\s]|$)/gm;
+  const root = cwd ? cwd.replace(/\\/g, "/").replace(/\/+$/, "") + "/" : undefined;
+  for (const m of output.matchAll(re)) {
+    let p = m[1]!.replace(/\\/g, "/");
+    if (root && p.toLowerCase().startsWith(root.toLowerCase())) p = p.slice(root.length);
+    p = p.replace(/^\.\//, "");
+    if (/^[A-Za-z]:\//.test(p) || p.startsWith("/") || p.includes("node_modules/")) continue;
+    out.add(p);
+  }
+  return [...out];
+}
+
+/**
+ * When every failing REQUIRED gate (not already broken on base) names only protected files, the worker cannot fix it.
+ * Returns the gates and files, or undefined when any error is in an editable file (or no file is named at all).
+ */
+export function protectedOnlyFailures(gates: readonly GateResult[], protectedGlobs: readonly string[], cwd?: string): { gates: string[]; files: string[] } | undefined {
+  const failing = gates.filter((g) => g.required && !g.baselineBroken && (g.status === "fail" || g.status === "error") && g.name !== "scope" && g.name !== "diff_size");
+  if (failing.length === 0) return undefined;
+  const files: string[] = [];
+  for (const g of failing) {
+    const paths = pathsInOutput(g.outputTail ?? "", cwd);
+    if (paths.length === 0 || !paths.every((p) => matchesAny(p, [...protectedGlobs]))) return undefined;
+    files.push(...paths);
+  }
+  return { gates: failing.map((g) => g.name), files: [...new Set(files)] };
+}
+
+/** Stable identity of a failed attempt: worker failure + failing required gates + their first error line (numbers stripped). */
+export function failureSignature(o: Pick<Outcome, "failure" | "gates" | "changed">): string {
+  const gates = o.gates
+    .filter((g) => g.required && !g.baselineBroken && (g.status === "fail" || g.status === "error"))
+    .map((g) => {
+      const first = (g.outputTail ?? g.detail ?? "").split(/\r?\n/).map((l) => l.trim()).find((l) => /error|fail|✗|×/i.test(l)) ?? "";
+      return `${g.name}:${first.replace(/\\/g, "/").replace(/\d+/g, "#").slice(0, 160)}`;
+    })
+    .sort();
+  return [o.failure || "none", o.changed.length > 0 ? "changed" : "nochange", ...gates].join("|");
 }
 
 function goalWithFeedback(goal: string, feedback: string, carry: CarryState | undefined): string {
@@ -439,6 +505,8 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     reportLinks(deps, wo, wt);
     out.wtPath = wt.path;
     baseSha = wt.baseSha;
+    const env = prepareEnvironment(deps, u.repo, wt.path);
+    if (!env.ok) throw new Error(env.detail);
     // Continue from the previous attempt: its commits sit directly on top of the integration head, so this is a
     // fast-forward. baseSha stays the integration head, so gates and the diff judge the whole change.
     if (carry?.sha) {
@@ -461,9 +529,12 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
     budget: { maxTurns: deps.config.worker.maxTurns, maxTokens: deps.config.worker.maxTokens, timeoutMs: deps.config.worker.timeoutMs },
     retry: { maxRetries: deps.config.worker.providerRetries, baseDelayMs: deps.config.worker.providerRetryBaseMs },
     exploreNudgeAt: deps.config.worker.exploreNudgeAt,
+    ...(deps.config.worker.exploreTokenShare > 0 || deps.config.worker.exploreAbortShare > 0
+      ? { exploreTokens: { nudgeShare: deps.config.worker.exploreTokenShare, abortShare: deps.config.worker.exploreAbortShare } }
+      : {}),
   };
   if (w.planNote) task.planNote = w.planNote;
-  task.contextPack = contextPackFor(u, w, goal, out.wtPath, [...(carry?.changed ?? []), ...(carry?.readFiles ?? [])]);
+  task.contextPack = contextPackFor(u, w, goal, out.wtPath, [...(carry?.changed ?? []), ...(carry?.readFiles ?? []), ...scoutPins(u)]);
 
   let result: WorkerResult | undefined;
   const transcriptPath = path.join(deps.paths.transcriptsDir, wo.id, w.id, `${candId}.jsonl`);
@@ -528,7 +599,7 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
       const gates = await runGates({
         defs: taskGateDefs(u.repo, { cmd: acceptance.cmd }),
         cwd: out.wtPath,
-        baseline: baselineFor(u.repo),
+        baseline: baselineFor(u.repo, loadBaseGates(u.deps, u.wo.id)),
         run: deps.shell,
         ctx: { baseRef: baseSha, whitelist: w.whitelist, acceptanceTests: acceptance.files, protectedGlobs: [...DEFAULT_PROTECTED_GLOBS], limits: deps.config.diffLimits },
       });
@@ -541,6 +612,20 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   if (workerProblems.length > 0) fail(workerProblems.join("; "));
   if (out.gates.length === 0) fail(out.changed.length === 0 ? "worker produced no changes" : "no gate results");
   return out;
+}
+
+/** Files the plan scout opened and the spec findings cite: pinned from round 0, so the worker does not re-discover them. */
+function scoutPins(u: UnitCtx): string[] {
+  const map = loadExploration(u.deps, u.wo.id);
+  if (map) {
+    // The task's own mapped files first (edit + reuse), then the rest of the map.
+    const own = map.criteria.flatMap((c) => [...c.edit.map((f) => f.path), ...c.reuse.map((f) => f.path)]);
+    return [...new Set(own)].slice(0, 10);
+  }
+  const scout = u.deps.store.getArtifact<ScoutReport>(u.wo.id, scoutArtifact("plan"))?.body ?? u.deps.store.getArtifact<ScoutReport>(u.wo.id, scoutArtifact("spec"))?.body;
+  const spec = u.deps.store.getArtifact<Spec>(u.wo.id, ARTIFACT.spec)?.body;
+  const evidence = (spec?.findings ?? []).flatMap((f) => f.evidence.map((e) => e.replace(/:\d+(?:-\d+)?$/, "")));
+  return [...new Set([...(scout?.keyFiles ?? []).map((f) => f.path), ...evidence])].slice(0, 10);
 }
 
 function contextPackFor(u: UnitCtx, w: WorkUnit, goal: string, cwd: string, extraPinned: string[] = []): string | undefined {
@@ -585,7 +670,14 @@ function recordRound(u: UnitCtx, w: WorkUnit, round: number, outcomes: Outcome[]
           taskId: w.id,
           round,
           rank: r.rank,
-          gates: o.gates.map((g) => ({ name: g.name, status: g.status, required: g.required, detail: g.detail, baselineBroken: g.baselineBroken })),
+          gates: o.gates.map((g) => ({
+            name: g.name,
+            status: g.status,
+            required: g.required,
+            detail: g.detail,
+            baselineBroken: g.baselineBroken,
+            ...(g.status !== "pass" && g.status !== "skipped" && g.outputTail ? { outputTail: g.outputTail.slice(-600) } : {}),
+          })),
           changedFiles: o.changed,
           workerStatus: o.workerStatus,
           failure: o.failure,

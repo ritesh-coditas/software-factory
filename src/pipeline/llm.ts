@@ -325,6 +325,11 @@ export interface LlmClientOptions {
   models: ModelsConfig;
   transport?: Transport;
   defaults?: { maxRepairs?: number; timeoutMs?: number; temperature?: number; maxTokens?: number };
+  /**
+   * Retries of one call on the SAME model after a network / timeout / 5xx / rate-limit error, with exponential backoff
+   * from `backoffMs`, before moving to the next fallback model. Default 0 (straight to the fallback, the old behaviour).
+   */
+  transportRetry?: { retries: number; backoffMs: number };
   sleep?: (ms: number) => Promise<void>;
   env?: NodeJS.ProcessEnv;
 }
@@ -401,6 +406,7 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
         current = m;
         const { provider, candidate } = resolve(m)!;
         let rateRetried = false;
+        let transportRetries = 0;
         let tokenBoost = 1; // doubled (max 4x) when a reply was cut off at max_tokens before any content
 
         // one model: loop until we leave it (success/failure return, or advance to the next model)
@@ -433,6 +439,17 @@ export function createLlmClient(opts: LlmClientOptions): LlmClient {
                 continue; // retry the same request: there is no reply to feed back
               }
               return fail(lastFailure.kind, lastFailure.message);
+            }
+            const retry = opts.transportRetry;
+            if (retry && retry.retries > transportRetries && (te.kind === "network" || te.kind === "timeout" || te.kind === "server" || te.kind === "rate_limit")) {
+              const wait = Math.max(te.kind === "rate_limit" ? RATE_LIMIT_BACKOFF_MS : 0, retry.backoffMs * 2 ** transportRetries);
+              transportRetries++;
+              try {
+                await sleep(wait);
+              } catch {
+                /* a failing sleep must not break the call */
+              }
+              continue; // same model, same request
             }
             if (te.kind === "rate_limit" && !rateRetried) {
               rateRetried = true;
