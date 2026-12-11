@@ -2,6 +2,7 @@ import os from "node:os";
 import { IllegalTransition, isTerminal } from "../core/machine.ts";
 import type { WoState, WorkOrder } from "../schemas/index.ts";
 import { InvalidPayload, VersionConflict } from "../store/index.ts";
+import { totalUsage } from "./common.ts";
 import { afterTransition } from "./hooks.ts";
 import { defaultStages } from "./stages.ts";
 import { HUMAN_GATES, type PipelineDeps, type RunOptions, type RunSummary, type Stage, type StageResult } from "./types.ts";
@@ -66,6 +67,13 @@ export async function runWorkOrder(deps: PipelineDeps, woId: string, opts: RunOp
       if (stop) return done(stop, wo.state, wo.escalationReason ?? undefined);
       if (opts.signal?.aborted) return done("stopped", wo.state, "stop requested; run again to continue");
       if (leaseLost) return done("lease_held", wo.state, "lease lost (expired or taken over); stopping so two runners never drive one work order");
+      const over = budgetExceeded(deps, wo.id);
+      if (over) {
+        deps.log(`budget: ${wo.id} ${over}`);
+        const r = apply(deps, wo, { type: "escalate", payload: { reason: over } }, steps, opts);
+        if (!r) return done("escalated", wo.state, over);
+        continue;
+      }
       const stage = stages[wo.state];
       if (!stage) {
         const r = apply(deps, wo, { type: "escalate", payload: { reason: `no stage is defined for state "${wo.state}"` } }, steps, opts);
@@ -98,6 +106,20 @@ export async function runWorkOrder(deps: PipelineDeps, woId: string, opts: RunOp
     } catch {
       /* lease table unavailable; it expires on its own */
     }
+  }
+}
+
+/** Reason text when the work order has used up its token budget, else undefined. Never throws (a broken meter must not stop work). */
+export function budgetExceeded(deps: PipelineDeps, woId: string): string | undefined {
+  const cap = deps.config.budget?.maxTokensPerWorkOrder ?? 0;
+  if (!cap) return undefined;
+  try {
+    const u = totalUsage(deps, woId);
+    const used = u.tokensIn + u.tokensOut;
+    if (used < cap) return undefined;
+    return `token budget exhausted: ${used} of ${cap} tokens used (maxTokensPerWorkOrder). Raise budget.maxTokensPerWorkOrder in the pipeline config or cancel, then resume.`;
+  } catch {
+    return undefined;
   }
 }
 

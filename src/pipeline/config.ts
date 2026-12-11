@@ -79,6 +79,12 @@ export const PipelineConfigSchema = z.object({
   testAuthor: z.object({ maxFileChars: z.number().int().positive().default(20_000), maxFiles: z.number().int().positive().default(4) }).default({}),
   lease: z.object({ ttlMs: z.number().int().positive().default(120_000) }).default({}),
   /**
+   * Spend control. maxTokensPerWorkOrder caps tokens in + out summed over every recorded model call of ONE work order.
+   * Checked before each stage: at or over the cap the work order escalates (a human raises the cap or cancels, then
+   * `resume`). 0 = no cap (default, so existing setups behave exactly as before).
+   */
+  budget: z.object({ maxTokensPerWorkOrder: z.number().int().min(0).default(0) }).default({}),
+  /**
    * Read-only repo scout before the JSON-only test-author and planner calls: those models never see the repository, so
    * they guess file names. The scout looks, the factory verifies its paths and pins the real lines into their prompt.
    */
