@@ -279,6 +279,22 @@ describe("dashboard control endpoints", () => {
     await vi.waitFor(() => expect(ran).toEqual([w.id]));
   });
 
+  it("approving a decomposition creates the child work orders (same path as intent approve)", async () => {
+    const w = fx.newWorkOrder({ title: "module to split" });
+    T(w.id, "started");
+    T(w.id, "triage_completed", { kind: "module", size: "l", route: "decompose" });
+    const child = (title: string, dependsOn: number[] = []) => ({ title, intent: `${title}: build this part of the module with its own tests`, dependsOn });
+    fx.store.putArtifact(w.id, "decomposition", { children: [child("Login API"), child("Signup form", [0])] });
+    const d = await start({ actions: true });
+    const r = await api(d.url, `/api/work-orders/${w.id}/approve`, POST());
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ ok: true, to: "split", event: "decomposition_approved" });
+    expect(r.json.children).toHaveLength(2);
+    const kids = fx.store.listWorkOrders().filter((x) => x.parentId === w.id);
+    expect(kids.map((k) => k.title).sort()).toEqual(["Login API", "Signup form"]);
+    expect(fx.store.getWorkOrder(w.id)!.state).toBe("split");
+  });
+
   it("the log endpoint filters and validates; the store watcher logs changes made by someone else", async () => {
     const d = await start({ actions: true, watch: true });
     const w = fx.newWorkOrder({ title: "external change" });

@@ -42,17 +42,21 @@ export function childrenOf(deps: PipelineDeps, parentId: string): WorkOrder[] {
  * If the process dies between the two, calling this again reuses the children it finds (matched by parentId +
  * `deps.index`; a child that was created but not yet tagged is matched by title and intent and tagged then), so nothing
  * is duplicated. If the transition fails the children are left in place and the store error is thrown (retry is safe).
+ *
+ * Repair: a parent already in `split` with NO children (the approval was recorded without creating them, as older
+ * dashboards did) gets its children created from the decomposition artifact; the transition is not repeated.
  */
 export function approveDecomposition(deps: PipelineDeps, woId: string, by: string): ApproveResult {
   const { store } = deps;
   const parent = store.getWorkOrder(woId);
   if (!parent) throw new NotFoundError(`work order ${woId}`);
-  if (parent.state !== "awaiting_decomposition_approval") throw new Error(`work order ${woId} is in state "${parent.state}", not awaiting_decomposition_approval`);
+  const existing = store.listWorkOrders().filter((w) => w.parentId === woId);
+  const repair = parent.state === "split" && existing.length === 0;
+  if (parent.state !== "awaiting_decomposition_approval" && !repair) throw new Error(`work order ${woId} is in state "${parent.state}", not awaiting_decomposition_approval`);
   const art = store.getArtifact(woId, ARTIFACT_DECOMPOSITION);
   if (!art) throw new Error(`work order ${woId} has no decomposition artifact to approve`);
   const spec = DecompositionArtifactSchema.parse(art.body);
 
-  const existing = store.listWorkOrders().filter((w) => w.parentId === woId);
   const byIndex = new Map<number, WorkOrder>();
   const untagged: WorkOrder[] = [];
   for (const w of existing) {
@@ -81,7 +85,7 @@ export function approveDecomposition(deps: PipelineDeps, woId: string, by: strin
     made.push(wo);
   });
 
-  store.applyTransition(woId, "decomposition_approved", { by }, { actor: "human", expectedVersion: parent.version });
+  if (!repair) store.applyTransition(woId, "decomposition_approved", { by }, { actor: "human", expectedVersion: parent.version });
   return { children: made.map((w) => store.getWorkOrder(w.id) ?? w) };
 }
 

@@ -219,6 +219,8 @@ details.sec > summary::-webkit-details-marker { display: none; }
 details.sec > summary::before { content: "\25B8"; color: var(--mut); transition: transform .25s var(--ease); display: inline-block; }
 details.sec[open] > summary::before { transform: rotate(90deg); } details.sec > summary:hover { background: color-mix(in srgb, var(--acc) 7%, var(--bg3)); }
 details.sec > .secb { padding: .6rem .8rem .75rem; animation: fadein .35s var(--ease); }
+details.mg { border-color: color-mix(in srgb, var(--acc) 45%, var(--bd)); } .mg-st { padding: .5rem .7rem; border-radius: 10px; margin-bottom: .6rem; font-weight: 600; background: var(--bg3); } .mg-st.ok { color: var(--ok); } .mg-st.no { color: var(--warn); }
+.mg-step { margin: .55rem 0; } .mg-step b { display: block; margin-bottom: .2rem; } .mg-cmd { display: flex; gap: .4rem; align-items: flex-start; } .mg-cmd pre { flex: 1; margin: 0; } .mg-files li { font-family: var(--mono); font-size: 12px; } .mg-add { color: var(--ok); } .mg-del { color: var(--bad); }
 details.sub > summary { cursor: pointer; color: var(--mut); font-size: .8rem; margin: .4rem 0; }
 .tasks { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .55rem; }
 .task { border: 1px solid var(--bd); border-radius: 10px; padding: .55rem .65rem; background: var(--bg3); font-size: .8rem; animation: rise .35s var(--ease) both; }
@@ -387,6 +389,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
           </div>
         </div>
         <div id="err" role="alert" aria-live="assertive"></div>
+        <details class="sec mg" id="sec-mg" open hidden><summary>Merge guide <span class="sp"></span><button type="button" id="mg-re" class="link" title="Check your repository again">Check again</button></summary><div class="secb" id="mg"></div></details>
         <div id="family"></div>
         <div id="info"></div>
         <div id="dyn"></div>
@@ -981,8 +984,40 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     $('dbody').hidden = true; $('nodetail').hidden = false; $('nodetail-msg').textContent = msg; $('h-detail').textContent = 'Detail'; S.sigDetail = '';
   }
 
+  /* ---- merge guide: where the delivered work is, what changed, and the exact steps (the factory never merges) ---- */
+  function copyBtn(text) {
+    return h('button', { type: 'button', title: 'Copy to clipboard', on: { click: async (ev) => { const b = ev.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (e) { b.textContent = 'Select and copy'; } setTimeout(() => { b.textContent = 'Copy'; }, 1500); } } }, 'Copy');
+  }
+  async function loadMergeGuide(id, state) {
+    const sec = $('sec-mg'), box = $('mg');
+    if (state !== 'awaiting_merge' && state !== 'done' && state !== 'delivering') { sec.hidden = true; return; }
+    sec.hidden = false; clear(box).append(h('div', { class: 'mut' }, 'Checking the delivery and your repository...'));
+    let g; try { g = await api('/api/work-orders/' + id + '/delivery'); } catch (e) { if (id === S.selected) clear(box).append('Merge guide unavailable: ' + e.message); return; }
+    if (id !== S.selected) return; clear(box);
+    if (!g.ready) { box.append(h('div', { class: 'mut' }, 'The delivery branch is not ready yet: it appears here when the task reaches "awaiting merge".')); return; }
+    const def = g.defaultBranch || 'main';
+    if (state === 'done') box.append(h('div', { class: 'mg-st ok' }, 'Merged and recorded: this task is done.'));
+    else if (g.merge && g.merge.merged === true) box.append(h('div', { class: 'mg-st ok' }, 'Found in your local ' + def + ' (' + (g.merge.how === 'ancestor' ? 'merged' : 'same content: squash or rebase') + '). Click Mark merged to finish this task.'));
+    else if (g.merge && g.merge.merged === false) box.append(h('div', { class: 'mg-st no' }, 'Waiting for you: ' + g.branch + ' is not in your local ' + def + ' yet. Follow the steps below, then click Mark merged.'));
+    else box.append(h('div', { class: 'mg-st' }, 'Could not check your repository' + (g.merge && g.merge.reason ? ': ' + g.merge.reason : '') + '.'));
+
+    const dl = h('dl', { class: 'kv' });
+    kv(dl, 'Your repository', h('span', { class: 'mono' }, g.sourcePath));
+    kv(dl, 'Delivery branch', h('span', { class: 'mono' }, g.branch + '  @ ' + String(g.headSha || '').slice(0, 10)));
+    kv(dl, 'Branch lives in', h('span', null, h('span', { class: 'mono' }, g.cache), h('span', { class: 'mut' }, '  (the factory\'s own copy of your repo: it never writes to yours)')));
+    kv(dl, 'Task worktree', g.worktree ? h('span', null, h('span', { class: 'mono' }, g.worktree), h('span', { class: 'mut' }, g.worktreeExists ? '  (where the code was written and tested)' : '  (cleaned up after delivery: the branch above has everything)')) : h('span', { class: 'mut' }, 'none recorded'));
+    kv(dl, 'All factory worktrees', h('span', { class: 'mono' }, g.workRoot));
+    box.append(dl);
+    const add = g.files.reduce((a, f) => a + f.added, 0), del = g.files.reduce((a, f) => a + f.removed, 0);
+    box.append(h('b', null, 'What changed: ' + g.files.length + ' file(s), +' + add + ' / -' + del), h('ul', { class: 'plain mg-files' }, ...g.files.map((f) => h('li', null, h('span', { class: 'mg-add' }, '+' + f.added), ' ', h('span', { class: 'mg-del' }, '-' + f.removed), '  ' + f.path))));
+    if (state !== 'done') for (const s of g.steps) box.append(h('div', { class: 'mg-step' }, h('b', null, s.title), s.cmd ? h('div', { class: 'mg-cmd' }, h('pre', null, s.cmd), copyBtn(s.cmd)) : null, s.note ? h('div', { class: 'mut' }, s.note) : null));
+    box.append(h('details', { class: 'sec' }, h('summary', null, 'Full diff' + (g.diffTruncated ? ' (truncated)' : '')), h('div', { class: 'secb' }, h('pre', null, g.diff || '(empty)'))));
+  }
+
   async function loadExtras(id, hasReceipt) {
     S.extrasFor = id;
+    const wo = S.list.find((x) => x.id === id);
+    loadMergeGuide(id, wo ? wo.state : '');
     let t = null, rc = 'No receipt yet.';
     try { t = await api('/api/work-orders/' + id + '/transcripts'); } catch (e) { t = e.message; }
     if (hasReceipt) { try { rc = (await api('/api/work-orders/' + id + '/receipt')).text; } catch (e) { rc = e.status === 404 ? 'No receipt yet.' : 'Receipt unavailable.'; } }
@@ -1080,7 +1115,11 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     S.busy = true; if (errEl) errEl.textContent = '';
     let ok = false;
     try { const r = await post('/api/work-orders/' + id + '/' + name, body); notice(okText(name, id, r)); ok = true; }
-    catch (e) { const m = name + ' failed: ' + e.message; if (errEl) errEl.textContent = m; notice(m, true); }
+    catch (e) { // "merged" is refused when the branch is not on the default branch: explicit override after showing why
+      let m = name + ' failed: ' + e.message;
+      if (name === 'merged' && e.status === 409 && / is not merged into /.test(e.message) && !body.force && window.confirm(e.message + '\n\nRecord it as merged anyway? Only do this if you really merged it (for example with your own changes).')) {
+        try { const r = await post('/api/work-orders/' + id + '/' + name, { ...body, force: true }); notice(okText(name, id, r)); ok = true; m = ''; } catch (e2) { m = name + ' failed: ' + e2.message; } }
+      if (m) { if (errEl) errEl.textContent = m; notice(m, true); } }
     S.busy = false;
     await refresh(true);
     return ok;
@@ -1330,6 +1369,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   for (const b of document.querySelectorAll('[data-theme]')) b.addEventListener('click', () => { document.documentElement.classList.toggle('dark', b.dataset.theme === 'dark'); try { localStorage.setItem('sf.theme', b.dataset.theme); } catch (e) { /* ignore */ } themeBtns(); });
   themeBtns();
   $('nwform').addEventListener('submit', createWo);
+  $('mg-re').addEventListener('click', (ev) => { ev.preventDefault(); const wo = S.list.find((x) => x.id === S.selected); if (wo) loadMergeGuide(wo.id, wo.state); });
   $('obform').addEventListener('submit', onOnboard);
   $('ob-base').addEventListener('change', syncBaseline);
   $('nw-intent').addEventListener('input', updCount); updCount();

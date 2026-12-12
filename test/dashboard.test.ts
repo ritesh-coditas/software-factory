@@ -305,10 +305,16 @@ describe("actions mode", () => {
     T(w.id, "triage_completed", { kind: "feature", size: "xl", route: "decompose" });
     expect(state(w.id)).toBe("awaiting_decomposition_approval");
     const d = await start({ actions: true });
+    // without a proposed split there is nothing to create: refused instead of a split with no tasks
+    const none = await get(d.url, `/api/work-orders/${w.id}/approve`, POST({ by: "alice" }));
+    expect(none.status).toBe(409);
+    expect(state(w.id)).toBe("awaiting_decomposition_approval");
+    fx.store.putArtifact(w.id, "decomposition", { children: [{ title: "Part A", intent: "Part A: build it with its own tests", dependsOn: [] }] });
     const r = await get(d.url, `/api/work-orders/${w.id}/approve`, POST({ by: "alice" }));
     expect(r.status).toBe(200);
     expect(fx.store.listEvents(w.id).at(-1)!.payload).toMatchObject({ by: "alice" });
     expect(state(w.id)).toBe("split");
+    expect(fx.store.listWorkOrders().filter((x) => x.parentId === w.id).map((x) => x.title)).toEqual(["Part A"]);
   });
 
   it("approve in an illegal state -> 409 JSON without a stack or paths", async () => {

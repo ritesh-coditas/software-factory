@@ -17,8 +17,9 @@ import { resolveRoles, roleWarnings } from "../pipeline/config.ts";
 import { ActivityLog, LEVELS, SOURCES, watchStore, type Level, type Source } from "./activity.ts";
 import { renderPage } from "./page.ts";
 import { RunManager, type RunFn } from "./runner.ts";
-import { blockedWorkOrders, childrenOf, familyStatus } from "../pipeline/children.ts";
+import { approveDecomposition, blockedWorkOrders, childrenOf, familyStatus } from "../pipeline/children.ts";
 import { ARTIFACT_DEPS, type DepsArtifact } from "../pipeline/decompose.ts";
+import { checkDeliveryMerged, deliveryInfo, notMergedMessage } from "../pipeline/mergecheck.ts";
 
 /**
  * Local read-mostly dashboard (node:http only, no dependencies).
@@ -360,7 +361,19 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
           if (!spec) throw new HttpError(409, "cannot approve: awaiting spec approval but no spec artifact exists");
           return human(wo, "spec_approved", { by, specVersion: spec.version });
         }
-        if (wo.state === "awaiting_decomposition_approval") return human(wo, "decomposition_approved", { by });
+        if (wo.state === "awaiting_decomposition_approval") {
+          // Same path as `intent approve`: create the children (with their deps), THEN move the parent to split.
+          try {
+            const { children } = approveDecomposition(deps, id, by);
+            return { ok: true, id, from: wo.state, to: "split", event: "decomposition_approved", children: children.map((c) => c.id) };
+          } catch (e) {
+            if (e instanceof VersionConflict) throw new HttpError(409, "the work order changed concurrently; reload and retry");
+            if (e instanceof IllegalTransition) throw new HttpError(409, `event "decomposition_approved" is not allowed in state "${wo.state}"`);
+            if (e instanceof NotFoundError) throw new HttpError(404, "work order not found");
+            if (e instanceof Error && /decomposition artifact|not awaiting_decomposition_approval/.test(e.message)) throw new HttpError(409, `cannot approve: ${e.message}`);
+            throw e;
+          }
+        }
         throw wrongState("awaiting_spec_approval or awaiting_decomposition_approval");
       }
       case "reject": {
@@ -373,6 +386,11 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
         const sha = optStr(b, "sha", 64);
         if (sha !== undefined && !/^[0-9a-f]{7,64}$/i.test(sha)) throw new HttpError(400, '"sha" must be 7-64 hex characters');
         if (wo.state !== "awaiting_merge") throw wrongState("awaiting_merge");
+        if (b.force !== true) {
+          // Dependents start from the client's default branch: refuse to record a merge that is not there.
+          const check = checkDeliveryMerged(deps, wo);
+          if (check.merged === false) throw new HttpError(409, notMergedMessage(check, deps.loadRepo(wo.repoId).sourcePath));
+        }
         return human(wo, "merged", { by, ...(sha ? { sha } : {}) });
       }
       case "reject-merge": {
@@ -736,6 +754,10 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
       if (sub === "events") return sendJson(res, 200, (mustWo(id), store.listEvents(id)));
       if (sub === "attempts") return sendJson(res, 200, (mustWo(id), attemptsView(id)));
       if (sub === "receipt") return sendJson(res, 200, receiptText(id));
+      if (sub === "delivery") {
+        const w = mustWo(id);
+        return sendJson(res, 200, { ...deliveryInfo(deps, w, { checkMerge: w.state === "awaiting_merge" }), workRoot: deps.paths.workRoot, dataDir: deps.paths.dataDir });
+      }
       if (sub === "transcripts") return sendJson(res, 200, transcripts(id));
       if (sub === "transcript") return sendJson(res, 200, transcriptText(id, url.searchParams.get("name") ?? ""));
     }

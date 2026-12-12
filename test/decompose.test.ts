@@ -275,6 +275,20 @@ describe("approveDecomposition", () => {
     expect(() => approveDecomposition(fx.deps, parent.id, "a")).toThrow(/awaiting_decomposition_approval/);
     expect(childrenOf(fx.deps, parent.id)).toHaveLength(3);
   });
+
+  it("repairs a parent already split without children (approval recorded without creating them), without a second transition", async () => {
+    const { fx, parent } = await plain();
+    toAwaiting(fx, parent);
+    fx.store.applyTransition(parent.id, "decomposition_approved", { by: "dashboard" }, { actor: "human" });
+    const before = fx.store.listEvents(parent.id).length;
+    const { children } = approveDecomposition(fx.deps, parent.id, "alice");
+    expect(children.map((c) => c.title)).toEqual(["Invoice model", "Tax calculator", "Invoice PDF export"]);
+    expect(fx.store.getArtifact<{ dependsOnWoIds: string[] }>(children[2]!.id, ARTIFACT_DEPS)!.body.dependsOnWoIds).toEqual([children[0]!.id]);
+    expect(fx.store.getWorkOrder(parent.id)!.state).toBe("split");
+    expect(fx.store.listEvents(parent.id)).toHaveLength(before);
+    expect(() => approveDecomposition(fx.deps, parent.id, "alice")).toThrow(/awaiting_decomposition_approval/); // has children now
+    expect(childrenOf(fx.deps, parent.id)).toHaveLength(3);
+  });
 });
 
 describe("ready / blocked / family status", () => {

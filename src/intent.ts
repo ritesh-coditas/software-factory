@@ -10,6 +10,7 @@ import { cachePathFor, totalUsage } from "./pipeline/common.ts";
 import { resolveRoles, roleWarnings } from "./pipeline/config.ts";
 import { blockedRoles, envProblems } from "./models/registry.ts";
 import { approveDecomposition, blockedWorkOrders, childrenOf, familyStatus, runReady } from "./pipeline/children.ts";
+import { checkDeliveryMerged, notMergedMessage } from "./pipeline/mergecheck.ts";
 import { createGithubAdapter, createJiraAdapter, syncIntake, type IntakeAdapter } from "./intake/index.ts";
 import { ESCALATION_ARTIFACT } from "./pipeline/hooks.ts";
 import { runWorkOrder } from "./pipeline/orchestrator.ts";
@@ -32,7 +33,7 @@ const LINES: Record<string, string> = {
   status: "intent status [<wo>] [--json]",
   approve: "intent approve <wo> [--by name]",
   reject: 'intent reject <wo> --feedback "..." [--by name]',
-  merged: "intent merged <wo> [--sha <sha>] [--by name]",
+  merged: "intent merged <wo> [--sha <sha>] [--by name] [--force]",
   "reject-merge": 'intent reject-merge <wo> --feedback "..." [--by name]',
   resume: "intent resume <wo> [--to <state>] [--note <n>] [--by name]",
   cancel: "intent cancel <wo> [--reason <r>] [--by name]",
@@ -55,6 +56,8 @@ global:
   --data-dir <dir>   data directory (default: $FACTORY_DATA_DIR, else %LOCALAPPDATA%\\software-factory / ~/.local/share/software-factory,
                      never inside the factory checkout); allowed before or after the command
   --by defaults to $USERNAME / $USER / "human".
+  dashboard --port defaults to $FACTORY_DASHBOARD_PORT, else 4317. Both variables may be set in the factory's .env.
+  npm run dev = intent dashboard --actions (controls on: onboard repos, create intents, approve, run).
 
 onboard only DETECTS the stack and commands; nothing of the client repo is executed unless you pass
 --baseline together with --yes-run-client-code. By default every factory worktree installs its own dependencies
@@ -451,7 +454,8 @@ async function cmdApprove(ctx: Ctx): Promise<number> {
     const spec = deps.store.getArtifact(w.id, ARTIFACT.spec);
     if (!spec) throw new Error(`cannot approve ${w.id}: it is awaiting spec approval but has no spec artifact`);
     recordHuman(ctx, deps, w, "spec_approved", { by: who, specVersion: spec.version });
-  } else if (w.state === "awaiting_decomposition_approval") {
+  } else if (w.state === "awaiting_decomposition_approval" || (w.state === "split" && childrenOf(deps, w.id).length === 0)) {
+    // split with no children = approved by an older dashboard that never created them: this creates them now.
     const { children } = approveDecomposition(deps, w.id, who);
     ctx.out(`created ${children.length} child work order(s): ${children.map((c) => c.id).join(", ")}  (dependents stay blocked until their dependencies are merged and done)`);
   } else {
@@ -475,10 +479,15 @@ async function cmdReject(ctx: Ctx): Promise<number> {
 }
 
 async function cmdMerged(ctx: Ctx): Promise<number> {
-  const { values, pos } = parse(ctx, { sha: { type: "string" }, by: { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
+  const { values, pos } = parse(ctx, { sha: { type: "string" }, by: { type: "string" }, force: { type: "boolean" } }, { min: 1, max: 1, names: "<wo>" });
   const deps = await ctx.deps();
   const w = mustWo(deps, pos[0]!);
   if (w.state !== "awaiting_merge") throw new Error(`cannot record a merge for ${w.id}: state is "${w.state}", expected awaiting_merge`);
+  if (values.force !== true) {
+    const check = checkDeliveryMerged(deps, w);
+    if (check.merged === false) throw new Error(notMergedMessage(check, deps.loadRepo(w.repoId).sourcePath));
+    if (check.merged === null) ctx.err(`warning: could not verify the merge (${check.reason}); recording it anyway.`);
+  }
   const sha = str(values.sha);
   recordHuman(ctx, deps, w, "merged", { by: by(ctx, values.by), ...(sha ? { sha } : {}) });
   ctx.out("recorded only: the factory did not merge anything.");
@@ -698,8 +707,8 @@ async function cmdDashboard(ctx: Ctx): Promise<number> {
   const { values } = parse(ctx, { port: { type: "string" }, actions: { type: "boolean" }, concurrency: { type: "string" } }, { min: 0, max: 0, names: "" });
   const rawConc = str(values.concurrency);
   if (rawConc !== undefined && (!Number.isInteger(Number(rawConc)) || Number(rawConc) < 1 || Number(rawConc) > 8)) throw new UsageError(`--concurrency must be 1-8, got "${rawConc}"`, ctx.cmd);
-  const rawPort = str(values.port);
-  if (rawPort !== undefined && (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535)) throw new UsageError(`--port must be 0-65535, got "${rawPort}"`, ctx.cmd);
+  const rawPort = str(values.port) ?? (ctx.env.FACTORY_DASHBOARD_PORT?.trim() || undefined);
+  if (rawPort !== undefined && (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535)) throw new UsageError(`--port (or FACTORY_DASHBOARD_PORT) must be 0-65535, got "${rawPort}"`, ctx.cmd);
   const deps = await ctx.deps();
   const { startDashboard } = await import("./dashboard/server.ts");
   const handle = await startDashboard(deps, {
