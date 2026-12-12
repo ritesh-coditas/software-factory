@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { redactSecrets } from "../redact.ts";
 import {
   createAgentSession,
   createBashToolDefinition,
@@ -92,7 +93,8 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   const unsubscribe = session.subscribe((event: { type: string; [k: string]: unknown }) => {
     if (!transcript) return;
     if (event.type === "message_end" || event.type === "tool_execution_end") {
-      transcript.write(JSON.stringify({ t: Date.now() - started, ...event }) + "\n");
+      // Redact the serialized line: a model or tool output may echo a key, and transcripts are kept on disk.
+      transcript.write(redactSecrets(JSON.stringify({ t: Date.now() - started, ...event })) + "\n");
     }
   });
 
