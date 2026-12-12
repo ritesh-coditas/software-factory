@@ -116,10 +116,12 @@ Rules worth knowing:
 
 ```powershell
 cd software-factory
-npm run intent -- dashboard --port 4411 --actions --concurrency 1
+npm run dev
 ```
 
-Open **http://127.0.0.1:4411**. Leave the terminal open; **Ctrl+C** stops it.
+`npm run dev` starts the dashboard **with controls on** (`--actions`): onboard repos, create intents, approve, run, merge.
+Open the URL it prints (default **http://127.0.0.1:4317**). Leave the terminal open; **Ctrl+C** stops it.
+Port taken? Set `FACTORY_DASHBOARD_PORT=4411` in `.env` (or run `npm run intent -- dashboard --port 4411 --actions`).
 
 | Flag | Meaning |
 |---|---|
@@ -198,12 +200,29 @@ The factory moves the work order through these states. Four of them are waiting 
 | `exploring`, `planning` | factory | Reads the code, then plans small tasks with file whitelists. |
 | `implementing`, `integrating` | factory | Builds, then runs the full suite and the acceptance tests. |
 | `reviewing`, `delivering` | factory | Independent review, then creates a branch and a receipt. |
-| `awaiting_merge` | **you** | Review the branch and receipt, merge it yourself, then click **merged**. Or **reject-merge** with feedback. |
+| `awaiting_merge` | **you** | Open the work order: its **Merge guide** shows where the branch is, the changed files, the diff and copy-paste steps. Merge it into your own clone, then click **Mark merged** (it checks the merge is really in your local default branch). Or **Reject merge** with feedback. |
 | `escalated` | **you** | The factory is stuck; the reason is shown. Fix the cause, then **Resume** (optionally choose the state to resume to) or **Cancel**. |
 | `done`, `cancelled`, `split`, `absorbed` | none | Finished. |
 
 Watch progress in **Live log** (tick *this work order only* to focus) and in the work order's **Transcripts**.
 Nothing is merged for you: the delivered branch is named `factory-delivery/<work-order-id>`.
+
+#### Where the code is, and how it reaches your repo
+
+| Place | Path | Written by |
+|---|---|---|
+| Your clone | the path you onboarded | **you only** (the factory only reads it) |
+| Factory cache clone | `<data-dir>/cache/<repo-id>` | the factory: its private copy; holds `factory-delivery/<wo>` |
+| Worktrees | `<data-dir>/work/<wo>/...` | the factory's coders: scratch folders, removed after delivery |
+
+The factory reads your default branch into the cache, builds and tests in worktrees, then places the finished work on
+`factory-delivery/<wo>` **in the cache**. You fetch that branch into your clone, merge it there (or push it and open a
+pull request, then pull the merge into your local default branch), and click **Mark merged**. Never merge inside the
+cache or a worktree: the cache's default branch is reset to yours on every refresh.
+
+Merge **before** clicking Mark merged: tasks that depend on this one start from your local default branch, so recording
+a merge that did not happen makes them build on code that lacks it. Mark merged refuses in that case (merge, squash
+and rebase merges are recognised); if you merged with your own edits, confirm the override (`intent merged <wo> --force`).
 
 ### Step 5 (optional): import tickets instead of typing intents
 
@@ -274,7 +293,9 @@ The Live log screen shows the latest 5,000 entries; the files hold everything. *
 
 | Symptom | Cause and fix |
 |---|---|
-| `EADDRINUSE ... 4317` | Port is taken. Use `--port 4411` or another free port. |
+| `EADDRINUSE ... 4317` | Port is taken. Set `FACTORY_DASHBOARD_PORT=4411` in `.env`, or use `--port 4411`. |
+| PowerShell: `npm run intent -- ... --port 4411` says *unexpected argument* | Windows PowerShell drops the `--`. Quote it (`npm run intent '--' dashboard --port 4411`) or run `npx tsx src/intent.ts dashboard --port 4411`. |
+| **Mark merged** is refused | The branch is not in your local default branch yet. Merge it (or pull the merged pull request), click **Check again** in the Merge guide, then Mark merged. |
 | Header says **read-only** | You started without `--actions`. Restart with it. |
 | `roles` warns about a missing variable | The pipeline file needs a key you did not set. See section 3.2. |
 | Many `429` errors in the log | The provider is rate limiting. Lower `--concurrency`, or switch pipeline file (section 4). |
@@ -301,7 +322,7 @@ Run `npm run intent` with no arguments for the live list. Global option: `--data
 | `run-ready [--parent <wo>] [--max N]` | Run everything that is ready. |
 | `status [<wo>] [--json]`, `show <wo> [--events --artifacts --attempts --json]`, `children <wo>` | Inspect. |
 | `approve <wo>`, `reject <wo> --feedback "..."` | Spec / decomposition gate. |
-| `merged <wo> [--sha s]`, `reject-merge <wo> --feedback "..."` | Merge gate. |
+| `merged <wo> [--sha s] [--force]`, `reject-merge <wo> --feedback "..."` | Merge gate (`merged` checks the branch is in your local default branch). |
 | `resume <wo> [--to state] [--note n]`, `cancel <wo> [--reason r]` | Recover or stop. |
 | `dashboard [--port N] [--actions] [--concurrency 1-8]` | Web UI. |
 | `sync --repo <id> (--github o/n \| --jira-url u --jira-project K) --token-env VAR [--watch s] [--run]` | Import tickets. |
