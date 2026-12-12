@@ -1,4 +1,5 @@
 import { allPlanTasks, integrationHead } from "./followup.ts";
+import { uiKitStageAddendum } from "../uikit/rules.ts";
 import { learningsFor } from "./memory.ts";
 import { git } from "../eval/gitutil.ts";
 import { matchesAny } from "../worker/scope.ts";
@@ -449,7 +450,7 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     stage: "plan",
     model,
     fallbackModels,
-    system: SYSTEM,
+    system: SYSTEM + uiKitStageAddendum(repo.uiKit, "plan"),
     user: parts.join("\n\n"),
     schema: PlanSchema,
     schemaDescription: SCHEMA_DESCRIPTION,

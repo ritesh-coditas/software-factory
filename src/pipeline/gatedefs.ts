@@ -2,6 +2,7 @@ import { defineGate, type BaselineStatus, type GateDef } from "../gates/defs.ts"
 import { renderTestCmd } from "../eval/testcmd.ts";
 import { parseDiagnostics } from "../gates/diagnostics.ts";
 import type { RepoConfig } from "../schemas/index.ts";
+import { catalogFor, componentNames } from "../uikit/catalog.ts";
 import type { PipelineDeps } from "./types.ts";
 
 /** Artifact: status of build/typecheck/lint on the untouched base of a work order (measured once, when onboarding did not). */
@@ -87,12 +88,25 @@ function commandGates(repo: RepoConfig, phase: GateDef["phase"], names: Array<"b
   return out;
 }
 
+/** The `ui_kit` gate for repos with a UI kit (strict = required, warn = ranking only, off/absent = none). */
+function uiKitGates(repo: RepoConfig, phase: GateDef["phase"]): GateDef[] {
+  if (!repo.uiKit || repo.uiKit.enforce === "off") return [];
+  return [defineGate({ name: "ui_kit", kind: "ui_kit", phase, required: repo.uiKit.enforce === "strict" })];
+}
+
+/** GateContext part the `ui_kit` gate needs: the package and what it exports (read from the environment at `root`). */
+export function uiKitGateCtx(repo: RepoConfig, root: string): { uiKit?: { package: string; components: string[] } } {
+  if (!repo.uiKit || repo.uiKit.enforce === "off") return {};
+  return { uiKit: { package: repo.uiKit.package, components: componentNames(catalogFor(root, repo.uiKit.package)) } };
+}
+
 /**
  * Per-candidate (task phase) gates: build, typecheck, lint (when the repo has them), scope + diff_size (always),
  * and `acceptance` as an OPTIONAL gate (it only affects ranking: later tasks may still be needed to turn it green).
  */
 export function taskGateDefs(repo: RepoConfig, acceptance?: { cmd: string }): GateDef[] {
   const defs = [...commandGates(repo, "task", ["build", "typecheck", "lint"])];
+  defs.push(...uiKitGates(repo, "task"));
   defs.push(defineGate({ name: "scope", kind: "scope", phase: "task", required: true }));
   defs.push(defineGate({ name: "diff_size", kind: "diff_size", phase: "task", required: true }));
   if (acceptance) defs.push(defineGate({ name: "acceptance", kind: "command", cmd: acceptance.cmd, phase: "task", required: false, timeoutMs: repo.commands.test?.timeoutMs ?? 300_000 }));
@@ -105,7 +119,7 @@ export function taskGateDefs(repo: RepoConfig, acceptance?: { cmd: string }): Ga
  * gate has no baseline (it was red on base by construction and must now be green).
  */
 export function integrationGateDefs(repo: RepoConfig, acceptance?: { cmd: string }, phase: "integration" | "delivery" = "integration"): GateDef[] {
-  const defs = [...commandGates(repo, phase, ["build", "typecheck", "lint", "test"])];
+  const defs = [...commandGates(repo, phase, ["build", "typecheck", "lint", "test"]), ...uiKitGates(repo, phase)];
   if (acceptance) defs.push(defineGate({ name: "acceptance", kind: "command", cmd: acceptance.cmd, phase, required: true, timeoutMs: repo.commands.test?.timeoutMs ?? 300_000 }));
   return defs;
 }

@@ -522,6 +522,7 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     fileCount: r.map.fileCount,
     linkDeps: r.linkDeps,
     envMode: r.envMode,
+    uiKit: r.uiKit,
     setupCmd: r.setupCmd,
     linkPaths: r.linkPaths,
     commands: Object.fromEntries(Object.entries(r.commands).flatMap(([k, v]) => (typeof v === "object" ? [[k, { cmd: v.cmd, baseline: v.baseline }]] : [[k, { cmd: v, baseline: "n/a" }]]))),

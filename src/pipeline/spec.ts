@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { uiKitStageAddendum } from "../uikit/rules.ts";
 import { learningsFor } from "./memory.ts";
 import { z } from "zod";
 import { listCommittedFiles } from "../eval/gitutil.ts";
@@ -469,7 +470,7 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     stage: "spec",
     model,
     fallbackModels,
-    system: SYSTEM,
+    system: SYSTEM + uiKitStageAddendum(repo.uiKit, "spec"),
     user: parts.join("\n\n"),
     // A redraft after an "untestable" verdict must keep the criteria nobody objected to; the repair loop feeds this back.
     // Same criteria checks as the agent path (the repair loop feeds them back); a redraft after an "untestable" verdict

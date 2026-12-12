@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { listCommittedFiles, runShell, snapshotRepo, type ShellResult } from "../eval/gitutil.ts";
-import { RepoConfigSchema, type CommandCfg, type RepoConfig } from "../schemas/index.ts";
+import { git, listCommittedFiles, runShell, snapshotRepo, type ShellResult } from "../eval/gitutil.ts";
+import { RepoConfigSchema, UiKitConfigSchema, type CommandCfg, type RepoConfig, type UiKitConfig } from "../schemas/index.ts";
+import { uiKitOnboardWarnings } from "../uikit/onboard.ts";
 import { detachLinks, linkPaths as linkIntoWorktree, linkProblem, normalizeLinkPath } from "../vcs/index.ts";
 import { detectStack } from "./detect.ts";
 import { buildRepoMap } from "./map.ts";
@@ -27,6 +28,8 @@ export interface OnboardTimeouts {
 export const DEFAULT_TIMEOUTS: OnboardTimeouts = { setup: 600_000, build: 300_000, typecheck: 300_000, lint: 300_000, test: 600_000 };
 const BASELINE_TAIL_CHARS = 2000;
 const HUGE_REPO_FILES = 20_000;
+
+const gitShow = (repo: string, sha: string, file: string): string => git(repo, ["show", `${sha}:${file}`]);
 
 export interface OnboardOptions {
   sourcePath: string;
@@ -58,6 +61,8 @@ export interface OnboardOptions {
   commands?: Partial<Record<"build" | "typecheck" | "lint" | "test", string | null>>;
   /** Replace the detected lint auto-fix template (must contain {files}); null disables it. */
   lintFix?: string | null;
+  /** UI kit policy (Sunset UI): UI is built only from this package; see docs/PLAN-SUNSET-UI.md. */
+  uiKit?: Partial<UiKitConfig>;
   timeouts?: Partial<OnboardTimeouts>;
   run?: CommandRunner;
   /** File count above which a "huge repo" warning is emitted. Default 20000. */
@@ -184,6 +189,18 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
     if (c?.baseline === "timeout") warnings.push(`baseline TIMEOUT: ${name} (\`${c.cmd}\`) exceeded ${c.timeoutMs}ms on ${sha7}; raise the timeout or fix the hang`);
   }
 
+  // ---- UI kit policy
+  const uiKit = opts.uiKit ? UiKitConfigSchema.parse(opts.uiKit) : undefined;
+  if (uiKit) {
+    let pkgJson: string | undefined;
+    try {
+      pkgJson = gitShow(src.sourcePath, src.headSha, "package.json");
+    } catch {
+      /* not a node project */
+    }
+    warnings.push(...uiKitOnboardWarnings(pkgJson, uiKit, { envMode, setupEnv }));
+  }
+
   // Re-onboarding the same repository keeps its human-approved brief (it describes the repo, not this onboarding run);
   // `intent brief <repo> --clear` removes it explicitly.
   const previousBrief = loadRepoConfig(opts.dataDir, repoId)?.brief;
@@ -205,6 +222,7 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
     commands,
     map,
     warnings,
+    ...(uiKit ? { uiKit } : {}),
     onboardedAt: new Date().toISOString(),
   });
   saveRepoConfig(opts.dataDir, config);
