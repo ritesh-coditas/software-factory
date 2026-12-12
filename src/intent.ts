@@ -18,6 +18,8 @@ import { ARTIFACT, HUMAN_GATES, type BaseArtifact, type ModelRef, type PipelineD
 import { ARTIFACT_AMENDMENTS, ARTIFACT_RELATION, ARTIFACT_RELATION_REQUEST, ARTIFACT_SPEC_DELTA, continuationStatus, relationCandidates, relationOf, type AmendmentsArtifact, type Relation, type RelationArtifact, type RelationRequest, type SpecDelta } from "./pipeline/followup.ts";
 import { TERMINAL_STATES, WO_STATES, type EventType, type Spec, type WorkOrder } from "./schemas/index.ts";
 import { NotFoundError } from "./store/index.ts";
+import { FloorEngine, floorConfigFromEnv, resetFloor, startFloor, type FloorHandle } from "./reporting/index.ts";
+import { ledgerPath, loadState, logPath, UsageTotals } from "./reporting/state.ts";
 import { deliveryBranchName } from "./vcs/names.ts";
 import { cleanupWorkOrder } from "./vcs/worktree.ts";
 
@@ -45,6 +47,7 @@ const LINES: Record<string, string> = {
   children: "intent children <wo>",
   "run-ready": "intent run-ready [--parent <wo>] [--max N] [--max-steps N]",
   dashboard: "intent dashboard [--port N] [--actions] [--concurrency 1-8]",
+  floor: "intent floor [start | status | done [--message <m>] [--force] | reset --yes]   (Factory Floor reporting; needs FACTORY_URL + FACTORY_TOKEN)",
   sync: "intent sync --repo <id> (--github owner/name | --jira-url <url> --jira-project <KEY>) --token-env <VAR> [--email-env <VAR>] [--allowed-users a,b] [--watch <seconds>] [--run]",
 };
 export const COMMANDS = Object.keys(LINES);
@@ -792,6 +795,82 @@ async function cmdSync(ctx: Ctx): Promise<number> {
   return 0;
 }
 
+/**
+ * Factory Floor reporting (the buildathon big screen). `start` (the default) runs only the reporter: heartbeat every 60 s,
+ * stage/status changes, human interventions, usage. `run`, `run-ready`, `dashboard` and `sync` start it automatically.
+ * `done` is the compulsory final message: run it once, when the whole run has really finished.
+ */
+async function cmdFloor(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { message: { type: "string" }, force: { type: "boolean" }, yes: { type: "boolean" } }, { min: 0, max: 1, names: "[start|status|done|reset]" });
+  const sub = pos[0] ?? "start";
+  const cfg = floorConfigFromEnv(ctx.env, ctx.dataDir);
+  const needCfg = (): NonNullable<typeof cfg> => {
+    if (!cfg) throw new UsageError("Factory Floor is not configured: set FACTORY_URL (e.g. http://SERVER:8787) and FACTORY_TOKEN in the environment or .env", ctx.cmd);
+    return cfg;
+  };
+  switch (sub) {
+    case "start": {
+      const handle = startFloor(needCfg(), (m) => ctx.err(m));
+      if (!(await handle.ready)) {
+        ctx.err("another process already runs the reporter for this data dir (see: intent floor status), or it could not start");
+        return 1;
+      }
+      ctx.out(`reporting to ${new URL(cfg!.url).host} (heartbeat every ${Math.round((cfg!.heartbeatMs ?? 60_000) / 1000)} s). Ctrl+C stops it; when the whole run has finished: intent floor done`);
+      await new Promise<void>((resolve) => {
+        const stop = () => resolve();
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+        const t = setInterval(() => {
+          if (loadState(ctx.dataDir)?.doneSent) {
+            ctx.out("done was accepted; reporter stopped");
+            resolve();
+          }
+        }, 2000);
+        process.once("exit", () => clearInterval(t));
+      });
+      await handle.stop();
+      return 0;
+    }
+    case "status": {
+      const st = loadState(ctx.dataDir);
+      ctx.out(`configured: ${cfg ? `yes (${new URL(cfg.url).host})` : "no (FACTORY_URL / FACTORY_TOKEN missing)"}`);
+      if (!st) {
+        ctx.out("state: none yet (nothing has been reported from this data dir)");
+        return 0;
+      }
+      const u = new UsageTotals(ledgerPath(ctx.dataDir), st.startedAt).snapshot();
+      ctx.out(`run: ${st.runId}  started ${st.startedAt}`);
+      ctx.out(`human interventions: ${st.humanInterventions}`);
+      ctx.out(`usage: ${u.llm_calls} model calls; ${u.by_model.map((m) => `${m.model} in=${m.input_tokens} out=${m.output_tokens}${m.cost_usd ? ` $${m.cost_usd.toFixed(4)}` : ""}`).join("; ") || "none yet"}`);
+      ctx.out(`done: ${st.doneSent ? `ACCEPTED at ${st.doneSent.at}` : st.donePending ? `PENDING since ${st.donePending.at} (not accepted yet)` : "not sent"}`);
+      try {
+        const tail = fs.readFileSync(logPath(ctx.dataDir), "utf8").trim().split("\n").slice(-8);
+        if (tail.length && tail[0]) ctx.out(`last log lines (${logPath(ctx.dataDir)}):\n  ${tail.join("\n  ")}`);
+      } catch {
+        ctx.out("log: no problems logged");
+      }
+      return 0;
+    }
+    case "done": {
+      const c = needCfg();
+      const engine = new FloorEngine({ ...c });
+      const r = await engine.finish({ ...(str(values.message) ? { message: str(values.message)! } : {}), force: values.force === true });
+      if (r.sent) ctx.out(`done accepted (202). Reporting has stopped. Message: ${r.payload?.message ?? ""}`);
+      else if (r.ok) ctx.out(r.reason ?? "already done");
+      else ctx.err(`done NOT sent: ${r.reason}`);
+      return r.ok ? 0 : 1;
+    }
+    case "reset": {
+      if (values.yes !== true) throw new UsageError("reset forgets all reported totals (usage, interventions, done) and starts a new run from zero: add --yes", ctx.cmd);
+      resetFloor(ctx.dataDir);
+      ctx.out(`Factory Floor state cleared in ${ctx.dataDir}; the next start begins a new run.`);
+      return 0;
+    }
+    default:
+      throw new UsageError(`unknown floor subcommand "${sub}"`, ctx.cmd);
+  }
+}
+
 const HANDLERS: Record<string, (ctx: Ctx) => Promise<number>> = {
   onboard: cmdOnboard,
   new: cmdNew,
@@ -813,6 +892,7 @@ const HANDLERS: Record<string, (ctx: Ctx) => Promise<number>> = {
   "run-ready": cmdRunReady,
   dashboard: cmdDashboard,
   sync: cmdSync,
+  floor: cmdFloor,
 };
 
 /* ------------------------------------------------------------------ */
@@ -825,6 +905,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   const err = io.err ?? ((s: string) => void process.stderr.write(`${s}\n`));
   const env = io.env ?? process.env;
   let built: PipelineDeps | undefined;
+  let floor: FloorHandle | undefined;
   try {
     const { rest, dataDir: flagDir } = extractGlobal(argv);
     const [cmd, ...args] = rest;
@@ -858,6 +939,12 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
         return built;
       },
     };
+    // Factory Floor: commands that drive work orders report as they go (inert unless FACTORY_URL + FACTORY_TOKEN are set).
+    if (!io.deps && ["run", "run-ready", "dashboard", "sync"].includes(cmd)) {
+      const cfg = floorConfigFromEnv(env, dataDir);
+      if (cfg) floor = startFloor(cfg, err);
+      else if (env.FACTORY_URL || env.FACTORY_TOKEN) err("note: Factory Floor reporting is OFF (both FACTORY_URL and FACTORY_TOKEN must be set, and FACTORY_URL must be http(s))");
+    }
     return await handler(ctx);
   } catch (e) {
     if (e instanceof UsageError) {
@@ -868,6 +955,11 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
     err(`error: ${oneLine(e instanceof Error ? e.message : String(e))}`);
     return 1;
   } finally {
+    try {
+      await floor?.stop();
+    } catch {
+      /* reporting never changes the exit code */
+    }
     try {
       built?.store.close();
     } catch {

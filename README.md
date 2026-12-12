@@ -269,6 +269,7 @@ Change it with `--data-dir <dir>` or the `FACTORY_DATA_DIR` variable.
 | `logs/activity-<timestamp>.jsonl` | Older logs. When `activity.jsonl` passes 20 MB it is renamed to a timestamped file **in the same folder**. Logs are never overwritten or deleted. |
 | `transcripts/<work-order-id>/` | Full agent conversations per run. |
 | `recordings/` | Recorded model prompts, for debugging and replay. Disable with `FACTORY_RECORD_DIR=off`. |
+| `floor/` | Factory Floor reporting: `state.json` (totals), `usage.jsonl` (token ledger), `floor.log` (rejections and errors, no token). |
 | `repos/`, `cache/`, `work/`, `envs/` | Repo caches, per-task git worktrees and prepared build environments. Safe to delete when nothing is running. |
 
 The Live log screen shows the latest 5,000 entries; the files hold everything. **Download .jsonl** exports what is on screen.
@@ -288,6 +289,52 @@ The Live log screen shows the latest 5,000 entries; the files hold everything. *
 - **The dashboard is local only** (`127.0.0.1`) and rejects requests with a foreign `Host` header. State-changing calls
   need a custom header, so another website cannot trigger them from your browser.
 - The factory **never merges** and never pushes to your main branch.
+
+## Factory Floor reporting (buildathon)
+
+The factory can report its progress to the buildathon's **Factory Floor** big screen. It is **off** until you set two
+environment variables; with them unset nothing is sent, nothing changes.
+
+```
+FACTORY_URL=http://SERVER:8787        # the server address the organisers give you (no /v1/events)
+FACTORY_TOKEN=ft_...                  # your team token. Environment or .env only (.env is git-ignored). Never logged or written to disk.
+FACTORY_REPO_URL=https://github.com/<org>/<repo>      # shown as the `repo` link
+FACTORY_DEPLOY_URL=https://<your-live-app>            # optional: gives the tile a LIVE badge, set it only when it really is live
+```
+
+**Run it.** `npm run intent -- dashboard --actions` (or `run`, `run-ready`, `sync`) starts the reporter by itself. To keep
+the heartbeat going while you wait at a human gate with nothing running, use a long-lived process: the dashboard, or in a
+spare terminal `npm run intent -- floor`. Only one process per data directory sends; the others stay passive.
+
+**What is sent, and where each number comes from** (all derived from the factory's own records; a field that cannot be
+derived is left out, never estimated):
+
+| Field | Source |
+|---|---|
+| `stages` | Our 13 steps: triage, decompose_approval, spec, spec_approval, tests, explore, plan, implement, integrate, review, deliver, merge_approval, done (`src/reporting/payload.ts`). Sent at start of every reporter run. |
+| `stage`, `status` | The state of the work order being worked on. `working` = a runner holds its lease; `waiting_on_human` = a spec/split/merge approval, or nobody is running it; `blocked` = escalated (the reason goes in `now`). Sent immediately when either changes. |
+| `now` | Stage description + work order title, redacted, e-mail/phone-like text removed, max 200 chars. `FACTORY_FLOOR_HIDE_TITLES=1` shows the work order id instead of the title. |
+| `progress` | Plan tasks merged / planned tasks. A work order with no plan yet counts as 1 task. |
+| `tests` | Parsed from the output of the last recorded test run (vitest, jest, node:test, pytest). Left out if the output is not recognised. |
+| `agents_active` | Work orders with a live lease in a model stage, or the number of coder sessions marked running. |
+| `human_interventions` | Events recorded with actor `human` (CLI, dashboard, tracker sync) since reporting began. Automated steps are `system`/`model` and are never counted. Persisted with a cursor, so restarts neither reset nor double count. |
+| `usage` | Running totals from the real model calls (`src/reporting/index.ts` wraps the JSON-stage LLM client and the pi coding agent): provider token counts, cache reads (agent sessions only), cost only where the model has a price in `config/models.json`. |
+| `heartbeat` | Every 60 s from a **worker thread**, so a long blocking gate run in the main thread cannot silence it. |
+
+**Finishing is compulsory and manual.** The first `done` the server receives sets your finish time, so the factory never
+guesses. When the whole run is really finished, run once:
+
+```
+npm run intent -- floor done [--message "Load planner shipped"]
+```
+
+It refuses while work is still running, blocked, or waiting on a person (other than the final merge), or if nothing was
+delivered (`--force` overrides). It retries until the server answers 202, then everything stops sending.
+
+Other commands: `intent floor status` (totals, done state, last log lines) and `intent floor reset --yes` (forget all
+reported totals and start a new run from zero). Rejections (400/401) are logged locally in `<data dir>/floor/floor.log`.
+The limit is 30 messages a minute for the whole team: this process stays at or below 20 (`FACTORY_FLOOR_MAX_PER_MIN`) and
+merges rapid updates.
 
 ## 10. Troubleshooting
 
@@ -326,6 +373,7 @@ Run `npm run intent` with no arguments for the live list. Global option: `--data
 | `resume <wo> [--to state] [--note n]`, `cancel <wo> [--reason r]` | Recover or stop. |
 | `dashboard [--port N] [--actions] [--concurrency 1-8]` | Web UI. |
 | `sync --repo <id> (--github o/n \| --jira-url u --jira-project K) --token-env VAR [--watch s] [--run]` | Import tickets. |
+| `floor [start \| status \| done [--message m] [--force] \| reset --yes]` | Factory Floor reporting (see above). Needs `FACTORY_URL` + `FACTORY_TOKEN`. |
 
 ## 12. Development
 
