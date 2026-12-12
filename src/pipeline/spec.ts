@@ -6,6 +6,7 @@ import { buildContextPack } from "./context.ts";
 import { resolveRoles } from "./config.ts";
 import { clip, earlierFailuresBlock, ensureIntegration, humanNotesBlock, lastEvent, pinBase, reasonsSince, recordUsage } from "./common.ts";
 import { scoutRepo, type ScoutReport } from "./scout.ts";
+import { amendedSpec, amendmentBlock, continuationBlock, integrationHead } from "./followup.ts";
 import { treeFromFiles, type RepoTree } from "./testrefs.ts";
 import { SpecSchema, type Finding, type Spec, type WorkOrder } from "../schemas/index.ts";
 import { ARTIFACT, type ModelRef, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
@@ -158,7 +159,11 @@ async function scoutForSpec(deps: PipelineDeps, wo: WorkOrder, repo: Parameters<
 
 /** Feedback of the latest event that sent the spec back: a human rejection or the test author's "untestable" verdict. */
 export function reworkFeedback(deps: PipelineDeps, woId: string): { by: string; feedback: string } | undefined {
-  const ev = deps.store.listEvents(woId).filter((e) => e.type === "spec_rejected" || e.type === "tests_untestable");
+  // Only what happened since the last approval: an old rejection is stale once a spec was approved (amendment redrafts).
+  const all = deps.store.listEvents(woId);
+  let start = 0;
+  for (let i = all.length - 1; i >= 0; i--) if (all[i]!.type === "spec_approved") { start = i + 1; break; }
+  const ev = all.slice(start).filter((e) => e.type === "spec_rejected" || e.type === "tests_untestable");
   const last = ev[ev.length - 1];
   if (!last) return undefined;
   const p = last.payload as { feedback?: unknown; reason?: unknown; criteria?: Array<{ ac: string; why: string; suggestion?: string }> };
@@ -290,10 +295,24 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   });
 
   const notes = humanNotesBlock(deps, wo.id);
-  const tree = treeFromFiles(listCommittedFiles(base.cache, base.baseSha));
+  // Follow-ups: an amendment redraft reads the tree WITH the work already committed (files it created exist now); a
+  // continuation gets the spec of the work order it builds on.
+  const amendment = amendmentBlock(deps, wo.id);
+  const continuation = continuationBlock(deps, wo.id);
+  const treeRef = (amendment ? integrationHead(deps, wo.id) : undefined) ?? base.baseSha;
+  const tree = treeFromFiles(listCommittedFiles(base.cache, treeRef));
+  const store = (drafted: Spec) => {
+    const am = amendedSpec(deps, wo.id, drafted);
+    const artifact = deps.store.putArtifact(wo.id, ARTIFACT.spec, am.spec, { schema: SpecSchema });
+    const delta = am.record?.(artifact.version);
+    if (delta) deps.log(`spec ${wo.id}: amendment delta v${delta.fromVersion} -> v${delta.specVersion}: kept ${delta.kept.join(", ") || "-"}; added ${delta.added.join(", ") || "-"}; removed ${delta.removed.join(", ") || "-"}`);
+    return { artifact, spec: am.spec };
+  };
 
   if (deps.config.authoring.spec === "agent") {
     const extra: string[] = [];
+    if (amendment) extra.push(amendment);
+    if (continuation) extra.push(continuation);
     if (notes) extra.push(notes);
     const prevDraft = deps.store.getArtifact<Spec>(wo.id, ARTIFACT.spec);
     const rework = reworkFeedback(deps, wo.id);
@@ -307,7 +326,7 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
       const out = await draftSpecWithAgent(deps, wo, repo, tree, model, extra);
       recordUsage(deps, wo.id, "spec", out.model, out.usage, out.spec ? "passed" : "failed", out.reason ? { reason: out.reason } : undefined);
       if (out.spec) {
-        const artifact = deps.store.putArtifact(wo.id, ARTIFACT.spec, out.spec, { schema: SpecSchema });
+        const { artifact } = store(out.spec);
         if (out.spec.openQuestions.length > 0) return { type: "spec_has_open_questions", payload: { questions: out.spec.openQuestions }, actor: "model", usage: out.usage };
         return { type: "spec_drafted", payload: { specVersion: artifact.version }, actor: "model", usage: out.usage };
       }
@@ -319,12 +338,14 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
 
   const scout = await scoutForSpec(deps, wo, repo, base.baseSha, notes);
   const parts = [`Title: ${wo.title}`, `Request:\n${clip(wo.intent, 6000)}`];
+  if (amendment) parts.push(amendment);
+  if (continuation) parts.push(continuation);
   if (notes) parts.push(notes);
   if (scout) parts.push(`Verified repository findings (use them for findings, affectedAreas and the branch decision):\n${scout.text}`);
   parts.push(`Repository context:\n${pack.text}`);
 
   const prev = deps.store.getArtifact<Spec>(wo.id, ARTIFACT.spec);
-  const rejection = lastEvent(deps, wo.id, "spec_rejected");
+  const rejection = reworkFeedback(deps, wo.id) ? lastEvent(deps, wo.id, "spec_rejected") : undefined;
   if (prev && rejection) {
     const feedback = String((rejection.payload as { feedback?: unknown }).feedback ?? "").trim();
     parts.push(
@@ -358,8 +379,7 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   if (!drafted.findings?.length && scout?.answers?.length) drafted = { ...drafted, findings: scout.answers.map((a) => ({ question: a.question, answer: a.answer, evidence: a.evidence, verified: a.verified })) };
   const checked = validateSpecPaths(drafted, tree);
   for (const n of checked.notes) deps.log(`spec ${wo.id}: ${n}`);
-  const spec = checked.spec;
-  const artifact = deps.store.putArtifact(wo.id, ARTIFACT.spec, spec, { schema: SpecSchema });
+  const { artifact, spec } = store(checked.spec);
   if (spec.openQuestions.length > 0) return { type: "spec_has_open_questions", payload: { questions: spec.openQuestions }, actor: "model", usage: res.usage };
   return { type: "spec_drafted", payload: { specVersion: artifact.version }, actor: "model", usage: res.usage };
 };

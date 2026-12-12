@@ -196,7 +196,7 @@ export interface RebaseResult {
  * Rebase the worktree's branch onto `newBase`. On conflict the rebase is aborted so the worktree is left exactly
  * as before (clean, on its branch, usable) and the conflicting paths are reported.
  */
-export function rebaseOnto(wt: string, newBase: string): RebaseResult {
+export function rebaseOnto(wt: string, newBase: string, upstream?: string): RebaseResult {
   const target = resolveRef(wt, newBase);
   const before = headSha(wt);
   const dirty = leftovers(wt);
@@ -204,7 +204,9 @@ export function rebaseOnto(wt: string, newBase: string): RebaseResult {
     return { ok: false, conflicts: [], head: before, error: `worktree has uncommitted changes (${dirty.length} entries); commitAll first` };
   }
   const env = { ...IDENTITY_ENV, GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true", GIT_TERMINAL_PROMPT: "0" };
-  const r = tryGit(wt, ["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", "rebase", "--no-verify", target], env);
+  // With `upstream`: replay only the commits after it (a stacked branch moving to its parent's new head or to main).
+  const args = upstream ? ["rebase", "--no-verify", "--onto", target, upstream] : ["rebase", "--no-verify", target];
+  const r = tryGit(wt, ["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", ...args], env);
   if (r.code === 0) return { ok: true, conflicts: [], head: headSha(wt) };
   const conflicts = tryGit(wt, ["diff", "--name-only", "--diff-filter=U", "-z"]).stdout.split("\0").filter(Boolean).map(posix).sort();
   const abort = tryGit(wt, ["rebase", "--abort"], env);

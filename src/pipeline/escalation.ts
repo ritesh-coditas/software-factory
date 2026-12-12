@@ -43,7 +43,7 @@ export function advise(woId: string, reason: string, resumeState: string, counte
       return {
         id: "tests-broken",
         actions: [
-          "The required gates fail only inside the locked acceptance tests (type/lint/import errors), which no coder may edit. Another implementation round cannot fix this.",
+          "The locked acceptance tests themselves are the problem (errors only inside them, or they pass only on code laid out against the repository's formatter), and no coder may edit them. Another implementation round cannot fix this.",
           `Re-author the tests: \`${resume("test_authoring")} --note "<what was wrong with the tests>"\`.`,
         ],
       };

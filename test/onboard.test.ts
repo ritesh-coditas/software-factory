@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { buildRepoMap, defaultRepoId, listRepos, loadRepoConfig, onboardRepo, repoConfigPath, type CommandRunner } from "../src/onboard/index.ts";
+import { buildRepoMap, defaultRepoId, listRepos, loadRepoConfig, onboardRepo, repoConfigPath, saveRepoConfig, type CommandRunner } from "../src/onboard/index.ts";
 import { RepoConfigSchema } from "../src/schemas/index.ts";
 import { buildRepo, NOTEST_HISTORY, type Commit } from "./eval-fixture.ts";
 
@@ -90,6 +90,25 @@ describe("detection (no baseline)", () => {
     const off = await onboardRepo({ sourcePath: dir, dataDir: dataDir(), lintFix: null });
     expect(off.commands.lintFix).toBeUndefined();
     await expect(onboardRepo({ sourcePath: dir, dataDir: dataDir(), lintFix: "npx eslint --fix ." })).rejects.toThrow(/must contain \{files\}/);
+  });
+
+  it("re-onboarding keeps the approved brief and says so", async () => {
+    const { dir } = client(files({ "package.json": pkg({ devDependencies: { vitest: "^1" }, scripts: { test: "vitest run" } }), "package-lock.json": "{}", "test/a.test.ts": "export {};\n" }));
+    const dd = dataDir();
+    const first = await onboardRepo({ sourcePath: dir, dataDir: dd });
+    saveRepoConfig(dd, { ...first, brief: "## Layout\n- approved" });
+    const again = await onboardRepo({ sourcePath: dir, dataDir: dd });
+    expect(again.brief).toBe("## Layout\n- approved");
+    expect(again.warnings.some((w) => /kept the existing repository brief/.test(w))).toBe(true);
+  });
+
+  it("formatter: detected only when the repo is configured for one (Prettier config, black, ruff format, Go)", async () => {
+    const base = { "package.json": pkg({ devDependencies: { vitest: "^1", prettier: "^3" }, scripts: { test: "vitest run" } }), "package-lock.json": "{}", "test/a.test.ts": "export {};\n" };
+    expect((await detect(base)).commands.format).toBeUndefined(); // a dependency alone may be transitive tooling
+    expect((await detect({ ...base, ".prettierrc": "{}" })).commands.format).toBe("npx prettier --write --ignore-unknown --log-level warn {files}");
+    expect((await detect({ ...base, "prettier.config.mjs": "export default {}\n" })).commands.format).toMatch(/prettier --write/);
+    expect((await detect({ "pyproject.toml": "[tool.black]\nline-length = 100\n", "test_a.py": "def test_a():\n    pass\n" })).commands.format).toBe("black -q {files}");
+    expect((await detect({ "go.mod": "module x\n\ngo 1.22\n", "a.go": "package x\n" })).commands.format).toBe("gofmt -w {files}");
   });
 
   it("package manager from lockfile and jest/mocha templates", async () => {

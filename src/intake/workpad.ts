@@ -31,6 +31,7 @@ const MEANING: Record<WoState, string> = {
   done: "merged; this work order is finished",
   escalated: "the factory is stuck and needs a human",
   cancelled: "cancelled; nothing more will happen",
+  absorbed: "folded into another work order (an amendment to it, or a duplicate); follow that one",
 };
 
 function nextSteps(wo: WorkOrder, events: EventRecord[], hint?: string): string[] {

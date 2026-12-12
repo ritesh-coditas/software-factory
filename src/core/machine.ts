@@ -38,23 +38,24 @@ export class IllegalTransition extends Error {
 
 /** Static edge table: which events are valid in which state, and where they lead (before budget guards). */
 export const EDGES: Record<WoState, Partial<Record<EventType, WoState>>> = {
-  created: { started: "triage" },
-  triage: { triage_completed: "spec_drafting" /* or decomposition: handled in decide() */ },
-  awaiting_decomposition_approval: { decomposition_approved: "split", decomposition_rejected: "triage" },
+  created: { started: "triage", amend_requested: "created" },
+  triage: { triage_completed: "spec_drafting" /* or decomposition: handled in decide() */, absorbed: "absorbed", amend_requested: "triage" },
+  awaiting_decomposition_approval: { decomposition_approved: "split", decomposition_rejected: "triage", amend_requested: "triage" },
   split: {},
-  spec_drafting: { spec_drafted: "awaiting_spec_approval", spec_has_open_questions: "escalated" },
-  awaiting_spec_approval: { spec_approved: "test_authoring", spec_rejected: "spec_drafting" },
-  test_authoring: { tests_authored: "exploring", tests_invalid: "test_authoring", tests_untestable: "spec_drafting" },
-  exploring: { exploration_completed: "planning" },
-  planning: { plan_validated: "implementing", plan_invalid: "planning" },
-  implementing: { implementation_completed: "integrating", implementation_failed: "escalated" },
-  integrating: { integration_passed: "reviewing", integration_failed: "implementing" },
-  reviewing: { review_passed: "delivering", review_rework: "implementing", review_escalated: "escalated" },
-  delivering: { delivered: "awaiting_merge" },
-  awaiting_merge: { merged: "done", merge_rejected: "implementing" },
+  spec_drafting: { spec_drafted: "awaiting_spec_approval", spec_has_open_questions: "escalated", amend_requested: "spec_drafting" },
+  awaiting_spec_approval: { spec_approved: "test_authoring", spec_rejected: "spec_drafting", amend_requested: "spec_drafting" },
+  test_authoring: { tests_authored: "exploring", tests_invalid: "test_authoring", tests_untestable: "spec_drafting", amend_requested: "spec_drafting" },
+  exploring: { exploration_completed: "planning", amend_requested: "spec_drafting" },
+  planning: { plan_validated: "implementing", plan_invalid: "planning", amend_requested: "spec_drafting" },
+  implementing: { implementation_completed: "integrating", implementation_failed: "escalated", amend_requested: "spec_drafting" },
+  integrating: { integration_passed: "reviewing", integration_failed: "implementing", amend_requested: "spec_drafting" },
+  reviewing: { review_passed: "delivering", review_rework: "implementing", review_escalated: "escalated", amend_requested: "spec_drafting" },
+  delivering: { delivered: "awaiting_merge", amend_requested: "spec_drafting" },
+  awaiting_merge: { merged: "done", merge_rejected: "implementing", amend_requested: "spec_drafting" },
   done: {},
-  escalated: { resume: "triage" /* target decided in decide() */ },
+  escalated: { resume: "triage" /* target decided in decide() */, amend_requested: "spec_drafting" },
   cancelled: {},
+  absorbed: {},
 };
 
 /** `escalate` and `cancel` are valid from every non-terminal state. */
@@ -136,6 +137,12 @@ export function decide(wo: Pick<WorkOrder, "state" | "counters" | "resumeState">
       return escalate(`task ${String(payload.taskId)} failed: ${String(payload.reason)}`);
     case "review_escalated":
       return escalate(String(payload.reason));
+    case "amend_requested": {
+      // New content from a human follow-up: the spec/test loops get a fresh budget, and an escalation is cleared (the
+      // amendment is what a human decided to do about it). Committed work is kept: see docs/FOLLOWUPS.md.
+      const fresh: Counters = { ...counters, specRevisions: 0, testAuthorRetries: 0 };
+      return { to: target, counters: fresh, resumeState: null };
+    }
     default:
       return { to: target, counters };
   }

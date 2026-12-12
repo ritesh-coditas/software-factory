@@ -5,7 +5,7 @@ import { RepoConfigSchema, type CommandCfg, type RepoConfig } from "../schemas/i
 import { detachLinks, linkPaths as linkIntoWorktree, linkProblem, normalizeLinkPath } from "../vcs/index.ts";
 import { detectStack } from "./detect.ts";
 import { buildRepoMap } from "./map.ts";
-import { assertRepoId, saveRepoConfig } from "./store.ts";
+import { assertRepoId, loadRepoConfig, saveRepoConfig } from "./store.ts";
 import { defaultRepoId, resolveSource } from "./source.ts";
 
 export { detectStack, type DetectedStack, type PackageManager } from "./detect.ts";
@@ -138,6 +138,7 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
     commands.lintFix = c;
   } else if (det.lintFix) commands.lintFix = det.lintFix;
   if (det.lintFile && opts.lintFix !== null) commands.lintFile = det.lintFile;
+  if (det.format) commands.format = det.format;
 
   const extraLinks: string[] = [];
   for (const raw of opts.linkPaths ?? []) {
@@ -183,7 +184,12 @@ export async function onboardRepo(opts: OnboardOptions): Promise<RepoConfig> {
     if (c?.baseline === "timeout") warnings.push(`baseline TIMEOUT: ${name} (\`${c.cmd}\`) exceeded ${c.timeoutMs}ms on ${sha7}; raise the timeout or fix the hang`);
   }
 
+  // Re-onboarding the same repository keeps its human-approved brief (it describes the repo, not this onboarding run);
+  // `intent brief <repo> --clear` removes it explicitly.
+  const previousBrief = loadRepoConfig(opts.dataDir, repoId)?.brief;
+  if (previousBrief) warnings.push(`kept the existing repository brief (${previousBrief.split("\n").length} lines); review it with intent brief ${repoId} --show, or regenerate it with intent brief ${repoId}`);
   const config = RepoConfigSchema.parse({
+    ...(previousBrief ? { brief: previousBrief } : {}),
     repoId,
     name: path.basename(src.sourcePath),
     sourcePath: src.sourcePath,

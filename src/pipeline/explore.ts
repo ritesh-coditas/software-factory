@@ -290,9 +290,13 @@ export const exploreStage: Stage = async ({ deps, wo, repo }): Promise<StageResu
 
   const specArt = deps.store.getArtifact<Spec>(wo.id, ARTIFACT.spec, undefined, { schema: SpecSchema });
   if (!specArt) return { type: "escalate", payload: { reason: "exploring: no spec artifact" } };
-  const spec = specArt.body;
   const tests = deps.store.getArtifact<AcceptanceTestsArtifact>(wo.id, ARTIFACT.acceptanceTests)?.body;
   if (!tests) return { type: "escalate", payload: { reason: "exploring: no acceptance_tests artifact" } };
+  // Amendment: only the NEW criteria need code; the kept ones are implemented already (see followup.ts).
+  const delta = tests.delta && tests.specVersion === specArt.version ? tests.delta : undefined;
+  if (delta && delta.added.length === 0) return { type: "exploration_completed", payload: { skipped: true } };
+  const spec = delta ? { ...specArt.body, acceptance: specArt.body.acceptance.filter((a) => delta.added.includes(a.id)) } : specArt.body;
+  const mapTests = delta ? delta.newFiles : tests.files;
 
   const notes = humanNotesBlock(deps, wo.id);
   const key = `spec v${specArt.version} tests ${tests.commitSha} notes ${createHash("sha1").update(notes ?? "").digest("hex").slice(0, 10)}`;
@@ -311,13 +315,13 @@ export const exploreStage: Stage = async ({ deps, wo, repo }): Promise<StageResu
   const files = trackedFiles(integ.path);
   const tree = treeFromFiles(files);
   const aliases = loadAliases((rel) => readIn(integ.path, rel), files.filter((f) => !f.includes("/")));
-  const testSources = tests.files.map((p) => ({ path: p, content: readIn(integ.path, p) ?? "" }));
+  const testSources = mapTests.map((p) => ({ path: p, content: readIn(integ.path, p) ?? "" }));
   const acIds = spec.acceptance.map((a) => a.id);
 
   let pack: string | undefined;
   try {
     const pinned = [
-      ...tests.files,
+      ...mapTests,
       ...spec.affectedAreas,
       ...(spec.findings ?? []).flatMap((f) => f.evidence.map((e) => e.replace(/:\d+(?:-\d+)?$/, ""))),
     ].filter((p) => tree.files.has(p));
@@ -345,7 +349,7 @@ export const exploreStage: Stage = async ({ deps, wo, repo }): Promise<StageResu
     const task: WorkerTask = {
       id: "explore",
       cwd: integ.path,
-      goal: exploreGoal(wo, spec, tests.files, notes, feedback),
+      goal: exploreGoal(wo, spec, mapTests, notes, feedback),
       mode: "explore",
       filesWhitelist: [],
       protectedFiles: ["**"],

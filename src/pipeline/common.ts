@@ -4,6 +4,7 @@ import { ensureGoldenEnv, envLinkSpec, type GoldenEnv } from "./envsetup.ts";
 import { createWorktree, ensureRepoCache, refreshRepoCache, type LinkSpec, type WorktreeRef } from "../vcs/index.ts";
 import type { RepoConfig, WorkOrder } from "../schemas/index.ts";
 import type { Attempt } from "../store/index.ts";
+import { continuationOf, manifestChanged, stackPoint } from "./followup.ts";
 import { addUsage, ARTIFACT, ZERO_USAGE, type BaseArtifact, type ModelRef, type PipelineDeps, type Usage } from "./types.ts";
 
 export const INTEGRATION_TASK = "integration";
@@ -19,10 +20,21 @@ export function cachePathFor(deps: PipelineDeps, repoId: string): string {
  */
 export function pinBase(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): BaseArtifact {
   const existing = deps.store.getArtifact<BaseArtifact>(wo.id, ARTIFACT.base);
-  if (existing) return existing.body;
+  const continues = continuationOf(deps, wo.id);
+  // A continuation re-stacks while it has no acceptance tests yet (its target moved on: delivered, fixed up, merged).
+  const restack = continues !== undefined && !deps.store.getArtifact(wo.id, ARTIFACT.acceptanceTests);
+  if (existing && !restack) return existing.body;
   const cache = ensureRepoCache(repo.sourcePath, deps.paths.cacheRoot, repo.repoId);
   const fresh = refreshRepoCache(cache.path);
-  const body: BaseArtifact = { baseSha: fresh.headSha, defaultBranch: fresh.defaultBranch, cache: cache.path };
+  let body: BaseArtifact = { baseSha: fresh.headSha, defaultBranch: fresh.defaultBranch, cache: cache.path };
+  if (continues) {
+    const at = stackPoint(deps, continues, cache.path);
+    if (at && at.sha !== fresh.headSha) {
+      body = { ...body, baseSha: at.sha, stackedOn: { woId: continues, sha: at.sha, ref: at.ref }, ...(manifestChanged(cache.path, fresh.headSha, at.sha) ? {} : { envSha: fresh.headSha }) };
+    }
+  }
+  if (existing && existing.body.baseSha === body.baseSha) return existing.body;
+  if (existing) deps.log(`${wo.id}: base re-stacked on ${continues} (${existing.body.baseSha.slice(0, 8)} -> ${body.baseSha.slice(0, 8)})`);
   deps.store.putArtifact(wo.id, ARTIFACT.base, body);
   return body;
 }
@@ -48,7 +60,8 @@ export function linkSpecFor(repo: RepoConfig, env?: GoldenEnv): LinkSpec | undef
 export function envFor(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): GoldenEnv | undefined {
   if (repo.envMode !== "install" || !repo.setupCmd) return undefined;
   const base = pinBase(deps, wo, repo);
-  const env = ensureGoldenEnv(deps, repo, base.cache, base.baseSha);
+  // A stacked base whose dependency manifests equal the default tip's reuses that environment (no second install).
+  const env = ensureGoldenEnv(deps, repo, base.cache, base.envSha ?? base.baseSha);
   if (!deps.store.getArtifact(wo.id, ENV_ARTIFACT)) deps.store.putArtifact(wo.id, ENV_ARTIFACT, { baseSha: env.baseSha, toolchain: env.toolchain, links: env.links, warnings: env.warnings, setupCmd: env.setupCmd, setupMs: env.setupMs });
   return env;
 }

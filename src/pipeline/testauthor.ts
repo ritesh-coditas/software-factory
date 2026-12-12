@@ -18,6 +18,7 @@ import { ARTIFACT, type AcceptanceTestsArtifact, type ModelRef, type PipelineDep
 import { Type } from "typebox";
 import type { WorkerTask } from "../worker/types.ts";
 import { domTestingNote, hasDomTesting } from "./testtiers.ts";
+import { specDeltaFor } from "./followup.ts";
 
 /** Artifact kind: one entry per test-author attempt (files, command, output tail, red class), used for retry prompts and audit. */
 export const TEST_ATTEMPT_ARTIFACT = "test_attempt";
@@ -58,6 +59,7 @@ Rules:
 - Create NEW test files only. Never reuse the name of an existing file. Put them in the existing test directory, with the same folder and file-name suffix as the example tests, so the command below actually runs them.
 - Assert ONLY what the criterion says. Never forbid or require anything about unrelated existing code (other links, other screens, other routes): a correct change must be able to pass your tests without breaking today's working behaviour.
 - Prefer calling real functions over regex checks on source text. If you must read a source file as text, match only the one element the criterion names (for example the line with the button's label), never every string in the file.
+- A source-text check must not depend on layout: the repository's formatter decides line breaks and indentation. Match tokens with \\s* between them; never anchor on line starts (^), exact line breaks or indentation, and never cut out a function by searching for the first line that starts with "}".
 - If "Scout findings" are given, they were copied from the real code: use exactly those file paths and line anchors. Never read, list or import a path that appears neither there nor in the repository context; never guess a file name.
 - No network, no randomness, no sleeping, no secrets.`;
 
@@ -169,8 +171,55 @@ function trackedFiles(cwd: string): string[] {
 
 /** Put the integration worktree back at the pinned base: no authored files, no stray output. */
 function resetToBase(integ: Integration): void {
-  tryGit(integ.path, ["reset", "-q", "--hard", integ.baseSha]);
+  resetTo(integ, integ.baseSha);
+}
+
+/** Put the integration worktree back at `sha` (the base, or in amendment mode the head that holds the work so far). */
+function resetTo(integ: Integration, sha: string): void {
+  tryGit(integ.path, ["reset", "-q", "--hard", sha]);
   tryGit(integ.path, ["clean", "-fdq"]);
+}
+
+/** AC ids a test file names. */
+export const acIdsInText = (content: string): string[] => [...new Set(content.match(/(?<![\w-])AC-\d+(?!\d)/g) ?? [])];
+
+/**
+ * Amendment ("delta") mode: the work order was amended after its tests (and maybe code) were committed. Tests are written
+ * only for the ADDED criteria, on top of the integration head (red on the code as it is now); files whose criteria were
+ * all removed are deleted (committed first), files that mix kept and removed criteria must be edited, the rest stay locked.
+ */
+export interface DeltaMode {
+  fullSpec: Spec;
+  added: string[];
+  removed: string[];
+  kept: string[];
+  /** Locked test files left untouched. */
+  keptFiles: string[];
+  /** Files that test kept AND removed criteria: the author must delete the removed criteria's tests from them. */
+  mixed: string[];
+  deleted: string[];
+  /** Integration head the new tests must be red on. */
+  redOn: string;
+}
+
+/** Problems with the edits of mixed files (removed criteria still tested, kept criteria dropped, mixed file deleted). */
+export function mixedFileProblems(delta: Pick<DeltaMode, "mixed" | "removed" | "kept">, read: (p: string) => string | undefined, original: (p: string) => string | undefined): string[] {
+  const out: string[] = [];
+  const removed = new Set(delta.removed);
+  for (const f of delta.mixed) {
+    const now = read(f);
+    if (now === undefined) {
+      out.push(`"${f}" was deleted, but it also tests kept criteria: only remove the tests of ${delta.removed.join(", ")} from it`);
+      continue;
+    }
+    const before = acIdsInText(original(f) ?? "");
+    const ids = acIdsInText(now);
+    const still = ids.filter((id) => removed.has(id));
+    if (still.length) out.push(`"${f}" still tests removed criteria ${still.join(", ")}: delete those tests (the criteria were removed by the amendment)`);
+    const lost = before.filter((id) => delta.kept.includes(id) && !ids.includes(id));
+    if (lost.length) out.push(`"${f}" no longer tests kept criteria ${lost.join(", ")}: keep their tests exactly as they were`);
+  }
+  return out;
 }
 
 /** After the red run: undo anything the test run changed except the authored files (snapshots, caches, outputs). */
@@ -402,6 +451,8 @@ export interface VerifyCtx {
   targets: string[];
   base: BaseGates;
   woId: string;
+  /** Amendment mode (see DeltaMode); undefined for a normal first authoring. */
+  delta?: DeltaMode;
 }
 
 export type VerifiedTests =
@@ -415,16 +466,44 @@ export type VerifiedTests =
  * an agent session keeps its files so it can fix them in place.
  */
 export async function verifyAuthoredTests(ctx: VerifyCtx, raw: TestFile[], opts: { resetOnFail: boolean }): Promise<VerifiedTests> {
-  const { deps, repo, spec, integ, existing, aliases, targets, base } = ctx;
+  const { deps, repo, spec, integ, existing, aliases, targets, base, delta } = ctx;
   const fail = (reason: string, attempt: Omit<TestAttempt, "reason">): VerifiedTests => {
-    if (opts.resetOnFail) resetToBase(integ);
+    if (opts.resetOnFail) resetTo(integ, delta?.redOn ?? integ.baseSha);
     return { ok: false, reason, attempt };
   };
+  // 0. Amendment mode: edited mixed files are checked on their own; only NEW files go through the authoring checks.
+  let edited: TestFile[] = [];
+  const norm = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "");
+  if (delta) {
+    const locked = new Set([...delta.keptFiles, ...delta.deleted]);
+    const touchedLocked = raw.filter((f) => locked.has(norm(f.path)));
+    if (touchedLocked.length) return { ok: false, reason: `harness check failed: ${touchedLocked.map((f) => `"${f.path}" is a locked acceptance test of a kept criterion: do not submit or change it`).join("; ")}`, attempt: { files: raw } };
+    edited = raw.filter((f) => delta.mixed.includes(norm(f.path))).map((f) => ({ ...f, path: norm(f.path) }));
+    raw = raw.filter((f) => !delta.mixed.includes(norm(f.path)));
+    const mixedIssues = mixedFileProblems(delta, (p) => readFileIn(integ.path, p), (p) => {
+      const r = tryGit(integ.path, ["show", `${delta.redOn}:${p}`]);
+      return r.code === 0 ? r.stdout : undefined;
+    });
+    if (mixedIssues.length) return { ok: false, reason: `harness check failed: ${mixedIssues.join("; ")}`, attempt: { files: [...raw, ...edited] } };
+    if (raw.length === 0 && spec.acceptance.length === 0) {
+      const editedPaths = edited.map((f) => f.path);
+      const stat0 = editedPaths.length ? await staticGateProblems(deps, repo, integ.path, editedPaths, base) : undefined;
+      if (stat0) return fail(`your edited test files break the repository's ${stat0.gate} (\`${stat0.cmd}\`):\n${clip(stat0.errors, 2000)}`, { files: edited, cmd: stat0.cmd, outputTail: stat0.errors, redClass: "static" });
+      const none = { ok: true, reason: "assertion", detail: "no new criteria: nothing to be red", exitCode: null, outputTail: "(the amendment removed criteria only; no new tests)" } as unknown as RedOnBaseResult;
+      return { ok: true, files: edited, paths: editedPaths, cmd: acceptanceCmd(repo, editedPaths.length ? editedPaths : delta.keptFiles)!, red: none };
+    }
+  }
+  // Amendment mode: an edited mixed file may carry the tests of added criteria too (the natural place for a changed
+  // criterion's new test). Those criteria count as covered, and that file must then be red as well.
+  const editedAdded = edited.filter((f) => acIdsInText(f.content).some((id) => spec.acceptance.some((a) => a.id === id)));
+  const coveredByEdits = new Set(editedAdded.flatMap((f) => acIdsInText(f.content)));
+  const specForNew = coveredByEdits.size ? { ...spec, acceptance: spec.acceptance.filter((a) => !coveredByEdits.has(a.id)) } : spec;
   // 1. Harness checks, before anything touches the disk.
-  const check = checkTestFiles({ files: raw, spec, testDirs: repo.map.testDirs, existing, maxFileChars: deps.config.testAuthor.maxFileChars, aliases, targets });
-  if (!check.ok) return { ok: false, reason: `harness check failed: ${check.violations.join("; ")}`, attempt: { files: raw } };
+  const check = checkTestFiles({ files: raw, spec: specForNew, testDirs: repo.map.testDirs, existing, maxFileChars: deps.config.testAuthor.maxFileChars, aliases, targets });
+  if (!check.ok) return { ok: false, reason: `harness check failed: ${check.violations.join("; ")}`, attempt: { files: [...raw, ...edited] } };
   let files = check.files;
   const paths = files.map((f) => f.path);
+  const redPaths = [...paths, ...editedAdded.map((f) => f.path)];
 
   // 2. Write them on the integration worktree and require "red for the right reason".
   for (const f of files) {
@@ -436,28 +515,29 @@ export async function verifyAuthoredTests(ctx: VerifyCtx, raw: TestFile[], opts:
   const fixedFiles = await autofixAuthoredFiles(deps, repo, integ.path, files);
   if (fixedFiles.changed > 0) deps.log(`test author ${ctx.woId}: lint auto-fix changed ${fixedFiles.changed} of ${files.length} file(s)`);
   files = fixedFiles.files;
-  const cmd = acceptanceCmd(repo, paths)!;
+  const cmd = acceptanceCmd(repo, redPaths)!;
   const tree = treeFromFiles(existing);
-  const plannedModules = new Set(files.flatMap((f) => resolveImports(f.content, f.path, tree, aliases, new Set(spec.newFiles ?? [])).filter((i) => i.planned).map((i) => i.spec)));
+  const plannedModules = new Set([...files, ...editedAdded].flatMap((f) => resolveImports(f.content, f.path, tree, aliases, new Set(spec.newFiles ?? [])).filter((i) => i.planned).map((i) => i.spec)));
   for (const n of spec.newFiles ?? []) plannedModules.add(n);
   const red = await checkRedOnBase({ run: deps.shell, cmd, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs, plannedModules });
   if (!red.ok) return fail(`${red.detail}\n${clip(red.outputTail, 1500)}`, { files, cmd, outputTail: red.outputTail, redClass: red.reason });
 
   // 2b. Every file must be red on its own (a file that already passes asserts nothing new), when the runner takes file args.
-  if (files.length > 1 && repo.commands.testTargeted?.includes("{files}")) {
-    for (const f of files) {
+  if (redPaths.length > 1 && repo.commands.testTargeted?.includes("{files}")) {
+    for (const f of [...files, ...editedAdded]) {
       const one = await checkRedOnBase({ run: deps.shell, cmd: acceptanceCmd(repo, [f.path])!, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs, plannedModules });
       if (one.reason === "not_red") return fail(`"${f.path}" passes on base on its own: it tests nothing new (tautological)`, { files, cmd, outputTail: one.outputTail, redClass: "not_red" });
     }
   }
 
   // 2c. The tests must pass the repo's own static gates wherever the base does: the files are locked afterwards.
-  const stat = await staticGateProblems(deps, repo, integ.path, paths, base, plannedModules);
+  const editedPaths = edited.map((f) => f.path);
+  const stat = await staticGateProblems(deps, repo, integ.path, [...paths, ...editedPaths], base, plannedModules);
   if (stat) {
     const fixNote = fixedFiles.changed > 0 ? `\n${autofixNote(repo.commands.lintFix!, fixedFiles.changedPaths)}` : "";
     return fail(`your test files break the repository's ${stat.gate} (\`${stat.cmd}\`):\n${clip(stat.errors, 2000)}${fixNote}`, { files, cmd: stat.cmd, outputTail: stat.errors, redClass: "static" });
   }
-  return { ok: true, files, paths, cmd, red };
+  return { ok: true, files: [...files, ...edited], paths: [...paths, ...editedPaths], cmd, red };
 }
 
 const GENERIC_SEGMENTS = new Set(["src", "lib", "app", "test", "tests", "unit", "spec", "index", "ts", "tsx", "js", "jsx", "mjs", "py", "the", "e2e", "integration"]);
@@ -539,7 +619,7 @@ Rules:
 - Assert the NEW behaviour the spec asks for, with concrete inputs and exact expected outputs. Never assert today's behaviour; a criterion that only says something stays unchanged cannot fail today: test the new behaviour instead.
 - Import the real code under test (the files the criterion names) with its real export names: open the file and check before importing. You may import exactly the paths listed under "Files the change will create" even though they do not exist yet.
 - Test only what runs in the repository's test environment (if the unit tests run in plain node, test pure functions/config/route data, not rendered DOM).
-- Prefer calling real functions over regex checks on source text; never read a file that does not exist.
+- Prefer calling real functions over regex checks on source text; never read a file that does not exist. A source-text check must not depend on layout (line breaks, indentation, line-start anchors): match tokens with \\s* between them.
 - Assert ONLY what the criterion says; a correct change must pass without breaking unrelated existing behaviour.
 - Create NEW test files only; never modify existing files or source code.
 - If a criterion CANNOT be tested in this repository's test setup (e.g. it needs a rendered screen and the tests cannot render UI), do not keep trying: call submit_result with files: [] and untestable: [{ac, why, suggestion}] (suggest a testable restatement). The criterion goes back to the spec writer.
@@ -577,10 +657,25 @@ async function authorTestsWithAgent(
     .map((g) => repo.commands[g]?.cmd)
     .filter((c): c is string => !!c);
   const notes = humanNotesBlock(deps, wo.id);
+  const d = ctx.delta;
+  const deltaBlock = d
+    ? [
+        "# AMENDMENT MODE: this work order was amended after its first tests (and maybe code) were committed",
+        "The code in this tree ALREADY implements the earlier criteria. Do not test them again.",
+        d.added.length ? `- Write NEW test files ONLY for the new criteria: ${d.added.join(", ")}. They must FAIL now, on the code as it is in this tree.` : "- There are no new criteria: write no new test file.",
+        d.keptFiles.length ? `- Locked tests of kept criteria (${d.kept.join(", ")}), do not touch: ${d.keptFiles.join(", ")}` : "",
+        d.removed.length ? `- Removed criteria: ${d.removed.join(", ")}.${d.deleted.length ? ` Their test files were already deleted: ${d.deleted.join(", ")}.` : ""}` : "",
+        d.mixed.length ? `- EDIT these files: delete only the tests of the removed criteria (${d.removed.join(", ")}), keep every other test unchanged: ${d.mixed.join(", ")}` : "",
+        "- Submit the paths of your new files plus every file you edited.",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : undefined;
   const goal = [
     `# Work request\nTitle: ${wo.title}\n${clip(wo.intent, 4000)}`,
+    ...(deltaBlock ? [deltaBlock] : []),
     ...(notes ? [notes] : []),
-    `# Spec\n${specText(spec)}`,
+    `# Spec\n${specText(d ? d.fullSpec : spec)}`,
     ...(spec.findings?.length ? [`# Verified facts about the code\n${spec.findings.map((f) => `- ${f.question} -> ${f.answer}${f.evidence.length ? ` (evidence: ${f.evidence.join(", ")})` : ""}`).join("\n")}`] : []),
     ...(spec.affectedAreas.length ? [`# Files the change will edit\n${spec.affectedAreas.join("\n")}`] : []),
     ...((() => {
@@ -615,7 +710,7 @@ async function authorTestsWithAgent(
     systemPrompt: AGENT_SYSTEM,
     tools: ["read", "grep", "find", "ls", "write", "edit", "bash"],
     filesWhitelist: whitelist,
-    protectedFiles: existingTests.map((p) => p.replace(/[*?]/g, "?")),
+    protectedFiles: existingTests.filter((p) => !d?.mixed.includes(p)).map((p) => p.replace(/[*?]/g, "?")),
     budget: { maxTurns: cfg.maxTurns, maxTokens: cfg.maxTokens, timeoutMs: cfg.timeoutMs },
     retry: { maxRetries: deps.config.worker.providerRetries, baseDelayMs: deps.config.worker.providerRetryBaseMs },
     ...(repo.commands.lintFile ? { editCheckCmd: repo.commands.lintFile } : {}),
@@ -697,14 +792,50 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
     if (roles.length === 0) return escalate("test author model failed: no test_author model configured");
 
     const integ = ensureIntegration(deps, wo, repo);
-    // The tests must be authored on exactly the base tree: drop anything a previous attempt (or a resumed run) left behind.
-    resetToBase(integ);
+    // Amendment: tests (and maybe code) for an earlier approved spec are committed. Keep them; author only the delta.
+    const prevAcc = deps.store.getArtifact<AcceptanceTestsArtifact>(wo.id, ARTIFACT.acceptanceTests)?.body;
+    const specDelta = prevAcc && prevAcc.specVersion !== specArt.version ? specDeltaFor(deps, wo.id, specArt.version) : undefined;
+    let delta: DeltaMode | undefined;
+    let authorSpec = spec;
+    if (prevAcc && specDelta) {
+      resetTo(integ, "HEAD");
+      const removed = new Set(specDelta.removed);
+      const keptIds = new Set(specDelta.kept);
+      const keptFiles: string[] = [];
+      const mixed: string[] = [];
+      const deleted: string[] = [];
+      for (const f of prevAcc.files) {
+        const text = readFileIn(integ.path, f);
+        if (text === undefined) {
+          deleted.push(f); // deleted by an earlier attempt of this amendment
+          continue;
+        }
+        const ids = acIdsInText(text);
+        const hasRemoved = ids.some((id) => removed.has(id));
+        const hasKept = ids.some((id) => keptIds.has(id));
+        if (hasRemoved && !hasKept) {
+          fs.rmSync(path.join(integ.path, f), { force: true });
+          deleted.push(f);
+        } else if (hasRemoved) mixed.push(f);
+        else keptFiles.push(f);
+      }
+      if (leftovers(integ.path).length > 0) commitAll(integ.path, `factory: drop acceptance tests of removed criteria (${specDelta.removed.join(", ")}) for ${wo.id}`);
+      const added = new Set(specDelta.added);
+      authorSpec = { ...spec, acceptance: spec.acceptance.filter((a) => added.has(a.id)) };
+      delta = { fullSpec: spec, added: specDelta.added, removed: specDelta.removed, kept: specDelta.kept, keptFiles, mixed, deleted, redOn: headSha(integ.path) };
+      deps.log(`test author ${wo.id}: amendment mode on ${delta.redOn.slice(0, 8)}: new tests for ${delta.added.join(", ") || "(none)"}; keep ${keptFiles.join(", ") || "-"}; edit ${mixed.join(", ") || "-"}; deleted ${deleted.join(", ") || "-"}`);
+      if (keptFiles.length === 0 && mixed.length === 0 && authorSpec.acceptance.length === 0) return escalate("amendment removed every acceptance criterion: nothing is left to build or test (cancel the work order instead)");
+    } else {
+      // The tests must be authored on exactly the base tree: drop anything a previous attempt (or a resumed run) left behind.
+      resetToBase(integ);
+    }
     const existing = trackedFiles(integ.path);
     // Static gate status of the pristine base (measured once): authored tests are judged against it below.
     const base = await baseGateStatus(deps, wo.id, repo, integ.path, integ.baseSha);
     const aliases = loadAliases((rel) => readFileIn(integ.path, rel), existing.filter((f) => !f.includes("/")));
     const targets = [...spec.affectedAreas, ...(spec.newFiles ?? []), ...(spec.findings ?? []).flatMap((f) => f.evidence.map((e) => e.replace(/:\d+(?:-\d+)?$/, "")))].filter((t) => !isTestPath(t, repo.map.testDirs));
-    const ctx: VerifyCtx = { deps, repo, spec, integ, existing, aliases, targets, base, woId: wo.id };
+    const ctx: VerifyCtx = { deps, repo, spec: authorSpec, integ, existing, aliases, targets, base, woId: wo.id, ...(delta ? { delta } : {}) };
+    const resetAfterFail = () => resetTo(integ, delta?.redOn ?? integ.baseSha);
 
     const retries = deps.store.listEvents(wo.id).filter((e) => e.type === "tests_invalid").length;
     const primary = roles[retries % roles.length]!;
@@ -714,24 +845,42 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
     // 3. Keep only the authored files, commit them on the integration branch (every candidate inherits them).
     const accept = (v: Extract<VerifiedTests, { ok: true }>, model: string, usage: StageResult["usage"], notes?: string): StageResult => {
       dropRunSideEffects(integ, new Set(v.paths));
-      const commitSha = commitAll(integ.path, `factory: acceptance tests for ${wo.id}`) ?? headSha(integ.path);
+      const commitSha = commitAll(integ.path, `factory: acceptance tests for ${wo.id}${delta ? ` (amendment: ${delta.added.join(", ") || "removals only"})` : ""}`) ?? headSha(integ.path);
       deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { files: v.files, cmd: v.cmd, outputTail: v.red.outputTail, redClass: v.red.reason, model, notes });
-      const body: AcceptanceTestsArtifact = { files: v.paths, cmd: v.cmd, specVersion: specArt.version, commitSha, redEvidence: v.red.outputTail };
+      // Amendment: the locked set is kept + edited + new files, and its command runs all of them.
+      const files = delta ? [...new Set([...delta.keptFiles, ...delta.mixed, ...v.paths])] : v.paths;
+      const cmd = delta ? (acceptanceCmd(repo, files) ?? v.cmd) : v.cmd;
+      const body: AcceptanceTestsArtifact = {
+        files,
+        cmd,
+        specVersion: specArt.version,
+        commitSha,
+        redEvidence: v.red.outputTail,
+        ...(delta
+          ? { delta: { added: delta.added, removed: delta.removed, kept: delta.kept, deletedFiles: delta.deleted, editedFiles: v.paths.filter((p) => delta.mixed.includes(p)), newFiles: v.files.filter((f) => !delta.mixed.includes(f.path) || acIdsInText(f.content).some((id) => delta.added.includes(id))).map((f) => f.path), redOn: delta.redOn } }
+          : {}),
+      };
       deps.store.putArtifact(wo.id, ARTIFACT.acceptanceTests, body);
-      return { type: "tests_authored", payload: { testFiles: v.paths }, actor: "model", usage };
+      return { type: "tests_authored", payload: { testFiles: files }, actor: "model", usage };
     };
+
+    // Amendment with nothing to write (no new criteria, no mixed files): the kept tests are the new locked set.
+    if (delta && delta.added.length === 0 && delta.mixed.length === 0) {
+      const none = { ok: true, reason: "assertion", detail: "no new criteria", exitCode: null, outputTail: "(the amendment removed criteria only; kept tests stay locked)" } as unknown as RedOnBaseResult;
+      return accept({ ok: true, files: [], paths: [], cmd: acceptanceCmd(repo, delta.keptFiles)!, red: none }, "none", undefined);
+    }
 
     if (deps.config.authoring.tests === "agent") {
       const out = await authorTestsWithAgent(ctx, wo, primary, cmdExample);
       recordUsage(deps, wo.id, "test_author", out.model, out.usage, out.verified ? "passed" : "failed");
       if (out.verified) return accept(out.verified, out.model, out.usage);
       if (out.untestable) {
-        resetToBase(integ);
+        resetAfterFail();
         const reason = `the test author reports ${out.untestable.length} criterion/criteria that cannot be tested in this repository's test setup: ${out.untestable.map((u) => u.ac).join(", ")}`;
         deps.log(`test author ${wo.id}: ${reason}; back to the spec`);
         return { type: "tests_untestable", payload: { reason, criteria: out.untestable }, actor: "model", usage: out.usage };
       }
-      resetToBase(integ);
+      resetAfterFail();
       deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { ...(out.lastAttempt ?? { files: [] }), reason: out.reason, model: out.model });
       return { type: "tests_invalid", payload: { reason: out.reason! }, actor: "model", usage: out.usage };
     }
@@ -742,7 +891,7 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       stage: "test_author",
       cwd: integ.path,
       key: `spec v${specArt.version} @ ${integ.baseSha}`,
-      question: testScoutQuestion(wo, spec),
+      question: testScoutQuestion(wo, authorSpec),
     });
 
     const llm = deps.config.llm;
@@ -751,7 +900,7 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       model: primary,
       fallbackModels,
       system: SYSTEM,
-      user: buildPrompt(deps, wo, repo, spec, integ, existing, cmdExample, scout),
+      user: buildPrompt(deps, wo, repo, authorSpec, integ, existing, cmdExample, scout),
       schema: ModelOutput(deps.config.testAuthor.maxFiles),
       schemaDescription: SCHEMA_DESCRIPTION,
       maxRepairs: llm.maxRepairs,

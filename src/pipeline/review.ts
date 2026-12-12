@@ -1,9 +1,11 @@
+import { allPlanTasks } from "./followup.ts";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { candidateKey } from "../models/registry.ts";
 import { PlanSchema, ReviewVerdictSchema, SpecSchema, type Plan, type ReviewVerdict, type Spec } from "../schemas/index.ts";
 import { clip, recordUsage } from "./common.ts";
+import { checkScope } from "../gates/scopeGate.ts";
 import { familyOf, resolveRoles, type ReviewCheck } from "./config.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type ImplementationLedger, type IntegrationArtifact, type ModelRef, type PipelineDeps, type Stage, type StageContext, type StageResult } from "./types.ts";
 
@@ -176,7 +178,10 @@ export const reviewStage: Stage = async (ctx) => {
     if (!integration) return esc("review", "review: no integration artifact for this work order");
     if (!specRaw || !planRaw) return esc("review", "review: spec or plan artifact missing");
     const spec = SpecSchema.parse(specRaw);
-    const plan = PlanSchema.parse(planRaw);
+    const latestPlan = PlanSchema.parse(planRaw);
+    // After a follow-up amendment the latest plan lists only the new tasks; the diff also holds the earlier merged ones.
+    const known = new Set(latestPlan.tasks.map((t) => t.id));
+    const plan = { ...latestPlan, tasks: [...allPlanTasks(deps, wo.id).filter((t) => !known.has(t.id)), ...latestPlan.tasks] };
     const tests = deps.store.getArtifact<AcceptanceTestsArtifact>(wo.id, ARTIFACT.acceptanceTests)?.body;
     const ledger = deps.store.getArtifact<ImplementationLedger>(wo.id, ARTIFACT.ledger)?.body;
     const pinnedTests = [...new Set((ledger?.entries ?? []).flatMap((e) => e.pinnedTests ?? []))];
@@ -228,7 +233,7 @@ export const reviewStage: Stage = async (ctx) => {
       }
       // A weak model contradicting itself must not pass.
       if (verdict === "pass" && findings.some((f) => f.severity === "blocker" || f.severity === "major")) verdict = "rework";
-      const taskIds = [...new Set(res.value.route.taskIds.filter((id) => planIds.has(id)))];
+      const taskIds = routeFindings(findings, res.value.route.taskIds.filter((id) => planIds.has(id)), plan.tasks);
       results.push({ check, model: modelName, verdict, findings, taskIds });
       if (verdict === "fail" || verdict === "human") {
         const summary = findings.map((f) => `${f.file ? `${f.file}: ` : ""}${f.message}`).join("; ") || "no details given";
@@ -258,3 +263,24 @@ export const reviewStage: Stage = async (ctx) => {
     return esc("review", `review failed: ${e instanceof Error ? e.message : String(e)}`);
   }
 };
+
+/**
+ * Which tasks a review rework goes to. A finding that names a file goes to the task(s) allowed to edit that file, whatever
+ * the reviewer routed: a rework task cannot touch files outside its whitelist (a finding routed to a task that may not
+ * edit its file makes the worker report itself blocked, and the work order escalates). The
+ * reviewer's own routing is used for findings without a file, or naming a file no task owns.
+ */
+export function routeFindings(findings: ReadonlyArray<{ file?: string }>, modelIds: readonly string[], tasks: ReadonlyArray<{ id: string; filesWhitelist: readonly string[] }>): string[] {
+  const out = new Set<string>();
+  let useModel = findings.length === 0;
+  for (const f of findings) {
+    const file = f.file?.replace(/\\/g, "/").replace(/^\.\//, "");
+    const owners = file ? tasks.filter((t) => checkScope({ changed: [file], whitelist: t.filesWhitelist }).ok).map((t) => t.id) : [];
+    // Several tasks may own the file: keep the reviewer's pick among them; reroute only when it picked none of them.
+    const picked = owners.filter((id) => modelIds.includes(id));
+    if (owners.length) (picked.length ? picked : owners).forEach((id) => out.add(id));
+    else useModel = true;
+  }
+  if (useModel) modelIds.forEach((id) => out.add(id));
+  return [...out];
+}

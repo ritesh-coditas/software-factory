@@ -376,7 +376,7 @@ export class Store {
       const at = this.ts();
       const resumeState = decision.resumeState !== undefined ? decision.resumeState : wo.resumeState;
       // Reason is set on entering `escalated` and cleared on resume; otherwise left as-is (audit).
-      const escalationReason = decision.to === "escalated" ? (decision.escalationReason ?? "unspecified") : type === "resume" ? null : wo.escalationReason;
+      const escalationReason = decision.to === "escalated" ? (decision.escalationReason ?? "unspecified") : type === "resume" || (type === "amend_requested" && wo.state === "escalated") ? null : wo.escalationReason;
       const kind = decision.kind ?? wo.kind;
       const size = decision.size ?? wo.size ?? null;
       const newVersion = wo.version + 1;
