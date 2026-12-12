@@ -29,6 +29,10 @@ import { withPathLock } from "../src/vcs/lock.ts";
 import { validatePlan } from "../src/schemas/index.ts";
 import { routeFindings } from "../src/pipeline/review.ts";
 import { acceptancePassesUnformatted, formatChanged } from "../src/pipeline/implement.ts";
+import { importSpecifiers, repoPathRefs, resolveImport } from "../src/pipeline/testrefs.ts";
+import { MAX_FREE_TRANSIENT, trailingTransient } from "../src/pipeline/testauthor.ts";
+import { decide } from "../src/core/machine.ts";
+import { keepFormattingNear } from "../src/pipeline/formatscope.ts";
 import { execFileSync } from "node:child_process";
 import { makeFixture, type Fixture } from "./helpers/pipelineFixture.ts";
 
@@ -172,6 +176,44 @@ describe("relation: validation and stable criterion ids (pure)", () => {
     expect(await acceptancePassesUnformatted({ shell: never }, dir, { sha: pre, files: ["a.ts"] }, "test", 1000)).toBe(false);
     expect(g("status", "--porcelain").trim()).toBe("");
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+  it("test checks: comments are not imports; a relative path to a real repo file counts as exercising it", () => {
+    const content = [
+      "import fs from 'node:fs'",
+      "// Look for: import { x } from './dues-format'",
+      "/* import { y } from './gone' */",
+      "const p = path.resolve(__dirname, '../../src/app/Screen.tsx')",
+      "const q = '../nowhere/else.ts'",
+    ].join("\n");
+    expect(importSpecifiers(content, "tests/unit/a.test.ts")).toEqual(["node:fs"]);
+    const tree = { files: new Set(["src/app/Screen.tsx"]), dirs: new Set(["src", "src/app", "tests", "tests/unit"]) };
+    const refs = repoPathRefs(content, tree as never);
+    expect(refs.files).toEqual(["src/app/Screen.tsx"]);
+    expect(refs.missing).toEqual([]);
+    const raw = resolveImport("../../src/app/Screen.tsx?raw", "tests/unit/a.test.ts", tree as never);
+    expect(raw).toMatchObject({ path: "src/app/Screen.tsx", exists: true, spec: "../../src/app/Screen.tsx?raw" });
+  });
+  it("transient test-author failures do not use the retry budget, and only a bounded run of them is free", () => {
+    const wo = { state: "test_authoring", resumeState: null, counters: { rework: 0, integrationRetries: 0, testAuthorRetries: 3, specRevisions: 0 } } as never;
+    expect(decide(wo, "tests_invalid", { reason: "net", transient: true }).to).toBe("test_authoring");
+    expect(decide(wo, "tests_invalid", { reason: "bad test" }).to).toBe("escalated");
+    const ev = (type: string, transient?: boolean) => ({ type, payload: transient ? { transient } : {} });
+    expect(trailingTransient([ev("tests_invalid"), ev("tests_invalid", true), ev("tests_invalid", true)])).toBe(2);
+    expect(trailingTransient([ev("tests_invalid", true), ev("resume"), ev("tests_invalid", true)])).toBe(1);
+    expect(MAX_FREE_TRANSIENT).toBeGreaterThan(0);
+  });
+  it("keepFormattingNear keeps formatter changes only where the worker changed lines", () => {
+    const base = ["const a = [1,2]", "", "function f() {", "  return 1", "}", "", "const z = [3,4]", ""].join("\n");
+    // the worker changes f's body only; a and z are old unformatted code
+    const worker = ["const a = [1,2]", "", "function f() {", "  return   2", "}", "", "const z = [3,4]", ""].join("\n");
+    const formatted = ["const a = [1, 2]", "", "function f() {", "  return 2", "}", "", "const z = [3, 4]", ""].join("\n");
+    expect(keepFormattingNear(base, worker, formatted)).toBe(["const a = [1,2]", "", "function f() {", "  return 2", "}", "", "const z = [3,4]", ""].join("\n"));
+    // new file: all formatting kept; nothing changed by the worker near the drift: worker text kept
+    expect(keepFormattingNear(undefined, worker, formatted)).toBe(formatted);
+    // the worker appends a function: its formatting is kept, the old code is not touched
+    const w2 = base + "\nfunction g( ) {return 3}\n";
+    const f2 = formatted.replace("  return 2", "  return 1") + "\nfunction g() {\n  return 3\n}\n";
+    expect(keepFormattingNear(base, w2, f2)).toBe(base + "\nfunction g() {\n  return 3\n}\n");
   });
   it("withPathLock serialises and takes over a stale lock", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-"));

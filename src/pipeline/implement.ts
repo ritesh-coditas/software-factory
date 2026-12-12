@@ -9,6 +9,7 @@ import { matchesAny } from "../worker/scope.ts";
 import { scoutArtifact, type ScoutReport } from "./scout.ts";
 import { isTestPath } from "./testauthor.ts";
 import { renderTestCmd } from "../eval/testcmd.ts";
+import { keepFormattingNear } from "./formatscope.ts";
 import { loadExploration } from "./explore.ts";
 import { branchName, changedFiles, commitAll, createWorktree, diffStat, headSha, listWorktrees, removeWorktree } from "../vcs/index.ts";
 import { IDENTITY_ENV, rmDir, samePath, tryGit } from "../vcs/util.ts";
@@ -351,7 +352,10 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
 
     let entry: LedgerEntry | undefined;
     let mergeError: string | undefined;
-    if (!ranked[0]!.disqualified) {
+    // Acceptance is advisory per task but required at integration: a winner whose locked tests pass only on code the
+    // repository's formatter rejects would fail integration and come straight back. Stop it here (tests_broken below).
+    const layoutBlocked = !ranked[0]!.disqualified && !!byId.get(ranked[0]!.candidate.id)!.layoutDependentTests;
+    if (!ranked[0]!.disqualified && !layoutBlocked) {
       const win = byId.get(ranked[0]!.candidate.id)!;
       const merged = mergeWinner(u.integ.path, win.branch);
       if (merged.ok) entry = { taskId: w.id, branch: win.branch, mergedSha: merged.sha, candidateId: win.candId, model: win.modelName, rounds: round };
@@ -660,8 +664,10 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   try {
     commitAll(out.wtPath, `factory: ${w.id} ${candId}`);
     // The repo's own formatter on the files this candidate changed (whitelisted, not locked tests): layout follows the
-    // house style instead of the model's, so reviewers do not send the change back for formatting drift.
-    const formatted = await formatChanged(deps, u.repo, out.wtPath, changedFiles(out.wtPath, baseSha), w.whitelist, acceptance.files);
+    // house style instead of the model's, so reviewers do not send the change back for formatting drift. Only lines
+    // that differ from the WORK ORDER's base are formatted (not the candidate's start: a rework restoring old code
+    // must not have it re-formatted), so older unformatted code never shows up in the diff.
+    const formatted = await formatChanged(deps, u.repo, out.wtPath, changedFiles(out.wtPath, baseSha), w.whitelist, acceptance.files, (f) => fileAt(out.wtPath, u.integ.baseSha, f));
     if (formatted.length) {
       preFormat = { sha: headSha(out.wtPath), files: formatted };
       commitAll(out.wtPath, `factory: ${w.id} ${candId} format`);
@@ -884,6 +890,8 @@ export async function formatChanged(
   changed: readonly string[],
   whitelist: readonly string[],
   lockedTests: readonly string[],
+  /** The file as it was on the base (undefined: new file). Given: formatting is kept only where the worker changed lines. */
+  baseOf?: (file: string) => string | undefined,
 ): Promise<string[]> {
   const t = repo.commands.format;
   if (!t || !t.includes("{files}")) return [];
@@ -899,11 +907,24 @@ export async function formatChanged(
   }
   return files.filter((f) => {
     try {
-      return fs.readFileSync(path.join(cwd, f), "utf8") !== before.get(f);
+      const p = path.join(cwd, f);
+      let now = fs.readFileSync(p, "utf8");
+      if (baseOf && now !== before.get(f)) {
+        const scoped = keepFormattingNear(baseOf(f), before.get(f)!, now);
+        if (scoped !== now) fs.writeFileSync(p, scoped);
+        now = scoped;
+      }
+      return now !== before.get(f);
     } catch {
       return false;
     }
   });
+}
+
+/** A file as checked out at `sha` (eol/filters applied like a checkout); undefined when it did not exist there. */
+export function fileAt(cwd: string, sha: string, file: string): string | undefined {
+  const r = tryGit(cwd, ["cat-file", "--filters", `${sha}:${file}`]);
+  return r.code === 0 ? r.stdout : undefined;
 }
 
 /**
