@@ -78,9 +78,8 @@ export class ActivityLog {
     try {
       const st = fs.statSync(file);
       if (st.size > MAX_FILE_BYTES) {
-        // Never overwrite or delete history: move it to logs/archive/ under a unique, timestamped name.
-        const dir = path.join(path.dirname(file), "archive");
-        fs.mkdirSync(dir, { recursive: true });
+        // Never overwrite or delete history: keep it next to the live file under a unique, timestamped name.
+        const dir = path.dirname(file);
         const stamp = this.now().toISOString().replace(/[:.]/g, "-");
         const base = path.basename(file, path.extname(file));
         let target = path.join(dir, `${base}-${stamp}${path.extname(file)}`);

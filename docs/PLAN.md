@@ -47,7 +47,7 @@ Research (Multica RE docs in `docs/`, gstack, Symphony, LoopForge, Gas Town, Sup
 Escalation ladder (Gas Town): budget/K exhausted, spec ambiguity, baseline broken, repeated failure class → ticket comment w/ summary + `needs-human` label.
 
 ## Architecture (pnpm monorepo, Node ≥22.19, TS)
-New project dir: `C:\Users\Coditas-Admin\Documents\ai\factory`
+New project dir: `<your checkout of this repo>`
 | Package | Responsibility | Borrowed from |
 |---|---|---|
 | `packages/schemas` | zod: WorkOrder, Spec, Plan, Task, GateResult, Receipt, Event | LoopForge gate schema |
