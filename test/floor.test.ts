@@ -570,3 +570,15 @@ describe("secrets and wiring", () => {
     expect(fs.existsSync(path.join(dataDir, "floor"))).toBe(false);
   });
 });
+
+describe("reporter standby takeover", () => {
+  it("a reporter that found the lock taken takes over once the owner releases it", async () => {
+    const { acquireLock, releaseLock, lockPath } = await import("../src/reporting/state.ts");
+    expect(acquireLock(dataDir, "other-owner", Date.now())).toBe(true);
+    const e = engineFor({ standbyMs: 20 });
+    expect(e.start()).toBe(false);
+    releaseLock(dataDir, "other-owner");
+    await new Promise((r) => setTimeout(r, 200));
+    expect(JSON.parse(fs.readFileSync(lockPath(dataDir), "utf8")).owner).not.toBe("other-owner");
+  });
+});

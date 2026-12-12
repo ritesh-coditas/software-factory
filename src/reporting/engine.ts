@@ -25,6 +25,8 @@ export interface EngineOptions {
   dbPath?: string;
   heartbeatMs?: number;
   pollMs?: number;
+  /** How often a reporter that found the lock taken retries it (default 10 s). */
+  standbyMs?: number;
   maxPerMin?: number;
   timeoutMs?: number;
   fetchFn?: FetchFn;
@@ -58,6 +60,7 @@ export class FloorEngine {
   private heartbeatTimer?: ReturnType<typeof setInterval>;
   private pollTimer?: ReturnType<typeof setInterval>;
   private lockTimer?: ReturnType<typeof setInterval>;
+  private standbyTimer?: ReturnType<typeof setInterval>;
   private notifyTimer?: ReturnType<typeof setTimeout>;
   private polling = false;
   private lastKey = "";
@@ -89,7 +92,25 @@ export class FloorEngine {
   /** Returns false when another process already owns reporting for this data dir (this one then stays passive). */
   start(): boolean {
     this.owning = acquireLock(this.o.dataDir, this.owner, this.nowMs());
-    if (!this.owning) return false;
+    if (!this.owning) {
+      // Stand by: when the owning process exits (it releases the lock) or dies (the lock goes stale), take over. Without
+      // this, a dashboard started while a CLI run held the lock never reported, even after that run had ended.
+      this.standbyTimer = setInterval(() => {
+        if (!acquireLock(this.o.dataDir, this.owner, this.nowMs())) return;
+        clearInterval(this.standbyTimer);
+        this.standbyTimer = undefined;
+        this.owning = true;
+        this.sender.log("reporter lock was free: taking over reporting");
+        this.begin();
+      }, this.o.standbyMs ?? 10_000);
+      (this.standbyTimer as { unref?: () => void }).unref?.();
+      return false;
+    }
+    this.begin();
+    return true;
+  }
+
+  private begin(): void {
     this.db = openReadOnly(this.o.dbPath ?? path.join(this.o.dataDir, "factory.db"));
     this.state = loadState(this.o.dataDir) ?? this.initState();
     this.usage = new UsageTotals(ledgerPath(this.o.dataDir), this.state.startedAt);
@@ -102,12 +123,11 @@ export class FloorEngine {
       if (!acquireLock(this.o.dataDir, this.owner, this.nowMs())) this.sender.log("lost the reporter lock to another process; still sending (it will stop being refreshed)");
     }, 10_000);
     for (const t of [this.pollTimer, this.heartbeatTimer, this.lockTimer]) (t as { unref?: () => void }).unref?.();
-    return true;
   }
 
   async stop(): Promise<void> {
-    for (const t of [this.pollTimer, this.heartbeatTimer, this.lockTimer, this.notifyTimer]) if (t) clearTimeout(t as ReturnType<typeof setTimeout>);
-    this.pollTimer = this.heartbeatTimer = this.lockTimer = this.notifyTimer = undefined;
+    for (const t of [this.pollTimer, this.heartbeatTimer, this.lockTimer, this.notifyTimer, this.standbyTimer]) if (t) clearTimeout(t as ReturnType<typeof setTimeout>);
+    this.pollTimer = this.heartbeatTimer = this.lockTimer = this.notifyTimer = this.standbyTimer = undefined;
     try {
       await Promise.race([this.sender.idle(), new Promise((r) => setTimeout(r, 3000))]);
     } catch {
