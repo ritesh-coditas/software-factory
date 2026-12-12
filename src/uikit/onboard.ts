@@ -21,7 +21,7 @@ export function uiKitOnboardWarnings(pkgJsonText: string | undefined, kit: UiKit
   if (react !== undefined && major(deps["react-dom"]) !== react) w.push("UI kit: react-dom is missing or its major differs from react");
   if (!deps.recharts) w.push("UI kit: recharts (^3.8) is a required peer dependency even without charts (the package entry imports it)");
   else if ((major(deps.recharts) ?? 0) < 3) w.push(`UI kit: recharts ${deps.recharts} is below the required ^3.8`);
-  if (!deps[kit.package]) w.push(`UI kit: ${kit.package} is not a dependency yet: a dependency-bootstrap change (package.json, registry .npmrc, styles.css/base.css imports, <SunsetProvider>) must land first`);
+  if (!deps[kit.package]) w.push(`UI kit: ${kit.package} is not a dependency yet: run 'intent ui-bootstrap <repo-id>' and merge its branch first (package.json, registry .npmrc, styles.css/base.css imports, <SunsetProvider>)`);
   if (env.envMode !== "install") w.push(`UI kit: environment mode is "${env.envMode}"; use install mode (a setup command) so ${kit.package} is installed from the private registry and version-checked`);
   if (!env.setupEnv.includes("NPM_TOKEN")) w.push(`UI kit: registry token comes from ~/.npmrc; for CI pass NPM_TOKEN with --setup-env NPM_TOKEN (the registry preflight runs before every new environment build)`);
   return w;
