@@ -61,7 +61,7 @@ describe("dashboard page: theme and layout", () => {
   });
 
   it("every card can be minimized, maximized and resized on its own", () => {
-    const cards = [...page.matchAll(/<section class="card[^"]*" data-card="([a-z]+)"/g)].map((m) => m[1]);
+    const cards = [...page.matchAll(/<section class="card[^"]*" data-page="[a-z]+" data-card="([a-z]+)"/g)].map((m) => m[1]);
     expect(cards).toEqual(["needs", "list", "detail", "runner", "funnel", "models", "repos", "newwo", "config"]);
     expect(css).toMatch(/\.card\.min \.cw \{ grid-template-rows: 0fr/);
     expect(css).toMatch(/\.card\.max \{ position: fixed/);
