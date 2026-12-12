@@ -105,7 +105,9 @@ export function deliveryInfo(deps: PipelineDeps, wo: WorkOrder, opts: { checkMer
   info.headSha = head;
 
   // What changed: relative to where the branch left the default branch (stable even after the default branch moves on).
-  const from = tryGit(base.cache, ["merge-base", head, `refs/heads/${base.defaultBranch}`]).stdout.trim() || base.baseSha;
+  // Once merged, the merge-base IS the delivery head (empty diff): fall back to the work order's pinned base.
+  const mb = tryGit(base.cache, ["merge-base", head, `refs/heads/${base.defaultBranch}`]).stdout.trim();
+  const from = mb && mb !== head ? mb : base.baseSha;
   for (const line of tryGit(base.cache, ["diff", "--numstat", "--no-renames", from, head]).stdout.split("\n")) {
     const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line.trim());
     if (m) info.files.push({ path: m[3]!, added: m[1] === "-" ? 0 : Number(m[1]), removed: m[2] === "-" ? 0 : Number(m[2]) });

@@ -95,6 +95,13 @@ describe("deliveryInfo", () => {
     expect(info.merge?.merged).toBe(false);
     expect(info.steps[0]!.cmd).toBe(`git -C "${fx.repo.sourcePath}" fetch "${cache}" "${branch}:${branch}"`);
     expect(info.steps.some((s) => /Mark merged/.test(s.title))).toBe(true);
+
+    // still lists the delivered files after the client merged (the merge-base is then the delivery head itself)
+    git(fx.clientPath, ["fetch", "-q", cache, `${branch}:${branch}`]);
+    git(fx.clientPath, ["merge", "-q", "--ff-only", branch]);
+    const after = deliveryInfo(fx.deps, wo, { checkMerge: true });
+    expect(after.merge?.merged).toBe(true);
+    expect(after.files.map((f) => f.path)).toEqual(["src/slug.js", "test/slug.test.js"]);
   });
 
   it("is not ready before delivery", async () => {
