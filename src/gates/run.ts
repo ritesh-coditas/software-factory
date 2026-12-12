@@ -4,6 +4,7 @@ import { type BaselineStatus, type GateDef, type ShellRunner, isBlockingFailure 
 import { type DiffInfo, type DiffLimits, type DiffStat, DEFAULT_DIFF_LIMITS, checkDiffSize, gitDiffStat } from "./diffSize.ts";
 import { checkRedOnBase } from "./red.ts";
 import { checkScope } from "./scopeGate.ts";
+import { checkUiKit } from "./uikit.ts";
 import { describeDiagnostic, newDiagnostics, parseDiagnostics } from "./diagnostics.ts";
 
 export const OUTPUT_TAIL_MAX = 8000;
@@ -32,6 +33,8 @@ export interface GateContext {
   diff?: DiffStat;
   limits?: DiffLimits;
   baseRef?: string;
+  /** ui_kit gate: the UI kit package and the component names it exports (see src/uikit/catalog.ts). */
+  uiKit?: { package: string; components?: readonly string[] };
 }
 
 export interface RunGatesOptions {
@@ -76,6 +79,11 @@ async function runOne(def: GateDef, opts: RunGatesOptions, diffCache: { v?: Diff
       if (!stat) return fin({ status: "error", detail: "diff_size gate needs ctx.diff (or ctx.baseRef)" });
       const r = checkDiffSize(stat, ctx.limits ?? DEFAULT_DIFF_LIMITS);
       return fin({ status: r.ok ? "pass" : "fail", detail: r.ok ? undefined : r.detail });
+    }
+    case "ui_kit": {
+      if (!ctx.uiKit || !ctx.baseRef) return fin({ status: "error", detail: "ui_kit gate needs ctx.uiKit and ctx.baseRef" });
+      const r = checkUiKit({ cwd: opts.cwd, baseRef: ctx.baseRef, pkg: ctx.uiKit.package, components: ctx.uiKit.components });
+      return fin({ status: r.ok ? "pass" : "fail", detail: r.ok ? undefined : `${r.violations.length} UI-kit violation(s) in added code (fix every one; wrap in your own element, use a Sunset variant/prop, or submit_result blocked with "uiGap:")`, outputTail: r.ok ? undefined : boundTail(r.detail) });
     }
     case "red_on_base": {
       if (!def.cmd) return fin({ status: "error", detail: "red_on_base gate has no cmd" });

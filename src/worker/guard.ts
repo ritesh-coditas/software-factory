@@ -7,6 +7,7 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { checkWriteScope } from "./scope.ts";
 import { outlineTool } from "./outline.ts";
+import { sunsetTool } from "../uikit/tool.ts";
 import {
   ScoutPayloadSchema,
   ExplorePayloadSchema,
@@ -315,6 +316,7 @@ export function createFactoryGuard(
 
     /* --- read helpers ----------------------------------------------- */
     pi.registerTool(outlineTool(task.cwd));
+    if (task.uiKit) pi.registerTool(sunsetTool(task.cwd, task.uiKit.package));
 
     /* --- the structured-result contract ------------------------------- */
     if (task.mode === "scout") pi.registerTool(scoutSubmitTool(state, log));

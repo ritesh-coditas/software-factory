@@ -1,3 +1,4 @@
+import { uiKitRules } from "../uikit/rules.ts";
 import type { WorkerMode, WorkerTask } from "./types.ts";
 
 /** Deliberately tiny. Weak models follow short prompts better; the harness enforces the rules. */
@@ -29,7 +30,19 @@ export function buildSystemPrompt(mode: WorkerMode = "code"): string {
   ].join("\n");
 }
 
+/** The UI-kit rules, appended to every mode's user prompt when the repo has a UI kit. */
+function uiSection(task: WorkerTask): string[] {
+  if (!task.uiKit) return [];
+  const role = task.mode === "explore" ? "explore" : task.mode === "author" ? "author" : "code";
+  if (task.mode === "scout") return [];
+  return ["# UI kit", ...uiKitRules(task.uiKit, role)];
+}
+
 export function buildUserPrompt(task: WorkerTask): string {
+  return [buildUserPromptBase(task), ...uiSection(task)].join("\n");
+}
+
+function buildUserPromptBase(task: WorkerTask): string {
   if (task.mode === "author") {
     const lines = [task.goal.trim(), "# Rules"];
     if (task.filesWhitelist.length) lines.push(`- You may only create or modify: ${task.filesWhitelist.join(", ")}`);

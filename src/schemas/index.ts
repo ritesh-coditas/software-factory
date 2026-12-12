@@ -348,6 +348,22 @@ export const CommandCfgSchema = z.object({
 });
 export type CommandCfg = z.infer<typeof CommandCfgSchema>;
 
+/**
+ * Per-repo UI kit policy. When set, UI is built ONLY from this component package (see docs/PLAN-SUNSET-UI.md).
+ * `enforce`: strict = the `ui_kit` gate disqualifies a violating candidate; warn = it only ranks lower; off = no gate.
+ */
+export const UiKitConfigSchema = z.object({
+  name: z.string().default("sunset"),
+  package: z.string().default("@coditas-ai/sunset-ui"),
+  /** Exact version the factory environment must provide (empty = whatever installs; recorded in the receipt). */
+  version: z.string().default(""),
+  registry: z.string().default("https://npm.therixai.com/"),
+  enforce: z.enum(["strict", "warn", "off"]).default("strict"),
+  /** leave = untouched existing UI is not rewritten; only new/changed lines are judged. */
+  existingUiPolicy: z.enum(["leave", "migrate"]).default("leave"),
+});
+export type UiKitConfig = z.infer<typeof UiKitConfigSchema>;
+
 export const RepoConfigSchema = z.object({
   repoId: z.string(),
   name: z.string(),
@@ -407,5 +423,7 @@ export const RepoConfigSchema = z.object({
    * a read-only agent from CLAUDE.md/AGENTS.md/README/test config at onboarding, approved by a human, pinned into every stage.
    */
   brief: z.string().optional(),
+  /** UI kit policy (Sunset UI). Absent = no UI-kit rules, no extra gate, no extra review check. */
+  uiKit: UiKitConfigSchema.optional(),
 });
 export type RepoConfig = z.infer<typeof RepoConfigSchema>;

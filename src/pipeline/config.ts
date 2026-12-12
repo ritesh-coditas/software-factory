@@ -5,8 +5,10 @@ import type { ModelRef } from "./types.ts";
 
 const ModelRefSchema = z.object({ provider: z.string().min(1), id: z.string().min(1) });
 
-export const REVIEW_CHECKS = ["criteria", "convention", "security", "scope_creep"] as const;
+export const REVIEW_CHECKS = ["criteria", "convention", "security", "scope_creep", "ui_kit"] as const;
 export type ReviewCheck = (typeof REVIEW_CHECKS)[number];
+/** The checks every repo gets. `ui_kit` is added by the review stage only for repos with a UI kit whose diff touches UI files. */
+export const DEFAULT_REVIEW_CHECKS: readonly ReviewCheck[] = ["criteria", "convention", "security", "scope_creep"];
 
 /**
  * Pipeline knobs. Defaults are deliberate, not tuned: they have never been measured against a real model.
@@ -78,7 +80,7 @@ export const PipelineConfigSchema = z.object({
   fallback: z.array(ModelRefSchema).default([]),
   diffLimits: z.object({ maxFiles: z.number().int().positive().default(15), maxChangedLines: z.number().int().positive().default(600) }).default({}),
   /** Reviewer checklist (one narrow model call per check). */
-  reviewChecks: z.array(z.enum(REVIEW_CHECKS)).min(1).default([...REVIEW_CHECKS]),
+  reviewChecks: z.array(z.enum(REVIEW_CHECKS)).min(1).default([...DEFAULT_REVIEW_CHECKS]),
   context: z.object({ maxChars: z.number().int().positive().default(24_000), maxFiles: z.number().int().positive().default(8) }).default({}),
   /** Cap on the size of any one file written by the test author (chars). */
   testAuthor: z.object({ maxFileChars: z.number().int().positive().default(20_000), maxFiles: z.number().int().positive().default(4) }).default({}),

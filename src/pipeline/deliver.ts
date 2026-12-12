@@ -6,7 +6,7 @@ import { isBlockingFailure, runGates } from "../gates/index.ts";
 import { ReceiptSchema, ReviewVerdictSchema, SpecSchema, type GateResult, type Receipt, type RepoConfig, type ReviewVerdict, type Spec, type WorkOrder } from "../schemas/index.ts";
 import { commitAll, deliveryBranchName, headSha, leftovers, listWorktrees, mergeBaseIsUpToDate, rebaseOnto, refreshRepoCache } from "../vcs/index.ts";
 import { tryGit } from "../vcs/util.ts";
-import { baseDiagnosticsFor, baselineFor, integrationGateDefs, loadBaseGates } from "./gatedefs.ts";
+import { baseDiagnosticsFor, baselineFor, integrationGateDefs, loadBaseGates, uiKitGateCtx } from "./gatedefs.ts";
 import { cachePathFor, ENV_ARTIFACT, ensureIntegration, modelsUsed, pinBase, totalUsage } from "./common.ts";
 import { redactSecrets, renderReceiptMarkdown, type ReceiptAttempt, type ReceiptExtra, type ReceiptReviewCheck } from "./receipt.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type BaseArtifact, type IntegrationArtifact, type PipelineDeps, type Stage, type StageResult } from "./types.ts";
@@ -152,6 +152,7 @@ async function deliver(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Pro
     baseline: baselineFor(repo, loadBaseGates(deps, wo.id)),
       baseDiagnostics: baseDiagnosticsFor(loadBaseGates(deps, wo.id)),
     run: deps.shell,
+    ctx: { baseRef: (deps.store.getArtifact<IntegrationArtifact>(wo.id, ARTIFACT.integration)?.body.baseSha ?? base.baseSha), ...uiKitGateCtx(repo, integ.path) },
     phase: "delivery",
   });
   const blocking = gates.filter(isBlockingFailure).map((g) => g.name);

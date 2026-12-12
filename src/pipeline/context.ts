@@ -3,6 +3,7 @@ import path from "node:path";
 import { git, gitBuf, resolveSha } from "../eval/gitutil.ts";
 import { EXCLUDED_DIRS, isExcludedPath, isTestFile } from "../onboard/map.ts";
 import type { RepoConfig } from "../schemas/index.ts";
+import { catalogFor, catalogSummary, packageRules } from "../uikit/catalog.ts";
 
 /**
  * Deterministic context pack builder (no model, no network, read-only on the client repo).
@@ -362,6 +363,21 @@ function buildConventions(repo: RepoConfig, src: Source | undefined, byPath: Map
   return lines.join("\n").replace(/\n+$/, "");
 }
 
+/** UI kit rules + the component list of the installed package (only where the environment is readable: a worktree). */
+function buildUiKit(repo: RepoConfig, source: ContextPackOptions["source"]): string | undefined {
+  if (!repo.uiKit || repo.uiKit.enforce === "off") return undefined;
+  const pkg = repo.uiKit.package;
+  const lines = [`UI is built ONLY from "${pkg}" (sealed: no className/style/asChild/render; no other UI library; no native controls it replaces). Use the \`sunset\` tool to search components.`];
+  if (source.kind === "dir") {
+    const cat = catalogFor(source.dir, pkg);
+    const rules = packageRules(cat, 3000);
+    if (rules) lines.push(`The package's own rules (${cat.version}):`, rules);
+    const summary = catalogSummary(cat, 2500);
+    if (summary) lines.push(summary);
+  }
+  return lines.join("\n");
+}
+
 const LEARNINGS_MAX_LINES = 10;
 const LEARNING_LINE_CHARS = 300;
 
@@ -575,6 +591,7 @@ export function buildContextPack(opts: ContextPackOptions): ContextPack {
   // (1) Conventions, (1b) Learnings, (2) Repo map
   addSection("Conventions", attempt(() => buildConventions(opts.repo, src, byPath)), Math.floor(maxChars * 0.35));
   addSection("Learnings", attempt(() => buildLearnings(opts.learnings)), Math.floor(maxChars * 0.15));
+  addSection("UI kit", attempt(() => buildUiKit(opts.repo, opts.source)), Math.floor(maxChars * 0.15));
   const mapPaths = all.filter(isMappable).map((e) => e.path);
   addSection("Repo map", mapPaths.length ? attempt(() => buildMap(mapPaths, terms)) : undefined, Math.floor(maxChars * 0.25));
 

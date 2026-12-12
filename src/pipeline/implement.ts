@@ -17,7 +17,8 @@ import type { WorkerResult, WorkerTask } from "../worker/types.ts";
 import { clip, earlierFailuresBlock, ensureIntegration, envFor, humanNotesBlock, lastEvent, linkSpecFor, reportLinks, type Integration } from "./common.ts";
 import { coderForCandidate, resolveRoles, type ResolvedRoles } from "./config.ts";
 import { buildContextPack } from "./context.ts";
-import { baseDiagnosticsFor, baselineFor, loadBaseGates, taskGateDefs } from "./gatedefs.ts";
+import { uiGapOf } from "../uikit/rules.ts";
+import { baseDiagnosticsFor, baselineFor, loadBaseGates, taskGateDefs, uiKitGateCtx } from "./gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type BaseArtifact, type ImplementationLedger, type LedgerEntry, type ModelRef, type PipelineDeps, type Stage, type StageContext, type StageResult } from "./types.ts";
 
 /**
@@ -639,6 +640,7 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
       : {}),
   };
   if (w.planNote) task.planNote = w.planNote;
+  if (u.repo.uiKit && u.repo.uiKit.enforce !== "off") task.uiKit = { package: u.repo.uiKit.package };
   const target = targetFor(u, w, out.wtPath);
   if (target) task.target = target;
   if (u.repo.commands.lintFile) task.editCheckCmd = u.repo.commands.lintFile;
@@ -713,7 +715,10 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   const workerProblems: string[] = [];
   if (result) {
     if (result.status !== "submitted") workerProblems.push(`worker ended with status ${result.status}${result.failure && result.failure !== "none" ? ` (${result.failure})` : ""}${result.error ? `: ${clip(result.error, 300)}` : ""}`);
-    else if (result.submitted?.status === "blocked") workerProblems.push(`worker reported it is blocked: ${clip(result.submitted.summary, 300)}`);
+    else if (result.submitted?.status === "blocked") {
+      const gap = uiGapOf(result.submitted.summary);
+      workerProblems.push(gap ? `UI GAP: the UI kit has no component for: ${clip(gap, 250)}. Do not hand-roll it; a human must ask the UI kit team for a variant/prop/component` : `worker reported it is blocked: ${clip(result.submitted.summary, 300)}`);
+    }
     if (result.scopeViolations && result.scopeViolations.length > 0) workerProblems.push(`worker touched files out of scope: ${result.scopeViolations.slice(0, 10).join(", ")}`);
   }
   if (out.changed.length === 0 && !out.errored) workerProblems.push("worker produced no changes");
@@ -726,7 +731,7 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
         baseline: baselineFor(u.repo, loadBaseGates(u.deps, u.wo.id)),
       baseDiagnostics: baseDiagnosticsFor(loadBaseGates(u.deps, u.wo.id)),
         run: deps.shell,
-        ctx: { baseRef: baseSha, whitelist: w.whitelist, acceptanceTests: acceptance.files, protectedGlobs: [...DEFAULT_PROTECTED_GLOBS], limits: deps.config.diffLimits },
+        ctx: { baseRef: baseSha, whitelist: w.whitelist, acceptanceTests: acceptance.files, protectedGlobs: [...DEFAULT_PROTECTED_GLOBS], limits: deps.config.diffLimits, ...uiKitGateCtx(u.repo, out.wtPath) },
       });
       out.gates = gates;
       // The formatter changed files and the locked acceptance tests now fail: do they pass on the same change as the

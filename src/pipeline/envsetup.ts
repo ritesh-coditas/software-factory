@@ -7,6 +7,7 @@ import { runShell } from "../eval/gitutil.ts";
 import type { RepoConfig } from "../schemas/index.ts";
 import { addExcludes, type LinkSpec } from "../vcs/index.ts";
 import { detachLinks, rmDir, tryGit } from "../vcs/util.ts";
+import { classifyRegistryProbe, preflightCmd } from "../uikit/preflight.ts";
 import type { PipelineDeps } from "./types.ts";
 
 export interface SetupOutcome {
@@ -128,7 +129,7 @@ const within = (child: string, parent: string): boolean => {
  * resolve inside `root`; one that resolves anywhere else (a parent node_modules, the factory's own install) means gates
  * would run a different compiler than the client's (run wo_1c11: the factory's TypeScript 7 instead of the repo's 5.9).
  */
-export function verifyToolchain(root: string): { toolchain: Record<string, string>; problems: string[] } {
+export function verifyToolchain(root: string, uiKit?: { package: string; version?: string }): { toolchain: Record<string, string>; problems: string[] } {
   const toolchain: Record<string, string> = {};
   const problems: string[] = [];
   let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
@@ -140,7 +141,8 @@ export function verifyToolchain(root: string): { toolchain: Record<string, strin
   const declared = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})]);
   const req = createRequire(path.join(root, "__factory_probe__.js"));
   const realRoot = realOrSelf(root);
-  for (const name of TOOLCHAIN_PACKAGES.filter((t) => declared.has(t))) {
+  const wanted = [...TOOLCHAIN_PACKAGES.filter((t) => declared.has(t)), ...(uiKit ? [uiKit.package] : [])];
+  for (const name of wanted) {
     let resolved: string;
     try {
       resolved = req.resolve(`${name}/package.json`);
@@ -157,6 +159,18 @@ export function verifyToolchain(root: string): { toolchain: Record<string, strin
       toolchain[name] = String(JSON.parse(fs.readFileSync(resolved, "utf8")).version ?? "?");
     } catch {
       toolchain[name] = "?";
+    }
+    if (uiKit && name === uiKit.package && uiKit.version && toolchain[name] !== uiKit.version) problems.push(`${name} ${toolchain[name]} is installed but the repo's UI kit policy pins ${uiKit.version}`);
+  }
+  if (uiKit) {
+    // Sunset's own peers must be ONE copy shared with the app (charts are built from the app's recharts).
+    for (const peer of ["react", "react-dom", "recharts"]) {
+      try {
+        const real = realOrSelf(req.resolve(`${peer}/package.json`));
+        if (!within(real, realRoot)) problems.push(`${peer} resolves to ${real}, outside the environment: ${uiKit.package} needs the same ${peer} copy the app uses`);
+      } catch {
+        if (peer !== "recharts" || declared.has("recharts")) problems.push(`${peer} (a peer dependency of ${uiKit.package}) is not installed in the environment`);
+      }
     }
   }
   return { toolchain, problems };
@@ -225,6 +239,12 @@ function ensureGoldenEnvUnlocked(deps: Pick<PipelineDeps, "setupShell" | "log"> 
     throw new Error(`environment for ${repo.repoId}@${baseSha.slice(0, 8)}: only ${(free / 1024 ** 3).toFixed(1)} GB free on the data drive (need ${MIN_FREE_BYTES / 1024 ** 3} GB); free disk space first`);
   }
   fs.mkdirSync(path.dirname(root), { recursive: true });
+  if (repo.uiKit && repo.envMode === "install") {
+    const run = deps.setupShell ?? runShell;
+    const r = run(preflightCmd(repo.uiKit), deps.paths.dataDir, 60_000, setupEnvFor(repo));
+    const probe = classifyRegistryProbe(r.code, `${r.tail}`, r.timedOut, repo.uiKit);
+    if (!probe.ok) throw new Error(`environment for ${repo.repoId}@${baseSha.slice(0, 8)}: ${probe.message}`);
+  }
   const add = tryGit(cache, ["worktree", "add", "-q", "--detach", root, baseSha]);
   if (add.code !== 0) throw new Error(`environment for ${repo.repoId}: git worktree add failed: ${add.stderr.trim()}`);
   const fail = (msg: string): never => {
@@ -233,7 +253,7 @@ function ensureGoldenEnvUnlocked(deps: Pick<PipelineDeps, "setupShell" | "log"> 
   };
   const setup = prepareEnvironment(deps, repo, root);
   if (!setup.ok) fail(setup.detail);
-  const { toolchain, problems } = verifyToolchain(root);
+  const { toolchain, problems } = verifyToolchain(root, repo.uiKit && repo.uiKit.enforce !== "off" ? { package: repo.uiKit.package, version: repo.uiKit.version } : undefined);
   if (problems.length > 0) fail(`the environment does not provide the repo's own toolchain: ${problems.join("; ")}`);
   const parents = ancestorNodeModules(root);
   const warnings = parents.length > 0 ? [`node_modules in parent directories (${parents.join(", ")}): an UNDECLARED tool or package would be picked up from there`] : [];

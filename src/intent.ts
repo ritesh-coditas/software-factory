@@ -236,6 +236,13 @@ function nextSteps(id: string, state: string, reason?: string | null): string[] 
 /* Commands                                                            */
 /* ------------------------------------------------------------------ */
 
+/** `--ui-kit sunset [--ui-kit-version 0.18.2] [--ui-kit-enforce strict|warn|off]` */
+function uiKitOptions(name: string, version?: string, enforce?: string): { name: string; version?: string; enforce?: "strict" | "warn" | "off" } {
+  if (name !== "sunset") throw new Error(`unknown --ui-kit "${name}" (supported: sunset)`);
+  if (enforce !== undefined && !["strict", "warn", "off"].includes(enforce)) throw new Error(`--ui-kit-enforce must be strict, warn or off`);
+  return { name, ...(version ? { version } : {}), ...(enforce ? { enforce: enforce as "strict" | "warn" | "off" } : {}) };
+}
+
 async function cmdOnboard(ctx: Ctx): Promise<number> {
   const { values, pos } = parse(
     ctx,
@@ -253,6 +260,9 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
       "lint-cmd": { type: "string" },
       "test-cmd": { type: "string" },
       "lint-fix-cmd": { type: "string" },
+      "ui-kit": { type: "string" },
+      "ui-kit-version": { type: "string" },
+      "ui-kit-enforce": { type: "string" },
     },
     { min: 1, max: 1, names: "<path>" },
   );
@@ -277,6 +287,7 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
     ...(str(values["setup-env"]) ? { setupEnv: str(values["setup-env"])!.split(",").map((x) => x.trim()).filter(Boolean) } : {}),
     ...(str(values["link-paths"]) ? { linkPaths: str(values["link-paths"])!.split(",").map((x) => x.trim()).filter(Boolean) } : {}),
     commands: Object.fromEntries((["build", "typecheck", "lint", "test"] as const).flatMap((n) => { const v = str(values[`${n}-cmd`]); return v === undefined ? [] : [[n, v.trim() === "-" ? null : v]]; })),
+    ...(str(values["ui-kit"]) ? { uiKit: uiKitOptions(str(values["ui-kit"])!, str(values["ui-kit-version"]), str(values["ui-kit-enforce"])) } : {}),
     ...(str(values["lint-fix-cmd"]) !== undefined ? { lintFix: str(values["lint-fix-cmd"])!.trim() === "-" ? null : str(values["lint-fix-cmd"])! } : {}),
   });
   ctx.out(`onboarded repo: ${cfg.repoId}`);

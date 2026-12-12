@@ -147,6 +147,8 @@ export interface WorkerTask {
   exploreNudgeAt?: number;
   /** Token-based exploration budget: nudge at `nudgeShare` x maxTokens without any edit, abort at `abortShare`. 0/unset = off. */
   exploreTokens?: { nudgeShare: number; abortShare: number };
+  /** UI kit policy: adds the `sunset` lookup tool and the UI-kit rule block to the prompt (set only for repos with `uiKit`). */
+  uiKit?: { package: string };
   /** Default "code". "scout" = read-only exploration with a findings contract (see ScoutPayloadSchema). */
   mode?: WorkerMode;
   /** author mode: the submit_result contract and its check. */

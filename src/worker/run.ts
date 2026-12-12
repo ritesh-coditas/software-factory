@@ -74,7 +74,7 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
     thinkingLevel: opts.thinkingLevel ?? "off",
     modelRuntime,
     resourceLoader,
-    tools: [...(scout ? (task.mode === "author" && task.tools ? task.tools : SCOUT_TOOLS) : (task.tools ?? DEFAULT_TOOLS)), "outline", "submit_result"],
+    tools: [...(scout ? (task.mode === "author" && task.tools ? task.tools : SCOUT_TOOLS) : (task.tools ?? DEFAULT_TOOLS)), "outline", ...(task.uiKit ? ["sunset"] : []), "submit_result"],
     // A scout never gets bash (not even the scrubbed one) and never gets anything that writes.
     ...(scout ? { excludeTools: ["bash", "edit", "write"] } : { customTools: [bash as unknown as ToolDefinition] }),
     sessionManager: SessionManager.inMemory(task.cwd),

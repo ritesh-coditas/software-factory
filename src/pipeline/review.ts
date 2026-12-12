@@ -5,6 +5,7 @@ import path from "node:path";
 import { candidateKey } from "../models/registry.ts";
 import { PlanSchema, ReviewVerdictSchema, SpecSchema, type Plan, type ReviewVerdict, type Spec } from "../schemas/index.ts";
 import { clip, recordUsage } from "./common.ts";
+import { catalogFor, catalogSummary } from "../uikit/catalog.ts";
 import { checkScope } from "../gates/scopeGate.ts";
 import { familyOf, resolveRoles, type ReviewCheck } from "./config.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type ImplementationLedger, type IntegrationArtifact, type ModelRef, type PipelineDeps, type Stage, type StageContext, type StageResult } from "./types.ts";
@@ -30,6 +31,9 @@ const QUESTIONS: Record<ReviewCheck, string> = {
   convention: "Does the diff follow the conventions of this repository (style, structure, naming, how similar code is written)? Judge only the changed production code.",
   security:
     "Does the diff introduce an obvious security problem: injection, hard-coded secrets, unsafe eval/exec, path traversal, disabled security or validation checks? Ignore anything the diff does not touch.",
+  ui_kit:
+    "Is every NEW UI element in the diff built from the UI kit package named below? Violations: another UI library, a native <button>/<input>/<select>/<textarea>/<dialog>/<table> where the kit has a component, a hand-written component the kit already provides, " +
+    "className/style/asChild/render on a kit component, or CSS targeting the kit's internals. Judge only added UI code; a kit component used with its own props/variants is correct.",
   scope_creep: "Does the diff change things unrelated to the spec and plan: files outside the plan's allowed files, drive-by refactors, renames or formatting churn nobody asked for?",
 };
 
@@ -137,6 +141,10 @@ function contextFor(
     if (warnings) blocks.push(`Repository warnings:\n${warnings}`);
   } else if (check === "security") {
     blocks.push(`Task: ${spec.problem}`);
+  } else if (check === "ui_kit") {
+    const kit = ctx.repo.uiKit;
+    const cat = kit ? catalogFor(integration.worktree, kit.package) : undefined;
+    blocks.push(`UI kit package: ${kit?.package ?? "(none)"}`, cat ? catalogSummary(cat, 2500) : "", `Problem: ${spec.problem}`);
   } else {
     blocks.push(
       `Problem: ${spec.problem}`,
@@ -182,6 +190,15 @@ function findingLine(check: string, f: ReviewVerdict["findings"][number]): strin
   return `[${check}/${f.severity}] ${f.file ? `${f.file}: ` : ""}${f.message}`;
 }
 
+const UI_FILE = /\.(?:[jt]sx|css|scss|less)$/;
+
+/** Configured checks, with `ui_kit` only for repos that have a UI kit AND a diff that touches UI files (other work orders pay nothing). */
+export function reviewChecksFor(configured: readonly ReviewCheck[], repo: { uiKit?: { enforce: string } | undefined }, diffFiles: readonly string[]): ReviewCheck[] {
+  const base = configured.filter((c) => c !== "ui_kit");
+  const wantsUi = !!repo.uiKit && repo.uiKit.enforce !== "off" && diffFiles.some((f) => UI_FILE.test(f));
+  return wantsUi ? [...base, "ui_kit"] : base;
+}
+
 export const reviewStage: Stage = async (ctx) => {
   const { deps, wo } = ctx;
   try {
@@ -211,8 +228,9 @@ export const reviewStage: Stage = async (ctx) => {
     const results: CheckResult[] = [];
     let escalation: string | undefined;
 
-    for (let i = 0; i < deps.config.reviewChecks.length; i++) {
-      const check = deps.config.reviewChecks[i]!;
+    const checks = reviewChecksFor(deps.config.reviewChecks, ctx.repo, view.files);
+    for (let i = 0; i < checks.length; i++) {
+      const check = checks[i]!;
       const n = reviewers.length;
       const chain = Array.from({ length: n }, (_, k) => reviewers[(i + k) % n]!);
       const res = await deps.llm.completeJson({

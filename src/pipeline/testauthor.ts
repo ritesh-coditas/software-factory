@@ -1,4 +1,5 @@
 import { learningsFor } from "./memory.ts";
+import { uiKitStageAddendum } from "../uikit/rules.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -1059,7 +1060,7 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       stage: "test_author",
       model: primary,
       fallbackModels,
-      system: SYSTEM,
+      system: SYSTEM + uiKitStageAddendum(repo.uiKit, "test_author"),
       user: buildPrompt(deps, wo, repo, authorSpec, integ, existing, cmdExample, scout),
       schema: ModelOutput(deps.config.testAuthor.maxFiles),
       schemaDescription: SCHEMA_DESCRIPTION,

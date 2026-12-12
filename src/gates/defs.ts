@@ -2,11 +2,11 @@ import { z } from "zod";
 import type { ShellResult } from "../eval/gitutil.ts";
 import type { GateResult } from "../schemas/index.ts";
 
-export const GateKindSchema = z.enum(["command", "scope", "diff_size", "red_on_base"]);
+export const GateKindSchema = z.enum(["command", "scope", "diff_size", "red_on_base", "ui_kit"]);
 export const GatePhaseSchema = z.enum(["task", "integration", "delivery"]);
 
 /**
- * A named gate. `command` and `red_on_base` need `cmd`; `scope` and `diff_size` are pure checks fed from
+ * A named gate. `command` and `red_on_base` need `cmd`; `scope`, `diff_size` and `ui_kit` are pure checks fed from
  * `GateContext` (see run.ts) and ignore `cmd`.
  */
 export const GateDefSchema = z
