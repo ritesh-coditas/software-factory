@@ -56,7 +56,7 @@ body.sbm #sidebar .sb-top { justify-content: center; } body.sbm #sidebar .logo {
 @media (max-width: 760px) { body { --sb: 4rem; } body:not(.sbm) { --sb: 4rem; } #sidebar .nm, #sidebar .nv .tx { display: none; } }
 /* Live log is its own screen: in-flow, fills the viewport, no fixed dock on other pages. */
 body { padding-bottom: 1rem !important; }
-#dock { position: static; height: calc(100vh - 7.5rem); margin: 1rem 1.25rem; left: auto !important; }
+body #dock { position: static; height: max(22rem, calc(100vh - 8rem)); margin: 1rem 1.25rem; left: auto !important; }
 .dock-bar .seg { display: none; }
 #notice { bottom: 1rem !important; }
 body.d0 { --dock: 2.9rem; } body.d1 { --dock: 30vh; } body.d2 { --dock: 78vh; }
