@@ -129,7 +129,7 @@ describe("pipeline e2e (offline, scripted model + fake worker)", () => {
     expect(evs.filter((e) => e.type === "tests_invalid")).toHaveLength(1);
     const back = evs.find((e) => e.type === "tests_untestable")!;
     // The scripted tests neither import the named file nor fail: either way only the spec can fix it.
-    expect(String((back.payload as { reason: string }).reason)).toMatch(/only the spec can fix: /);
+    expect(String((back.payload as { reason: string }).reason)).toMatch(/only the spec can fix/);
     // The spec writer sees why: the redraft prompt carries the test author's reason.
     expect(evs.filter((e) => e.type === "spec_drafted")).toHaveLength(2);
   });

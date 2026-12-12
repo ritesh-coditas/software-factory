@@ -65,5 +65,13 @@
         "id": "openai.gpt-oss-120b-1:0"
       }
     ]
+  },
+  "authoring": {
+    "_comment": "pi agent sessions write the spec and the acceptance tests: they read the repository's test setup (tsconfig, existing tests) themselves and get every check back in-session.",
+    "spec": "agent",
+    "tests": "agent",
+    "maxTurns": 40,
+    "maxTokens": 400000,
+    "timeoutMs": 2400000
   }
 }

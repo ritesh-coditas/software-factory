@@ -1,3 +1,4 @@
+import { DEFAULT_LIMITS } from "../core/machine.ts";
 import { learningsFor } from "./memory.ts";
 import { uiKitStageAddendum } from "../uikit/rules.ts";
 import fs from "node:fs";
@@ -871,7 +872,9 @@ async function authorTestsWithAgent(
  */
 export function specFaultOf(reason: string): string | undefined {
   if (/PASS on base|passes on base/i.test(reason))
-    return "tests that check the criteria already PASS on today's code: the behaviour may already exist, or a criterion describes today's behaviour. Restate each criterion as behaviour that is NEW (it must fail today), or say in problem that it already exists.";
+    return "tests that check the criteria already PASS on today's code: the behaviour may already exist (for example an existing helper that already returns the value), or a criterion describes today's behaviour. Restate each criterion as behaviour that is NEW (it must fail today): what the CHANGED code will do, or say in problem that it already exists.";
+  if (/TS6142|--jsx' (?:flag|is not set)|'--jsx' is not set|TS17004/.test(reason))
+    return "tests cannot import UI component files (.tsx / .jsx) in this repository's test setup (its typecheck has no JSX for tests). Put the logic each criterion checks in a plain .ts module the change adds (list it in newFiles, next to the screen), have the screen use it, and name that module's export in the criterion.";
   if (/does not exercise any file the spec names/.test(reason))
     return "tests cannot reach the code the spec names: the named files/elements are not where the behaviour lives. Name the file and export (or the new file) that will implement each criterion.";
   if (/does not exist and is not one of the files the change will create|missing module/.test(reason))
@@ -879,17 +882,41 @@ export function specFaultOf(reason: string): string | undefined {
   return undefined;
 }
 
-/** tests_invalid -> back to the spec when this rejection and the previous one (same spec line) are the same spec fault. */
-export function specFaultRoute(events: ReadonlyArray<{ type: string; seq: number; payload?: unknown }>, lineStart: number, reason: string, spec: Spec): StageResult | undefined {
-  const fault = specFaultOf(reason);
-  if (!fault) return undefined;
-  const prev = events.filter((e) => e.type === "tests_invalid" && e.seq > lineStart).pop();
-  if (!prev || specFaultOf(String((prev.payload as { reason?: unknown } | undefined)?.reason ?? "")) !== fault) return undefined;
+/** Spec rewrites the test author may ask for in one line of work before a human decides (each rewrite carries every reason). */
+const MAX_SPEC_ROUNDS = 2;
+const budgetOf = (wo: { counters: { testAuthorRetries: number } }) => ({ retriesUsed: wo.counters.testAuthorRetries, maxRetries: DEFAULT_LIMITS.maxTestAuthorRetries });
+
+/** "criterion has no test" right after tests that passed today: the author dropped the criteria it could not make fail. */
+const DROPPED_TESTS = "the test author left out tests for some criteria after tests that already passed today: those criteria do not describe anything that fails before the change.";
+
+/**
+ * tests_invalid -> back to the spec (tests_untestable, with every reason) when the spec is what is wrong:
+ *  - this rejection is a spec fault and an earlier one in this line of attempts was too (any spec fault: the symptoms
+ *    alternate, e.g. "passes today" -> "tests dropped" -> "passes today"), or
+ *  - this attempt would use up the retry budget and a spec fault was seen: recover through the spec instead of escalating.
+ * `retriesUsed` = testAuthorRetries before this attempt is counted; `maxRetries` = the machine's limit.
+ */
+export function specFaultRoute(
+  events: ReadonlyArray<{ type: string; seq: number; payload?: unknown }>,
+  lineStart: number,
+  reason: string,
+  spec: Spec,
+  budget?: { retriesUsed: number; maxRetries: number },
+): StageResult | undefined {
+  const earlier = events.filter((e) => e.type === "tests_invalid" && e.seq > lineStart && !(e.payload as { transient?: unknown } | undefined)?.transient).map((e) => String((e.payload as { reason?: unknown } | undefined)?.reason ?? ""));
+  const passedBefore = earlier.some((r) => /PASS on base|passes on base/i.test(r));
+  const faultOf = (r: string) => specFaultOf(r) ?? (passedBefore && /criterion \S+ has no test/.test(r) ? DROPPED_TESTS : undefined);
+  const current = faultOf(reason);
+  const seen = earlier.map(faultOf).filter((f): f is string => !!f);
+  const lastChance = budget !== undefined && budget.retriesUsed + 1 > budget.maxRetries;
+  if (!(current && seen.length > 0) && !(lastChance && (current || seen.length > 0))) return undefined;
+  const faults = [...new Set([...seen, ...(current ? [current] : [])])];
+  const why = faults.map((f) => `- ${f}`).join("\n");
   return {
     type: "tests_untestable",
     payload: {
-      reason: `acceptance tests were rejected twice for a reason only the spec can fix: ${fault} Latest rejection: ${clip(reason, 800)}`,
-      criteria: spec.acceptance.map((a) => ({ ac: a.id, why: fault })),
+      reason: `acceptance tests keep failing for reasons only the spec can fix (${earlier.length + 1} attempts):\n${why}\nLatest rejection: ${clip(reason, 800)}`,
+      criteria: spec.acceptance.map((a) => ({ ac: a.id, why: faults[faults.length - 1]! })),
     },
     actor: "model",
   };
@@ -1038,9 +1065,9 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { ...(out.lastAttempt ?? { files: [] }), reason: out.reason, model: out.model });
       const free = out.transient && trailingTransient(deps.store.listEvents(wo.id)) < MAX_FREE_TRANSIENT;
       if (free) deps.log(`test author ${wo.id}: provider/network failure; retrying without using the retry budget`);
-      const routed = out.transient ? undefined : specFaultRoute(deps.store.listEvents(wo.id), attemptLineStart(deps, wo.id), out.reason ?? "", spec);
-      if (routed && untestableSinceAuthored(deps.store.listEvents(wo.id)) === 0) {
-        deps.log(`test author ${wo.id}: same spec fault twice; back to the spec`);
+      const routed = out.transient ? undefined : specFaultRoute(deps.store.listEvents(wo.id), attemptLineStart(deps, wo.id), out.reason ?? "", spec, budgetOf(wo));
+      if (routed && untestableSinceAuthored(deps.store.listEvents(wo.id)) < MAX_SPEC_ROUNDS) {
+        deps.log(`test author ${wo.id}: spec fault(s) seen; back to the spec with the reasons`);
         return { ...routed, usage: out.usage };
       }
       return { type: "tests_invalid", payload: { reason: out.reason!, ...(free ? { transient: true } : {}) }, actor: "model", usage: out.usage };
@@ -1080,9 +1107,9 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
     const v = await verifyAuthoredTests(ctx, res.value.files, { resetOnFail: true });
     if (!v.ok) {
       deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { ...v.attempt, reason: v.reason, model: res.model, notes: res.value.notes });
-      const routed = specFaultRoute(deps.store.listEvents(wo.id), attemptLineStart(deps, wo.id), v.reason, spec);
-      if (routed && untestableSinceAuthored(deps.store.listEvents(wo.id)) === 0) {
-        deps.log(`test author ${wo.id}: same spec fault twice; back to the spec`);
+      const routed = specFaultRoute(deps.store.listEvents(wo.id), attemptLineStart(deps, wo.id), v.reason, spec, budgetOf(wo));
+      if (routed && untestableSinceAuthored(deps.store.listEvents(wo.id)) < MAX_SPEC_ROUNDS) {
+        deps.log(`test author ${wo.id}: spec fault(s) seen; back to the spec with the reasons`);
         return { ...routed, usage };
       }
       return { type: "tests_invalid", payload: { reason: v.reason }, actor: "model", usage };

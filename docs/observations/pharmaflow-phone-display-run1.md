@@ -51,3 +51,25 @@ Also: 9 factory tests updated for the intended back-edge behaviour changes from 
 | 15:04 | spec v2 (24 s) | Dropped the unchanged-behaviour criteria (followed half the feedback) but AC-1..3 still test the existing function. Root cause found: PharmaFlow tests cannot render UI (`hasDomTesting` false), the criteria check rejects screen criteria, and the guidance listed only "constant / route / pure function's result" without saying it must be NEW behaviour; the one-shot path did not even get the test-setup note (only rejections). Gap 5. |
 | 15:06 | factory fix (gap 5) | `domTestingNote` + the render-criterion problem now say: check what the change adds, e.g. the value the screen will show exported from the screen's module or a helper the change adds, not an existing function. The one-shot spec prompt now gets the same test-setup block as the agent path. |
 | 15:06 | observer: REJECT v2 | Feedback from intent + spec only: still tests the existing function; criteria must check the new display in a way this repository's tests can check. |
+
+---
+
+# Run 3 (`wo_356fb0382fac`, bedrock/zai.glm-5, factory `62dc365`, no human help except the dashboard spec approval)
+
+| Time | Stage / event | Notes |
+|---|---|---|
+| 15:08 | triage (2 s) | new, feature s |
+| 15:09 | spec v1 (57 s) | Still 5 criteria on the existing `formatPhoneForDisplay`. Got past the new untouched-file check by adding `src/shared/phone.ts` to affectedAreas and naming no paths in the criteria. |
+| 15:10 | spec approved (dashboard) | |
+| 15:11 | tests_invalid 1 | 19 tests PASS on base. |
+| 15:12 | tests_invalid 2 | Harness: dropped the tests for AC-2..AC-5 (the model's way around "passes today"). |
+| 15:12 | tests_invalid 3 | PASS on base again. Not routed back to the spec: the previous failure was a different class. |
+| 15:13 | tests_invalid 4 -> escalated (budget) | The test author finally imported the screen modules (the right direction), but `CustomerDetail.tsx` breaks the repository typecheck from a test: TS6142 "--jsx is not set". So in this repository a test cannot even import a screen file: screen behaviour is checkable only through a non-.tsx helper. |
+
+## Gaps from run 3 (not fixed)
+
+- G6: "dropped tests for criteria" after a "passes on base" is the same spec fault; the spec-fault routing needs two IDENTICAL classes in a row, so alternating symptoms burned the whole budget.
+- G7: the spec stage does not know that test files cannot import `.tsx` modules here (TS6142); criteria about a screen must name a `.ts` helper the change adds. The no-UI guidance should say so when the test typecheck has no jsx.
+- G8: the untouched-file check is bypassed by listing the helper in affectedAreas while the problem statement says it "already implements this exact logic".
+
+Lesson for live runs on this repository: "show X on screen Y" requests stall without a human; requests that change logic, data or calculations are the ones the factory can finish alone.
