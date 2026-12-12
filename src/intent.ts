@@ -37,6 +37,7 @@ const LINES: Record<string, string> = {
   "reject-merge": 'intent reject-merge <wo> --feedback "..." [--by name]',
   resume: "intent resume <wo> [--to <state>] [--note <n>] [--by name]",
   cancel: "intent cancel <wo> [--reason <r>] [--by name]",
+  escalate: "intent escalate <wo> --reason <r> [--by name]   (pause: stops the running stage; continue with intent resume [--to <state>])",
   show: "intent show <wo> [--events] [--artifacts] [--attempts] [--json]",
   repos: "intent repos",
   brief: "intent brief <repo-id> [--show | --file <brief.md> | --clear]",
@@ -518,6 +519,18 @@ async function cmdResume(ctx: Ctx): Promise<number> {
   return 0;
 }
 
+/** A human pause: escalates from any active state (a running stage sees the version change and stops); `resume` continues. */
+async function cmdEscalate(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { reason: { type: "string" }, by: { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
+  const reason = str(values.reason);
+  if (!reason) throw new UsageError("escalate needs --reason", ctx.cmd);
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  recordHuman(ctx, deps, w, "escalate", { reason: `${by(ctx, values.by)}: ${reason}`, by: by(ctx, values.by) });
+  ctx.out(`next: intent resume ${w.id} [--to <state>] --note "..."`);
+  return 0;
+}
+
 async function cmdCancel(ctx: Ctx): Promise<number> {
   const { values, pos } = parse(ctx, { reason: { type: "string" }, by: { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
   const deps = await ctx.deps();
@@ -790,6 +803,7 @@ const HANDLERS: Record<string, (ctx: Ctx) => Promise<number>> = {
   "reject-merge": cmdRejectMerge,
   resume: cmdResume,
   cancel: cmdCancel,
+  escalate: cmdEscalate,
   show: cmdShow,
   repos: cmdRepos,
   brief: cmdBrief,

@@ -44,6 +44,15 @@ export function repoPathRefs(content: string, tree: RepoTree): PathRefs {
   const missing = new Map<string, string>();
   for (const m of content.matchAll(LITERAL)) {
     let p = m[2]!;
+    // A relative path built from __dirname ("../../src/a.ts") counts when the rest of it is a real repository file
+    // (it cannot be resolved without the base directory, so an unknown one is never reported as missing).
+    const rel = /^(?:\.\.?\/)+/.exec(p);
+    if (rel) {
+      const rest = p.slice(rel[0].length).replace(/\/+$/, "");
+      if (tree.files.has(rest)) files.add(rest);
+      else if (tree.dirs.has(rest)) dirs.add(rest);
+      continue;
+    }
     if (!p.includes("/") || /^(\.|\/|@|#|~)/.test(p) || /^[a-z][a-z0-9+.-]*:/i.test(p)) continue;
     if (p.includes("${") || /[*?{}()<>|\\]/.test(p)) continue;
     p = p.replace(/\/+$/, "");
@@ -140,6 +149,8 @@ export function importSpecifiers(content: string, file: string): string[] {
     for (const m of content.matchAll(/^\s*import\s+([\w.]+(?:\s*,\s*[\w.]+)*)/gm)) for (const x of m[1]!.split(",")) out.add(x.trim().split(/\s+/)[0]!);
     return [...out];
   }
+  // Comments are not imports ("// looks for: import { x } from './y'" in a source-text test).
+  content = content.replace(/^\s*\/\*[\s\S]*?\*\//gm, "").replace(/^\s*\/\/.*$/gm, "");
   const res = [
     /\b(?:import|export)\s+(?:type\s+)?[^'"`;]*?\bfrom\s*(['"])([^'"]+)\1/g,
     /\bimport\s*(['"])([^'"]+)\1/g,
@@ -165,6 +176,12 @@ export interface ResolvedImport {
  * segment is not a repo directory). Tries the source extensions and `index.*` / `__init__.py`.
  */
 export function resolveImport(spec: string, fromFile: string, tree: RepoTree, aliases: readonly AliasRule[] = [], planned: ReadonlySet<string> = new Set()): ResolvedImport | undefined {
+  // Bundler import queries ("./a.tsx?raw", "?url", "?inline") load the same file another way.
+  const q = spec.indexOf("?");
+  if (q > 0 && !/\.py$/.test(fromFile)) {
+    const r = resolveImport(spec.slice(0, q), fromFile, tree, aliases, planned);
+    return r && { ...r, spec };
+  }
   let bases: string[] = [];
   const py = /\.py$/.test(fromFile);
   if (py) {

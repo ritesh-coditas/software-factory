@@ -103,6 +103,8 @@ export function decide(wo: Pick<WorkOrder, "state" | "counters" | "resumeState">
       return { to: target, counters };
     }
     case "tests_invalid": {
+      // a provider/network failure (bounded by the stage) is retried without using the budget
+      if (payload.transient === true) return { to: target, counters };
       counters.testAuthorRetries++;
       if (counters.testAuthorRetries > limits.maxTestAuthorRetries) return escalate(`acceptance tests invalid after ${counters.testAuthorRetries} attempts: ${String(payload.reason)}`);
       return { to: target, counters };

@@ -59,7 +59,7 @@ Rules:
 - Create NEW test files only. Never reuse the name of an existing file. Put them in the existing test directory, with the same folder and file-name suffix as the example tests, so the command below actually runs them.
 - Assert ONLY what the criterion says. Never forbid or require anything about unrelated existing code (other links, other screens, other routes): a correct change must be able to pass your tests without breaking today's working behaviour.
 - Prefer calling real functions over regex checks on source text. If you must read a source file as text, match only the one element the criterion names (for example the line with the button's label), never every string in the file.
-- A source-text check must not depend on layout: the repository's formatter decides line breaks and indentation. Match tokens with \\s* between them; never anchor on line starts (^), exact line breaks or indentation, and never cut out a function by searching for the first line that starts with "}".
+- A source-text check must not depend on layout: the repository's formatter decides line breaks and indentation. Match tokens with \\s* between them; never anchor on line starts (^), exact line breaks or indentation, and never cut out a function by searching for the first line that starts with "}". Locate an existing element by one of its class names or attributes as it is written in the file today (an element often has several classes), never by the whole attribute value: a check that existing code fails for reasons outside the criterion can only be passed by breaking that code.
 - If "Scout findings" are given, they were copied from the real code: use exactly those file paths and line anchors. Never read, list or import a path that appears neither there nor in the repository context; never guess a file name.
 - No network, no randomness, no sleeping, no secrets.`;
 
@@ -636,6 +636,8 @@ async function authorTestsWithAgent(
   verified?: Extract<VerifiedTests, { ok: true }>;
   untestable?: Array<{ ac: string; why: string; suggestion?: string }>;
   reason?: string;
+  /** The session was cut off by the provider/network (not by a rejected test): says nothing about the tests. */
+  transient?: boolean;
   lastAttempt?: Omit<TestAttempt, "reason">;
   usage: { tokensIn: number; tokensOut: number; usd: number };
   model: string;
@@ -776,7 +778,28 @@ async function authorTestsWithAgent(
   if (r.authored !== undefined && verified) return { verified, usage, model: modelName };
   if (r.authored !== undefined && untestable) return { untestable, usage, model: modelName };
   const why = r.lastRejection?.length ? `last check: ${r.lastRejection.join("; ")}` : r.error ? `error: ${clip(r.error, 300)}` : "no accepted submit";
-  return { reason: `test author session ended without accepted tests (${r.status}${r.failure !== "none" ? `/${r.failure}` : ""}; ${r.metrics.turns} turns): ${why}`, lastAttempt, usage, model: modelName };
+  const transient = TRANSIENT_FAILURES.has(r.failure);
+  return { reason: `test author session ended without accepted tests (${r.status}${r.failure !== "none" ? `/${r.failure}` : ""}; ${r.metrics.turns} turns): ${why}`, ...(transient ? { transient } : {}), lastAttempt, usage, model: modelName };
+}
+
+/** Provider/network failures: the attempt says nothing about the tests, so it does not use the retry budget. */
+const TRANSIENT_FAILURES: ReadonlySet<string> = new Set(["provider_network", "provider_server_error", "provider_rate_limit"]);
+/** Consecutive transient attempts allowed before they count again (a lasting outage still escalates). */
+export const MAX_FREE_TRANSIENT = 4;
+
+/** Trailing run of tests_invalid events marked transient (stops at the first other test-author outcome). */
+export function trailingTransient(events: ReadonlyArray<{ type: string; payload: unknown }>): number {
+  let n = 0;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type !== "tests_invalid") {
+      if (e.type === "resume" || e.type === "spec_approved" || e.type === "tests_authored") break;
+      continue;
+    }
+    if ((e.payload as { transient?: unknown } | null)?.transient !== true) break;
+    n++;
+  }
+  return n;
 }
 
 export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageResult> => {
@@ -882,7 +905,9 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       }
       resetAfterFail();
       deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { ...(out.lastAttempt ?? { files: [] }), reason: out.reason, model: out.model });
-      return { type: "tests_invalid", payload: { reason: out.reason! }, actor: "model", usage: out.usage };
+      const free = out.transient && trailingTransient(deps.store.listEvents(wo.id)) < MAX_FREE_TRANSIENT;
+      if (free) deps.log(`test author ${wo.id}: provider/network failure; retrying without using the retry budget`);
+      return { type: "tests_invalid", payload: { reason: out.reason!, ...(free ? { transient: true } : {}) }, actor: "model", usage: out.usage };
     }
 
     // Look before writing: a read-only scout finds the real files and lines (reused on retries of the same spec).
