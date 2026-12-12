@@ -53,20 +53,32 @@ const INERT: FloorHandle = { ready: Promise.resolve(false), stop: async () => {}
 export function startFloor(cfg: FloorConfig | undefined, onLog?: (m: string) => void): FloorHandle {
   if (!cfg) return INERT;
   try {
-    const worker = new Worker(new URL("./thread.ts", import.meta.url), { workerData: cfg });
+    const worker = spawnThread(cfg);
     worker.unref();
     let resolveReady!: (v: boolean) => void;
     const ready = new Promise<boolean>((r) => (resolveReady = r));
     let stopped: (() => void) | undefined;
+    let started = false;
+    let fallback: FloorHandle | undefined;
     worker.on("message", (m: { kind?: string; owning?: boolean }) => {
-      if (m.kind === "started") resolveReady(Boolean(m.owning));
+      if (m.kind === "started") {
+        started = true;
+        resolveReady(Boolean(m.owning));
+      }
       if (m.kind === "stopped") stopped?.();
     });
     worker.on("error", (e) => {
       onLog?.(`floor reporter thread error (factory continues): ${e instanceof Error ? e.message : String(e)}`);
-      resolveReady(false);
+      // The thread died before the reporter started (e.g. it could not load its module): report in-process instead of
+      // not at all. The heartbeat then pauses during long synchronous steps, which is still far better than none.
+      if (!started && !fallback) {
+        onLog?.("floor reporter: running it in-process instead");
+        fallback = inProcess(cfg);
+        void fallback.ready.then(resolveReady);
+      } else resolveReady(false);
     });
     worker.on("exit", () => {
+      if (fallback) return;
       setFloorListener(undefined);
       resolveReady(false);
       stopped?.();
@@ -75,7 +87,7 @@ export function startFloor(cfg: FloorConfig | undefined, onLog?: (m: string) => 
     return {
       ready,
       stop: () =>
-        new Promise<void>((resolve) => {
+        fallback ? fallback.stop() : new Promise<void>((resolve) => {
           stopped = resolve;
           const t = setTimeout(() => {
             void worker.terminate();
@@ -91,15 +103,38 @@ export function startFloor(cfg: FloorConfig | undefined, onLog?: (m: string) => 
     };
   } catch (e) {
     onLog?.(`floor reporter could not start a thread (${e instanceof Error ? e.message : String(e)}); running it in-process`);
-    try {
-      const engine = new FloorEngine(cfg);
-      const owning = engine.start();
-      if (owning) setFloorListener(() => engine.notify());
-      return { ready: Promise.resolve(owning), stop: () => engine.stop().finally(() => setFloorListener(undefined)) };
-    } catch {
-      return INERT;
-    }
+    return inProcess(cfg);
   }
+}
+
+/** The reporter on the main thread (when no worker thread can run it). Never throws. */
+function inProcess(cfg: FloorConfig): FloorHandle {
+  try {
+    const engine = new FloorEngine(cfg);
+    const owning = engine.start();
+    if (owning) setFloorListener(() => engine.notify());
+    return { ready: Promise.resolve(owning), stop: () => engine.stop().finally(() => setFloorListener(undefined)) };
+  } catch {
+    return INERT;
+  }
+}
+
+/**
+ * The reporter thread. Run from TypeScript sources (tsx), a worker thread does not inherit tsx's loader on every Node
+ * version (Node 22: "Unknown file extension .ts"), so the thread first registers tsx itself and then loads thread.ts.
+ */
+function spawnThread(cfg: FloorConfig): Worker {
+  const entry = new URL(`./thread${import.meta.url.endsWith(".ts") ? ".ts" : ".js"}`, import.meta.url);
+  if (!entry.pathname.endsWith(".ts")) return new Worker(entry, { workerData: cfg });
+  // Resolved here (the factory's own node_modules), not in the thread: an eval thread resolves from the working directory.
+  let api = "tsx/esm/api";
+  try {
+    api = import.meta.resolve("tsx/esm/api");
+  } catch {
+    /* keep the bare specifier */
+  }
+  const boot = `import(${JSON.stringify(api)}).then((m) => { m.register(); return import(${JSON.stringify(entry.href)}); });`;
+  return new Worker(boot, { eval: true, workerData: cfg });
 }
 
 /** Forget everything reported so far (usage ledger, interventions, done): the next start begins a new run from zero. */
