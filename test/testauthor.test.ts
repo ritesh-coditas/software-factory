@@ -232,9 +232,24 @@ describe("testAuthorStage", () => {
     expect(res.type).toBe("escalate");
   });
 
-  it("budget through the real machine: the 4th tests_invalid (> maxTestAuthorRetries=3) escalates", async () => {
+  it("the same spec fault twice (tests pass on base) goes back to the spec with the reason, through the real machine", async () => {
     const pass = buggy("x", `test("AC-1 NAME", () => assert.equal(slugify("a b"), "a-b"));\ntest("AC-2 NAME", () => assert.equal(slugify("x"), "x"));`);
     const { f, wo, run } = await setup([{ role, replies: [pass] }]);
+    toTestAuthoring(f, wo.id);
+    const first = await run();
+    expect(first.type).toBe("tests_invalid");
+    expect(f.store.applyTransition(wo.id, first.type, first.payload, { actor: first.actor }).wo.state).toBe("test_authoring");
+    const second = await run();
+    expect(second.type).toBe("tests_untestable");
+    expect(String((second.payload as { reason: string }).reason)).toMatch(/only the spec can fix/);
+    expect((second.payload as { criteria: Array<{ ac: string }> }).criteria.map((c) => c.ac)).toEqual(["AC-1", "AC-2"]);
+    expect(f.store.applyTransition(wo.id, second.type, second.payload, { actor: second.actor }).wo.state).toBe("spec_drafting");
+  });
+
+  it("budget through the real machine: the 4th tests_invalid (> maxTestAuthorRetries=3) escalates", async () => {
+    // Failures that are not spec faults (here: a syntax error) stay with the test author until the budget is gone.
+    const broken = buggy("x", `test("AC-1 NAME", () => { assert.equal(slugify("a b"), "a-b"); ));`);
+    const { f, wo, run } = await setup([{ role, replies: [broken] }]);
     toTestAuthoring(f, wo.id);
     const states: string[] = [];
     for (let i = 1; i <= 4; i++) {

@@ -31,7 +31,7 @@ export function renderWord(ac: { when: string; then: string }): string | undefin
 /** One line for prompts: what the test environment can and cannot do. */
 export function domTestingNote(dom: boolean | undefined): string | undefined {
   if (dom === false)
-    return "UI rendering in tests: NOT available (no jsdom / happy-dom / @testing-library). Every criterion must be checkable WITHOUT rendering a screen or clicking: an exported constant (e.g. a link path), a route / menu / table entry, or a pure function's result. Name the export or file it is checked on.";
+    return "UI rendering in tests: NOT available (no jsdom / happy-dom / @testing-library). Every criterion must be checkable WITHOUT rendering a screen or clicking: an exported constant (e.g. a link path), a route / menu / table entry, or a pure function's result. Name the export or file it is checked on. It must check what the change ADDS or CHANGES, so it fails today: for a change to what a screen shows, name the value the screen will display as an export of the screen's module or a new helper next to it (for example the screen's column / field definition or a display function the change adds), not an existing function that already returns that today.";
   if (dom === true) return "UI rendering in tests: available (a DOM test library is installed).";
   return undefined;
 }

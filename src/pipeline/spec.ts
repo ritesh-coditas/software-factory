@@ -15,6 +15,7 @@ import path from "node:path";
 import { Type } from "typebox";
 import type { WorkerTask } from "../worker/types.ts";
 import { domTestingNote, hasDomTesting, renderWord } from "./testtiers.ts";
+import { matchesAny } from "../worker/scope.ts";
 
 const SCHEMA_DESCRIPTION = `{
   "problem": "<2-4 sentences: what is wrong or wanted, plus any assumptions you made>",
@@ -222,26 +223,75 @@ export function specReworkContext(deps: PipelineDeps, woId: string): { blocks: s
 /** A criterion that only says existing behaviour stays the same passes today, so no acceptance test can be red on it (run 4 R4-2). */
 const PRESERVATION_RE = /\b(?:unchanged|still|remains?|as before|continues? to)\b/i;
 
+const MISSING_EVIDENCE =
+  'give file:line evidence you opened. For a "no / not used / not there yet" answer, cite the lines that show what the code does today (for example where the value is rendered or computed now). If you cannot back it, remove the finding.';
+
+/**
+ * Criteria no acceptance test can check here: a rendered screen in a repository whose tests cannot render UI, or a
+ * criterion that only restates today's behaviour (passes before the change). Shared by the agent and one-shot paths.
+ */
+export function criteriaProblems(
+  acceptance: ReadonlyArray<Pick<Spec["acceptance"][number], "id" | "given" | "when" | "then">>,
+  domTesting?: boolean,
+  change?: { affectedAreas: readonly string[]; newFiles?: readonly string[] },
+): string[] {
+  const problems: string[] = [];
+  if (change) problems.push(...untouchedFileProblems(acceptance, change));
+  for (const a of acceptance) {
+    const word = domTesting === false ? renderWord(a) : undefined;
+    if (word)
+      problems.push(`${a.id} needs a rendered screen ("${word}"), but this repository's tests cannot render UI (no jsdom / happy-dom / @testing-library). Restate it as something a plain node test can import and assert: an exported constant (e.g. the link path), a route / menu / table entry, or a pure function's result, and name that export or file. Keep it about the NEW behaviour: the value the screen will show, exported from the screen's module or a helper the change adds, not an existing function that already returns it today.`);
+    if (PRESERVATION_RE.test(a.then))
+      problems.push(`${a.id} "then" reads as "existing behaviour stays the same" (${clip(a.then, 100)}): that passes today, so no test can fail on it. Describe only the NEW observable behaviour; mention what must not break in problem or outOfScope.`);
+  }
+  return problems;
+}
+
+const PATH_IN_TEXT = /(?:^|[\s`'"(])((?:[\w@.-]+\/)+[\w@.-]+\.[A-Za-z0-9]{1,5})(?=$|[\s`'"),:;])/g;
+
+/**
+ * Criteria that check a file the change does not touch (not in affectedAreas or newFiles). That code stays as it is, so
+ * such a criterion already passes today and no acceptance test can fail on it, e.g. a criterion on an existing helper
+ * when the change is in the screens that should start using it.
+ */
+export function untouchedFileProblems(
+  acceptance: ReadonlyArray<Pick<Spec["acceptance"][number], "id" | "given" | "when" | "then">>,
+  change: { affectedAreas: readonly string[]; newFiles?: readonly string[] },
+): string[] {
+  const norm = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  const areas = [...change.affectedAreas, ...(change.newFiles ?? [])].map(norm).filter(Boolean);
+  if (areas.length === 0) return [];
+  const touched = (p: string) => areas.some((a) => p === a || p.startsWith(`${a}/`) || matchesAny(p, [a]));
+  const out: string[] = [];
+  for (const a of acceptance) {
+    const paths = [...`${a.given} ${a.when} ${a.then}`.matchAll(PATH_IN_TEXT)].map((m) => norm(m[1]!));
+    const outside = [...new Set(paths.filter((p) => !touched(p)))];
+    if (paths.length > 0 && outside.length === paths.length)
+      out.push(`${a.id} checks ${outside.join(", ")}, which the change does not touch (not in affectedAreas or newFiles): that code stays as it is, so the criterion passes today and no test can fail on it. Check what the CHANGED files will do (name an export of a file in affectedAreas / newFiles), or add the file to affectedAreas if the change really modifies it.`);
+  }
+  return out;
+}
+
 /** Problems the spec agent must fix before its draft is accepted (deterministic; sent back into its session). */
-export function specDraftProblems(raw: unknown, tree: RepoTree, opts: { domTesting?: boolean; minCriteria?: number } = {}): { problems: string[]; spec?: Spec } {
+export function specDraftProblems(
+  raw: unknown,
+  tree: RepoTree,
+  opts: { domTesting?: boolean; minCriteria?: number; lenientFindings?: ReadonlySet<string> } = {},
+): { problems: string[]; spec?: Spec } {
   const parsed = SpecModelSchema.safeParse(raw);
   if (!parsed.success) return { problems: parsed.error.issues.map((i) => `${i.path.join(".") || "spec"}: ${i.message}`) };
   const problems: string[] = [];
   const checked = validateSpecPaths(parsed.data, tree);
   for (const n of checked.notes) if (/dropped/.test(n)) problems.push(`${n}. Use only paths you opened (or a new file inside an existing directory).`);
   for (const f of parsed.data.findings ?? []) {
-    if (f.evidence.length === 0) problems.push(`finding "${clip(f.question, 80)}": give file:line evidence you opened`);
+    // A finding already sent back once for missing evidence is kept as UNVERIFIED instead of blocking again: a finding
+    // is context, not a requirement, and a session that cannot back it would otherwise spend its turns on it.
+    if (f.evidence.length === 0 && !opts.lenientFindings?.has(f.question)) problems.push(`finding "${clip(f.question, 80)}": ${MISSING_EVIDENCE}`);
   }
   for (const f of checked.spec.findings ?? []) {
     if (!f.verified && (parsed.data.findings ?? []).some((x) => x.question === f.question && x.evidence.length > 0)) problems.push(`finding "${clip(f.question, 80)}": none of its evidence paths exist`);
   }
-  for (const a of checked.spec.acceptance) {
-    const word = opts.domTesting === false ? renderWord(a) : undefined;
-    if (word)
-      problems.push(`${a.id} needs a rendered screen ("${word}"), but this repository's tests cannot render UI (no jsdom / happy-dom / @testing-library). Restate it as something a plain node test can import and assert: an exported constant (e.g. the link path), a route / menu / table entry, or a pure function's result, and name that export or file.`);
-    if (PRESERVATION_RE.test(a.then))
-      problems.push(`${a.id} "then" reads as "existing behaviour stays the same" (${clip(a.then, 100)}): that passes today, so no test can fail on it. Describe only the NEW observable behaviour; mention what must not break in problem or outOfScope.`);
-  }
+  problems.push(...criteriaProblems(checked.spec.acceptance, opts.domTesting, checked.spec));
   if (opts.minCriteria !== undefined && checked.spec.acceptance.length < opts.minCriteria)
     problems.push(`the draft has ${checked.spec.acceptance.length} criteria, but only some were reported untestable: keep the other criteria (see "Keep these criteria") and restate the untestable ones; at least ${opts.minCriteria} expected.`);
   return { problems, spec: checked.spec };
@@ -288,6 +338,8 @@ async function draftSpecWithAgent(
   const domTesting = hasDomTesting(integ.path);
   const domNote = domTestingNote(domTesting);
   let accepted: Spec | undefined;
+  const evidenceAsked = new Set<string>();
+  const seen = new Set<string>();
   const goal = [
     `# Work request\nTitle: ${wo.title}\n${clip(wo.intent, 6000)}`,
     ...extra,
@@ -313,10 +365,16 @@ async function draftSpecWithAgent(
       description: "Finish: submit the specification. Paths and evidence are checked against the repository; problems come back to you.",
       parameters: SpecParams,
       check: (payload) => {
-        const r = specDraftProblems(payload, tree, { domTesting, ...(minCriteria !== undefined ? { minCriteria } : {}) });
+        const r = specDraftProblems(payload, tree, { domTesting, lenientFindings: evidenceAsked, ...(minCriteria !== undefined ? { minCriteria } : {}) });
         accepted = r.problems.length === 0 ? r.spec : undefined;
-        if (r.problems.length) deps.log(`spec ${wo.id}: in-session check rejected: ${clip(r.problems.join("; "), 200)}`);
-        return r.problems;
+        if (!r.problems.length) return r.problems;
+        for (const f of (payload as { findings?: Array<{ question?: unknown; evidence?: unknown[] }> }).findings ?? [])
+          if (typeof f.question === "string" && !(f.evidence ?? []).length) evidenceAsked.add(f.question);
+        // The same problem again means the last fix did not address it: say so, so the session changes approach.
+        const out = r.problems.map((p) => (seen.has(p) ? `${p} (REPEATED: your previous submit had exactly this problem; change that part of the draft instead of resubmitting it)` : p));
+        r.problems.forEach((p) => seen.add(p));
+        deps.log(`spec ${wo.id}: in-session check rejected: ${clip(out.join("; "), 200)}`);
+        return out;
       },
     },
   };
@@ -359,6 +417,7 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     return { artifact, spec: am.spec };
   };
 
+  let agentFailure: string | undefined;
   if (deps.config.authoring.spec === "agent") {
     const extra: string[] = [];
     if (amendment) extra.push(amendment);
@@ -375,6 +434,7 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
         return { type: "spec_drafted", payload: { specVersion: artifact.version }, actor: "model", usage: out.usage };
       }
       deps.log(`spec ${wo.id}: agent session gave no accepted draft (${out.reason}); falling back to the one-shot spec`);
+      agentFailure = out.reason;
     } catch (e) {
       deps.log(`spec ${wo.id}: agent session crashed (${(e as Error).message}); falling back to the one-shot spec`);
     }
@@ -392,6 +452,16 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   // only human rejections, so it redrafted blind, or from an older, already-resolved rejection).
   const rework = specReworkContext(deps, wo.id);
   if (rework) parts.push(...rework.blocks);
+  // The agent attempt's last rejection is the most specific feedback there is: without it this path repeated the same
+  // mistakes the agent had just been told to fix (e.g. criteria that pass today).
+  if (agentFailure) parts.push(`An earlier drafting attempt for this request was rejected. Avoid its problems:\n${clip(agentFailure, 1500)}`);
+  const domTesting = hasDomTesting(ensureIntegration(deps, wo, repo).path);
+  // The same test-setup facts the agent path gets: without them this path learnt "no UI rendering" only from rejections
+  // and fell back to criteria on existing functions (which pass today).
+  const domNote = domTestingNote(domTesting);
+  parts.push(
+    ["Test setup (criteria must be checkable here):", `- test command: ${repo.commands.testTargeted ?? repo.commands.test?.cmd ?? "(unknown)"}`, `- test directories: ${repo.map.testDirs.join(", ") || "(none detected)"}`, ...(domNote ? [`- ${domNote}`] : [])].join("\n"),
+  );
   parts.push(`Return JSON: ${SCHEMA_DESCRIPTION}`);
 
   const llm = deps.config.llm;
@@ -402,13 +472,13 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     system: SYSTEM,
     user: parts.join("\n\n"),
     // A redraft after an "untestable" verdict must keep the criteria nobody objected to; the repair loop feeds this back.
-    schema:
-      rework?.minCriteria !== undefined
-        ? SpecModelSchema.refine((v) => v.acceptance.length >= rework.minCriteria!, {
-            message: `keep the criteria that were not reported untestable (see "Keep these criteria"): at least ${rework.minCriteria} expected`,
-            path: ["acceptance"],
-          })
-        : SpecModelSchema,
+    // Same criteria checks as the agent path (the repair loop feeds them back); a redraft after an "untestable" verdict
+    // must also keep the criteria nobody objected to.
+    schema: SpecModelSchema.superRefine((v, ctx) => {
+      for (const message of criteriaProblems(v.acceptance, domTesting, v)) ctx.addIssue({ code: "custom", message, path: ["acceptance"] });
+      if (rework?.minCriteria !== undefined && v.acceptance.length < rework.minCriteria)
+        ctx.addIssue({ code: "custom", message: `keep the criteria that were not reported untestable (see "Keep these criteria"): at least ${rework.minCriteria} expected`, path: ["acceptance"] });
+    }),
     schemaDescription: SCHEMA_DESCRIPTION,
     maxRepairs: llm.maxRepairs,
     timeoutMs: llm.timeoutMs,

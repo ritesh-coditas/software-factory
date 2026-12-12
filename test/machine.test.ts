@@ -186,8 +186,8 @@ describe("budgets → escalate", () => {
   const L: Limits = { maxRework: 2, maxIntegrationRetries: 2, maxTestAuthorRetries: 2, maxSpecRevisions: 2 };
 
   const cases: { name: string; state: WoState; event: EventType; counter: keyof Counters; limit: keyof Limits; loopsTo: WoState; reasonRe: RegExp }[] = [
-    { name: "spec rejections", state: "awaiting_spec_approval", event: "spec_rejected", counter: "specRevisions", limit: "maxSpecRevisions", loopsTo: "spec_drafting", reasonRe: /spec rejected 3 times/ },
-    { name: "untestable criteria go back to the spec", state: "test_authoring", event: "tests_untestable", counter: "specRevisions", limit: "maxSpecRevisions", loopsTo: "spec_drafting", reasonRe: /spec rejected 3 times/ },
+    { name: "spec rejections", state: "awaiting_spec_approval", event: "spec_rejected", counter: "specRevisions", limit: "maxSpecRevisions", loopsTo: "spec_drafting", reasonRe: /spec sent back 3 times since the last approval/ },
+    { name: "untestable criteria go back to the spec", state: "test_authoring", event: "tests_untestable", counter: "specRevisions", limit: "maxSpecRevisions", loopsTo: "spec_drafting", reasonRe: /spec sent back 3 times since the last approval/ },
     { name: "invalid acceptance tests", state: "test_authoring", event: "tests_invalid", counter: "testAuthorRetries", limit: "maxTestAuthorRetries", loopsTo: "test_authoring", reasonRe: /acceptance tests invalid after 3 attempts: not red/ },
     { name: "invalid plans (share integration budget)", state: "planning", event: "plan_invalid", counter: "integrationRetries", limit: "maxIntegrationRetries", loopsTo: "planning", reasonRe: /plan invalid repeatedly: cycle/ },
     { name: "integration failures", state: "integrating", event: "integration_failed", counter: "integrationRetries", limit: "maxIntegrationRetries", loopsTo: "implementing", reasonRe: /integration failed 3 times \(test\)/ },

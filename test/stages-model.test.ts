@@ -239,11 +239,12 @@ describe("plan", () => {
     expect(transport.countFor("planner")).toBe(2);
   });
 
-  it("unrepairable schema output => escalate", async () => {
+  it("unrepairable schema output => plan_invalid (a retry within the planning budget), not an immediate escalation", async () => {
     const { ctx } = await planSetup([{ tasks: [] }]);
     const r = await planStage(ctx());
-    expect(r.type).toBe("escalate");
+    expect(r.type).toBe("plan_invalid");
     expect(String(r.payload.reason)).toContain("planner model failed");
+    expect(String(r.payload.reason)).toContain("Return ONE JSON object");
   });
 
   const invalid: Array<[string, unknown, RegExp]> = [
@@ -270,12 +271,13 @@ describe("plan", () => {
     expect(fx.store.getArtifact(wo.id, "plan_rejected")).toBeDefined();
   });
 
-  it("joins several issues with '; '", async () => {
+  it("lists several issues one per line", async () => {
     const plan = { tasks: [{ ...PLAN1.tasks[0], covers: [], filesWhitelist: ["nope/x.js"] }] };
     const { ctx } = await planSetup([plan]);
     const r = await planStage(ctx());
-    const reason = String(r.payload.reason);
-    expect(reason.split("; ").length).toBeGreaterThanOrEqual(3);
+    const lines = String(r.payload.reason).split("\n");
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    expect(lines.every((l) => l.startsWith("- "))).toBe(true);
   });
 
   it("retry prompt includes the previous reason and the rejected plan", async () => {

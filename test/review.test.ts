@@ -132,7 +132,7 @@ describe("review stage", () => {
     const r = await s.run();
     expect(r.type).toBe("review_rework");
     expect(r.payload.taskIds).toEqual(["T2"]);
-    expect(r.payload.findings).toEqual(["[criteria] src/slug.js: AC-2 not met"]);
+    expect(r.payload.findings).toEqual(["[criteria/major] src/slug.js: AC-2 not met"]);
     const art = s.fx.store.getArtifact<{ verdict: string; route: { taskIds: string[] } }>(s.wo.id, ARTIFACT.review);
     expect(art?.body.verdict).toBe("rework");
     expect(art?.body.route.taskIds).toEqual(["T2"]);
@@ -157,14 +157,14 @@ describe("review stage", () => {
     const r = await s.run();
     expect(r.type).toBe("review_rework");
     expect([...(r.payload.taskIds as string[])].sort()).toEqual(["T1", "T2"]);
-    expect(r.payload.findings).toEqual(["[criteria] a", "[security] b"]);
+    expect(r.payload.findings).toEqual(["[criteria/major] a", "[security/blocker] b"]);
   });
 
   it("pass with a blocker/major finding is downgraded to rework; pass with only minor findings passes and keeps them", async () => {
     const s = await setup({ rules: [{ role: "review:security", replies: [{ verdict: "pass", findings: [{ severity: "blocker", file: "src/slug.js", message: "eval used" }], route: { taskIds: ["T1"] } }] }, { role: "review:*", replies: [PASS] }] });
     const r = await s.run();
     expect(r.type).toBe("review_rework");
-    expect(r.payload.findings).toEqual(["[security] src/slug.js: eval used"]);
+    expect(r.payload.findings).toEqual(["[security/blocker] src/slug.js: eval used"]);
     expect(r.payload.taskIds).toEqual(["T1"]);
 
     const s2 = await setup({ rules: [{ role: "review:convention", replies: [{ verdict: "pass", findings: [{ severity: "minor", message: "nit" }], route: { taskIds: [] } }] }, { role: "review:*", replies: [PASS] }] });

@@ -115,21 +115,23 @@ describe("pipeline e2e (offline, scripted model + fake worker)", () => {
     expect(f.store.getLease(leaseKey(wo.id))).toBeUndefined();
   });
 
-  it("tests not red on base -> tests_invalid x4 -> escalated", async () => {
+  it("the same spec fault twice (tests miss the named code / pass on base) -> back to the spec with the reason (a spec fault), not four blind retries", async () => {
     const green = `import test from "node:test";\nimport assert from "node:assert/strict";\ntest("AC-1 trivially true", () => assert.equal(1, 1));\ntest("AC-2 trivially true", () => assert.equal(2, 2));\n`;
     const f = await fx({ transport: scriptedTransport(rules({ test_author: [{ files: [{ path: "test/slug.acceptance.test.js", content: green }] }] })), worker: goodWorker() });
     const wo = f.newWorkOrder();
     await toSpecGate(f, wo.id);
     approve(f, wo.id);
     const r = await runWorkOrder(f.deps, wo.id, { owner: "t" });
-    expect(r.stoppedBecause).toBe("escalated");
-    const after = f.store.getWorkOrder(wo.id)!;
-    expect(after.state).toBe("escalated");
-    expect(after.escalationReason).toMatch(/acceptance tests invalid/);
-    expect(events(f, wo.id).filter((t) => t === "tests_invalid")).toHaveLength(4);
-    // M6 hooks: a human-readable escalation report is stored and the failure is remembered as a repo learning
-    expect(f.store.getArtifact(wo.id, "escalation")).toBeTruthy();
-    expect(loadLearnings(f.dataDir, "client", { query: "acceptance tests" }).join(" ")).toMatch(/test_hint|failure/);
+    // The redrafted spec waits for a human again.
+    expect(r.stoppedBecause).toBe("human_gate");
+    expect(f.store.getWorkOrder(wo.id)!.state).toBe("awaiting_spec_approval");
+    const evs = f.store.listEvents(wo.id);
+    expect(evs.filter((e) => e.type === "tests_invalid")).toHaveLength(1);
+    const back = evs.find((e) => e.type === "tests_untestable")!;
+    // The scripted tests neither import the named file nor fail: either way only the spec can fix it.
+    expect(String((back.payload as { reason: string }).reason)).toMatch(/only the spec can fix: /);
+    // The spec writer sees why: the redraft prompt carries the test author's reason.
+    expect(evs.filter((e) => e.type === "spec_drafted")).toHaveLength(2);
   });
 
   it("invalid plan (uncovered criterion) repeatedly -> escalated", async () => {
