@@ -54,6 +54,11 @@ body.sbm #sidebar .sb-top { justify-content: center; } body.sbm #sidebar .logo {
 .pg-off { display: none !important; }
 #dock { left: calc(var(--sb) + .75rem) !important; transition: height .38s var(--ease), left .3s var(--ease); }
 @media (max-width: 760px) { body { --sb: 4rem; } body:not(.sbm) { --sb: 4rem; } #sidebar .nm, #sidebar .nv .tx { display: none; } }
+/* Live log is its own screen: in-flow, fills the viewport, no fixed dock on other pages. */
+body { padding-bottom: 1rem !important; }
+#dock { position: static; height: calc(100vh - 7.5rem); margin: 1rem 1.25rem; left: auto !important; }
+.dock-bar .seg { display: none; }
+#notice { bottom: 1rem !important; }
 body.d0 { --dock: 2.9rem; } body.d1 { --dock: 30vh; } body.d2 { --dock: 78vh; }
 body.has-max { overflow: hidden; }
 .mono, code, pre { font-family: var(--mono); font-size: .92em; }
@@ -290,6 +295,8 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   <nav>
     <button type="button" class="nv" data-nav="overview" title="Overview"><span class="ic">&#9673;</span><span class="tx">Overview</span><span class="bd" id="nb-needs"></span></button>
     <button type="button" class="nv" data-nav="orders" title="Work orders"><span class="ic">&#9776;</span><span class="tx">Work orders</span></button>
+    <button type="button" class="nv" data-nav="runner" title="Runner"><span class="ic">&#9654;</span><span class="tx">Runner</span></button>
+    <button type="button" class="nv" data-nav="log" title="Live log"><span class="ic">&#9636;</span><span class="tx">Live log</span></button>
     <button type="button" class="nv" data-nav="new" title="New intent"><span class="ic">&#43;</span><span class="tx">New intent</span></button>
     <button type="button" class="nv" data-nav="repos" title="Repos"><span class="ic">&#9707;</span><span class="tx">Repos</span></button>
     <button type="button" class="nv" data-nav="config" title="Config"><span class="ic">&#9881;</span><span class="tx">Config</span></button>
@@ -305,7 +312,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     <span id="upd" class="mut mono" role="status" aria-live="polite"></span>
     <span class="seg" id="theme" role="group" aria-label="Theme"><button type="button" data-theme="light" aria-pressed="false" title="Light theme">&#9728; Light</button><button type="button" data-theme="dark" aria-pressed="false" title="Dark theme">&#9790; Dark</button></span>
   </div>
-  <div class="hrow" id="runbar">
+  <div class="hrow" id="runbar" data-page="runner">
     <div class="hrow toolbar">
       <strong>Runner</strong>
       <span id="runstat" class="chip mono">n/a</span>
@@ -334,7 +341,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     <header class="ch"><h2 id="h-needs">Needs you</h2><span id="needcount" class="cnt"></span><span class="sp"></span></header>
     <div class="cw"><div class="cb short"><ul id="needs" class="needs"></ul></div></div>
   </section>
-  <section class="card s7" data-page="orders" data-card="list" id="c-list" aria-labelledby="h-list">
+  <section class="card s12" data-page="orders" data-card="list" id="c-list" aria-labelledby="h-list">
     <header class="ch"><h2 id="h-list">Work orders</h2><span id="listcount" class="cnt"></span><span class="sp"></span>
       <span class="seg" role="group" aria-label="View"><button type="button" data-view="board" aria-pressed="true">Board</button><button type="button" data-view="tree" aria-pressed="false">Modules</button><button type="button" data-view="table" aria-pressed="false">Table</button></span>
     </header>
@@ -353,8 +360,8 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
       <div class="legend" aria-label="Legend"><span><i class="f-done"></i>done</span><span><i class="f-run"></i>in progress</span><span><i class="f-hum"></i>needs you</span><span><i class="f-esc"></i>escalated</span><span><i class="f-blk"></i>blocked by a dependency</span><span><i></i>not reached</span></div>
     </div></div>
   </section>
-  <section class="card s5" data-page="orders" data-card="detail" id="detail" aria-labelledby="h-detail">
-    <header class="ch"><h2 id="h-detail">Detail</h2><span class="sp"></span></header>
+  <section class="card s12" data-page="detail" data-card="detail" id="detail" aria-labelledby="h-detail">
+    <header class="ch"><button type="button" id="b-back" title="Back to work orders">&larr; Work orders</button><h2 id="h-detail">Detail</h2><span class="sp"></span></header>
     <div class="cw"><div class="cb tall">
       <div id="nodetail" class="empty-st"><span class="ic">&#9673;</span><span id="nodetail-msg">Select a work order from the board, the module tree or the needs strip.</span></div>
       <div id="dbody" hidden>
@@ -389,7 +396,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
       </div>
     </div></div>
   </section>
-  <section class="card s4" data-page="overview" data-card="runner" aria-labelledby="h-runner">
+  <section class="card s12" data-page="runner" data-card="runner" aria-labelledby="h-runner">
     <header class="ch"><h2 id="h-runner">Runner</h2><span class="sp"></span></header>
     <div class="cw"><div class="cb"><div id="runner" class="mut"><div class="skel"></div><div class="skel w2"></div></div></div></div>
   </section>
@@ -447,7 +454,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
 </main>
 <div id="scrim" aria-hidden="true"></div>
 <div id="notice" role="status" aria-live="polite"></div>
-<section id="dock" aria-label="Live activity log">
+<section id="dock" data-page="log" aria-label="Live activity log">
   <div class="dock-bar">
     <h2>Live log</h2>
     <span class="seg" role="group" aria-label="Log size">
@@ -1018,18 +1025,18 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   }
 
   /* ---- sidebar navigation ---- */
-  const PAGES = ['overview', 'orders', 'new', 'repos', 'config'];
+  const PAGES = ['overview', 'orders', 'detail', 'runner', 'log', 'new', 'repos', 'config'];
   function showPage(pg, quiet) {
     if (!PAGES.includes(pg)) pg = 'overview';
     S.page = pg;
     for (const el of document.querySelectorAll('[data-page]')) el.classList.toggle('pg-off', el.dataset.page !== pg);
-    for (const b of document.querySelectorAll('[data-nav]')) { if (b.dataset.nav === pg) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+    for (const b of document.querySelectorAll('[data-nav]')) { if (b.dataset.nav === (pg === 'detail' ? 'orders' : pg)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
     if (maxCard && maxCard.dataset.page !== pg) setMax(null);
     if (!quiet) { store.set('page', pg); window.scrollTo(0, 0); }
   }
   function navTo(pg) {
     showPage(pg);
-    if (pg !== 'orders' && location.hash) history.replaceState(null, '', location.pathname + location.search);
+    if (location.hash) { history.replaceState(null, '', location.pathname + location.search); S.selected = null; renderList(); }
     if (pg === 'new') setTimeout(() => $('nw-title').focus(), 50);
   }
   function setSb(min) {
@@ -1038,12 +1045,13 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     store.set('sbmin', min);
   }
   for (const b of document.querySelectorAll('[data-nav]')) b.addEventListener('click', () => navTo(b.dataset.nav));
+  $('b-back').addEventListener('click', () => { location.hash = ''; });
   $('sb-tog').addEventListener('click', () => setSb(!document.body.classList.contains('sbm')));
 
   /* ---- selection (URL hash deep link) ---- */
   function go(id) {
     if (!ID_RE.test(id)) return;
-    showPage('orders', true);
+    showPage('detail', true);
     if (location.hash.slice(1) === id) { onHash(); } else location.hash = '#' + id;
     const det = $('detail');
     if (maxCard && maxCard !== det) setMax(null);
@@ -1053,7 +1061,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   function onHash() {
     const id = location.hash.slice(1);
     S.selected = ID_RE.test(id) ? id : null;
-    if (S.selected) showPage('orders', true);
+    if (S.selected) showPage('detail', true); else if (S.page === 'detail') showPage('orders', true);
     S.sigDetail = ''; S.extrasFor = null; $('err').textContent = ''; $('tview').hidden = true; disarm();
     if (!S.selected) noDetail('Select a work order from the board, the module tree or the needs strip.');
     renderList(); refresh(true);
@@ -1340,11 +1348,11 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(false); });
   setInterval(() => { if (!document.hidden) refresh(false); }, 3000);
 
-  const dk = store.get('dock', 1); if (dk === 0 || dk === 1 || dk === 2) setDock(dk);
+  setDock(1);
   const first = location.hash.slice(1);
   if (ID_RE.test(first)) S.selected = first;
   setSb(!!store.get('sbmin', false));
-  showPage(ID_RE.test(first) ? 'orders' : store.get('page', 'overview'), true);
+  showPage(ID_RE.test(first) ? 'detail' : store.get('page', 'overview') === 'detail' ? 'orders' : store.get('page', 'overview'), true);
   applyMode(); loadRepos(); loadRoles(); initLog(); refresh(true);
 })();
 </script>
