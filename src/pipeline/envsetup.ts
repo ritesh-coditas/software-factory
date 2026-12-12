@@ -143,6 +143,10 @@ export function verifyToolchain(root: string, uiKit?: { package: string; version
   const realRoot = realOrSelf(root);
   const wanted = [...TOOLCHAIN_PACKAGES.filter((t) => declared.has(t)), ...(uiKit ? [uiKit.package] : [])];
   for (const name of wanted) {
+    if (uiKit && name === uiKit.package && !declared.has(name)) {
+      problems.push(`${name} is not a dependency of this repo at the base commit: run \`intent ui-bootstrap <repo-id>\`, review and merge that branch (with the lockfile), then run again`);
+      continue;
+    }
     let resolved: string;
     try {
       resolved = req.resolve(`${name}/package.json`);

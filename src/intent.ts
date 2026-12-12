@@ -21,6 +21,10 @@ import { NotFoundError } from "./store/index.ts";
 import { FloorEngine, floorConfigFromEnv, resetFloor, startFloor, type FloorHandle } from "./reporting/index.ts";
 import { ledgerPath, loadState, logPath, UsageTotals } from "./reporting/state.ts";
 import { deliveryBranchName } from "./vcs/names.ts";
+import { applyBootstrap } from "./uikit/bootstrap.ts";
+import { classifyRegistryProbe, preflightCmd } from "./uikit/preflight.ts";
+import { runShell } from "./eval/gitutil.ts";
+import { setupEnvFor } from "./pipeline/envsetup.ts";
 import { cleanupWorkOrder } from "./vcs/worktree.ts";
 
 /* ------------------------------------------------------------------ */
@@ -43,6 +47,7 @@ const LINES: Record<string, string> = {
   show: "intent show <wo> [--events] [--artifacts] [--attempts] [--json]",
   repos: "intent repos",
   brief: "intent brief <repo-id> [--show | --file <brief.md> | --clear]",
+  "ui-bootstrap": "intent ui-bootstrap <repo-id> [--version <x.y.z>]   (puts the UI-kit dependency + registry + SunsetProvider change on a branch in the factory cache for you to review and merge)",
   roles: "intent roles",
   children: "intent children <wo>",
   "run-ready": "intent run-ready [--parent <wo>] [--max N] [--max-steps N]",
@@ -681,6 +686,44 @@ async function cmdBrief(ctx: Ctx): Promise<number> {
   return 0;
 }
 
+/**
+ * The change that makes a repo ready for the UI kit: dependency, registry line, provider + style imports, test helper.
+ * Written to `factory-ui-bootstrap/<repo>` in the factory's cache (never to your checkout, never pushed).
+ */
+async function cmdUiBootstrap(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { version: { type: "string" } }, { min: 1, max: 1, names: "<repo-id>" });
+  const repo = loadRepoConfig(ctx.dataDir, pos[0]!);
+  if (!repo) throw new Error(`repo "${pos[0]}" is not onboarded in ${ctx.dataDir}`);
+  if (!repo.uiKit) throw new Error(`repo ${repo.repoId} has no UI kit policy: onboard it with --ui-kit sunset first`);
+  let version = str(values.version) ?? repo.uiKit.version;
+  if (!version) {
+    const r = runShell(preflightCmd({ ...repo.uiKit, version: "" }), ctx.dataDir, 60_000, setupEnvFor(repo));
+    const probe = classifyRegistryProbe(r.code, r.tail, r.timedOut, { ...repo.uiKit, version: "" });
+    if (!probe.ok) throw new Error(probe.message);
+    version = probe.version!;
+    ctx.out(`no version pinned: using the registry's latest, ${version}`);
+  }
+  const r = applyBootstrap({ dataDir: ctx.dataDir, repoId: repo.repoId, sourcePath: repo.sourcePath, kit: repo.uiKit, version });
+  ctx.out(`app: ${r.plan.detected.framework}${r.plan.detected.entry ? ` (${r.plan.detected.entry})` : ""}`);
+  if (r.plan.alreadyDone) {
+    ctx.out(`${repo.repoId} already has the UI kit set up at ${r.baseSha.slice(0, 8)}; nothing to do.`);
+    return 0;
+  }
+  for (const e of r.plan.edits) ctx.out(`  ${e.created ? "create" : "edit  "} ${e.path}: ${e.why}`);
+  if (r.branch) {
+    ctx.out(`branch ${r.branch} @ ${r.sha!.slice(0, 8)} (on ${r.baseSha.slice(0, 8)}) is in the factory cache. The factory never merges or pushes: review it and merge it yourself:`);
+    ctx.out(`  git -C "${repo.sourcePath}" fetch "${r.cache}" ${r.branch}:${r.branch}`);
+    ctx.out(`  git -C "${repo.sourcePath}" diff HEAD...${r.branch}`);
+    ctx.out(`  git -C "${repo.sourcePath}" merge ${r.branch}`);
+  }
+  if (r.plan.manual.length) {
+    ctx.out("then, by hand:");
+    for (const m of r.plan.manual) ctx.out(`  - ${oneLine(m)}`);
+  }
+  ctx.out(`after it is merged (with the lockfile), run: intent onboard ${repo.sourcePath} --repo-id ${repo.repoId} --ui-kit sunset --ui-kit-version ${version}`);
+  return 0;
+}
+
 async function cmdRoles(ctx: Ctx): Promise<number> {
   parse(ctx, {}, { min: 0, max: 0, names: "" });
   const deps = await ctx.deps();
@@ -901,6 +944,7 @@ const HANDLERS: Record<string, (ctx: Ctx) => Promise<number>> = {
   repos: cmdRepos,
   brief: cmdBrief,
   relate: cmdRelate,
+  "ui-bootstrap": cmdUiBootstrap,
   roles: cmdRoles,
   children: cmdChildren,
   "run-ready": cmdRunReady,
