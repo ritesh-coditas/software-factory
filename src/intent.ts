@@ -856,6 +856,13 @@ async function cmdFloor(ctx: Ctx): Promise<number> {
       ctx.out(`run: ${st.runId}  started ${st.startedAt}`);
       ctx.out(`human interventions: ${st.humanInterventions}`);
       ctx.out(`usage: ${u.llm_calls} model calls; ${u.by_model.map((m) => `${m.model} in=${m.input_tokens} out=${m.output_tokens}${m.cost_usd ? ` $${m.cost_usd.toFixed(4)}` : ""}`).join("; ") || "none yet"}`);
+      try {
+        const hb = JSON.parse(fs.readFileSync(path.join(path.dirname(logPath(ctx.dataDir)), "last-heartbeat.json"), "utf8")) as { at: string; status: number; error?: string };
+        const ago = Math.round((Date.now() - Date.parse(hb.at)) / 1000);
+        ctx.out(`last heartbeat: ${hb.at} (${ago} s ago) -> ${hb.status === 202 ? "202 accepted" : `${hb.status || "ERR"}${hb.error ? ` ${hb.error}` : ""}`}${ago > 90 ? "  (OVERDUE: is a reporter running? intent floor start)" : ""}`);
+      } catch {
+        ctx.out("last heartbeat: none recorded yet");
+      }
       ctx.out(`done: ${st.doneSent ? `ACCEPTED at ${st.doneSent.at}` : st.donePending ? `PENDING since ${st.donePending.at} (not accepted yet)` : "not sent"}`);
       try {
         const tail = fs.readFileSync(logPath(ctx.dataDir), "utf8").trim().split("\n").slice(-8);

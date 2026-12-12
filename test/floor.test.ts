@@ -582,3 +582,28 @@ describe("reporter standby takeover", () => {
     expect(JSON.parse(fs.readFileSync(lockPath(dataDir), "utf8")).owner).not.toBe("other-owner");
   });
 });
+
+describe("compulsory heartbeat", () => {
+  it("sends a heartbeat on every interval, also when a stage change goes out on the same tick, and records it", async () => {
+    const e = engineFor({ heartbeatMs: 300, pollMs: 3_600_000 });
+    expect(e.start()).toBe(true);
+    const wo = mkWo();
+    go(wo.id, "started"); // a change every tick: the old code sent only stage_change then, and skipped the heartbeat
+    await sleep(330);
+    go(wo.id, "triage_completed", { kind: "bug", size: "s", route: "single" });
+    await sleep(330);
+    await until(async () => (await mock.log()).filter((x) => x.body.type === "heartbeat").length >= 2, 4000);
+    const log = await mock.log();
+    expect(log.filter((x) => x.body.type === "stage_change").length).toBeGreaterThanOrEqual(1);
+    const hb = JSON.parse(fs.readFileSync(path.join(dataDir, "floor", "last-heartbeat.json"), "utf8"));
+    expect(hb.status).toBe(202);
+  });
+
+  it("an env interval can only make the heartbeat more frequent than 60 s", async () => {
+    const { floorConfigFromEnv } = await import("../src/reporting/index.ts");
+    const base = { FACTORY_URL: "http://x:1", FACTORY_TOKEN: "t" };
+    expect(floorConfigFromEnv({ ...base, FACTORY_FLOOR_HEARTBEAT_MS: "300000" }, dataDir)?.heartbeatMs).toBe(60_000);
+    expect(floorConfigFromEnv({ ...base, FACTORY_FLOOR_HEARTBEAT_MS: "30000" }, dataDir)?.heartbeatMs).toBe(30_000);
+    expect(floorConfigFromEnv(base, dataDir)?.heartbeatMs).toBeUndefined(); // engine default: 60 s
+  });
+});

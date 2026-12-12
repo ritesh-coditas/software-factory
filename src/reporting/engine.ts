@@ -256,9 +256,9 @@ export class FloorEngine {
       if (key !== this.lastKey) {
         this.lastKey = key;
         this.sender.submit(this.snapshot("stage_change")); // immediately on a stage OR status change
-      } else if (forceHeartbeat) {
-        this.sender.submit(this.snapshot("heartbeat"));
       }
+      // The heartbeat is compulsory every interval, also when a stage change went out on the same tick.
+      if (forceHeartbeat) this.sender.submit(this.snapshot("heartbeat"));
     } catch (e) {
       this.sender.log(`poll error (continuing): ${e instanceof Error ? e.message : String(e)}`);
     } finally {

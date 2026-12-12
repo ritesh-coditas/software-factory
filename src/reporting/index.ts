@@ -36,7 +36,8 @@ export function floorConfigFromEnv(env: NodeJS.ProcessEnv, dataDir: string): Flo
     ...(env.FACTORY_REPO_URL ? { repoUrl: env.FACTORY_REPO_URL } : {}),
     ...(env.FACTORY_DEPLOY_URL ? { deployUrl: env.FACTORY_DEPLOY_URL } : {}),
     ...(env.FACTORY_FLOOR_HIDE_TITLES === "1" ? { hideTitles: true } : {}),
-    ...(num(env.FACTORY_FLOOR_HEARTBEAT_MS) ? { heartbeatMs: num(env.FACTORY_FLOOR_HEARTBEAT_MS)! } : {}),
+    // At most 60 s: the floor expects a heartbeat every minute, so a setting can only make it more frequent (min 5 s).
+    ...(num(env.FACTORY_FLOOR_HEARTBEAT_MS) ? { heartbeatMs: Math.max(5_000, Math.min(60_000, num(env.FACTORY_FLOOR_HEARTBEAT_MS)!)) } : {}),
     ...(num(env.FACTORY_FLOOR_MAX_PER_MIN) ? { maxPerMin: Math.min(30, num(env.FACTORY_FLOOR_MAX_PER_MIN)!) } : {}),
   };
 }

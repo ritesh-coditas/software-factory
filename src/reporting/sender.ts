@@ -220,6 +220,15 @@ export class Sender {
   }
 
   private logResult(p: Payload, r: PostResult): void {
+    // The last heartbeat's time and result, overwritten each time (not a log line per minute): `intent floor status`.
+    if (p.type === "heartbeat" && this.o.logFile) {
+      try {
+        const f = path.join(path.dirname(this.o.logFile), "last-heartbeat.json");
+        fs.writeFileSync(f, JSON.stringify({ at: new Date(this.now()).toISOString(), status: r.status, ...(r.error ? { error: r.error } : {}) }));
+      } catch {
+        /* reporting never fails the factory */
+      }
+    }
     if (r.status === 202) return; // successes are not logged: that would be 1 line per heartbeat
     if (r.status === 401) {
       const t = this.now();
