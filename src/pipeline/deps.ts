@@ -6,6 +6,7 @@ import { createFactoryRuntime, loadModelsConfig, resolveModel, unresolvedReason,
 import { loadRepoConfig } from "../onboard/index.ts";
 import { openStore } from "../store/index.ts";
 import type { WorkerResult } from "../worker/types.ts";
+import { wrapLlm, wrapWorker } from "../reporting/index.ts";
 import { loadPipelineConfig } from "./config.ts";
 import type { LlmClient, ModelRef, Paths, PipelineDeps, WorkerRunner } from "./types.ts";
 
@@ -110,8 +111,9 @@ export async function buildDeps(o: BuildDepsOptions): Promise<PipelineDeps> {
     paths,
     models,
     config,
-    llm,
-    worker: realWorker(models, paths.agentDir, env),
+    // Real token usage of every model call and agent run goes to the Factory Floor usage ledger (inert files-only append).
+    llm: wrapLlm(llm, paths.dataDir),
+    worker: wrapWorker(realWorker(models, paths.agentDir, env), paths.dataDir),
     shell: runShell,
     now: () => new Date(),
     log: (msg) => console.error(msg),

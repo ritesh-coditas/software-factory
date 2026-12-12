@@ -3,6 +3,7 @@ import { IllegalTransition, isTerminal } from "../core/machine.ts";
 import type { WoState, WorkOrder } from "../schemas/index.ts";
 import { InvalidPayload, VersionConflict, type Store } from "../store/index.ts";
 import { continuationStatus } from "./followup.ts";
+import { floorNotify } from "../reporting/hook.ts";
 import { afterTransition } from "./hooks.ts";
 import { defaultStages } from "./stages.ts";
 import { HUMAN_GATES, type PipelineDeps, type RunOptions, type RunSummary, type Stage, type StageResult } from "./types.ts";
@@ -94,6 +95,7 @@ export async function runWorkOrder(deps: PipelineDeps, woId: string, opts: RunOp
 
       let result: StageResult;
       opts.onStageStart?.(wo.state);
+      floorNotify(); // Factory Floor: a stage is starting (no-op unless reporting is on)
       const stageStarted = Date.now();
       deps.log(`${woId}: ${wo.state} stage started`);
       // Interrupt: when the work order changes underneath the running stage (a follow-up amendment, a cancel), abort it at
@@ -172,6 +174,7 @@ function apply(deps: PipelineDeps, wo: WorkOrder, r: StageResult, steps: RunSumm
     deps.store.applyTransition(wo.id, r.type, r.payload, { actor: r.actor ?? "system", expectedVersion: wo.version });
     record(r.type, r.type !== "escalate");
     afterTransition(deps, wo.id);
+    floorNotify(); // Factory Floor: the state just changed
     return "ok";
   } catch (e) {
     if (e instanceof VersionConflict) return "conflict";
@@ -181,6 +184,7 @@ function apply(deps: PipelineDeps, wo: WorkOrder, r: StageResult, steps: RunSumm
       deps.store.applyTransition(wo.id, "escalate", { reason }, { actor: "system" });
       record("escalate", false);
       afterTransition(deps, wo.id);
+      floorNotify();
       return "ok";
     } catch (e2) {
       deps.log(`could not escalate ${wo.id}: ${msg(e2)}`);
