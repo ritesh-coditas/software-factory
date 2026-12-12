@@ -157,26 +157,73 @@ async function scoutForSpec(deps: PipelineDeps, wo: WorkOrder, repo: Parameters<
   }
 }
 
-/** Feedback of the latest event that sent the spec back: a human rejection or the test author's "untestable" verdict. */
-export function reworkFeedback(deps: PipelineDeps, woId: string): { by: string; feedback: string } | undefined {
-  // Only what happened since the last approval: an old rejection is stale once a spec was approved (amendment redrafts).
+/** Events that send a spec back to be redrafted, since the last approval (an older one was resolved by that approval). */
+function sendBacksSinceApproval(deps: PipelineDeps, woId: string) {
   const all = deps.store.listEvents(woId);
   let start = 0;
-  for (let i = all.length - 1; i >= 0; i--) if (all[i]!.type === "spec_approved") { start = i + 1; break; }
-  const ev = all.slice(start).filter((e) => e.type === "spec_rejected" || e.type === "tests_untestable");
+  for (let i = all.length - 1; i >= 0; i--) {
+    const t = all[i]!.type;
+    // An approval resolves earlier send-backs; an amendment or a resume starts a new line of drafts as well.
+    if (t === "spec_approved" || t === "amend_requested" || t === "resume") {
+      start = i + 1;
+      break;
+    }
+  }
+  return all.slice(start).filter((e) => e.type === "spec_rejected" || e.type === "tests_untestable");
+}
+
+type SendBack = { type: string; payload: unknown };
+function feedbackText(e: SendBack): string {
+  const p = e.payload as { feedback?: unknown; reason?: unknown; criteria?: Array<{ ac: string; why: string; suggestion?: string }> };
+  if (e.type === "spec_rejected") return String(p.feedback ?? "").trim();
+  const lines = (p.criteria ?? []).map((c) => `- ${c.ac} cannot be tested here: ${c.why}${c.suggestion ? ` Suggested instead: ${c.suggestion}` : ""}`);
+  return [String(p.reason ?? ""), ...lines].filter(Boolean).join("\n");
+}
+
+/** Feedback of the latest event that sent the spec back: a human rejection or the test author's "untestable" verdict. */
+export function reworkFeedback(deps: PipelineDeps, woId: string): { by: string; feedback: string; untestable?: string[] } | undefined {
+  const ev = sendBacksSinceApproval(deps, woId);
   const last = ev[ev.length - 1];
   if (!last) return undefined;
-  const p = last.payload as { feedback?: unknown; reason?: unknown; criteria?: Array<{ ac: string; why: string; suggestion?: string }> };
-  if (last.type === "spec_rejected") return { by: "reviewer", feedback: String(p.feedback ?? "").trim() };
-  const lines = (p.criteria ?? []).map((c) => `- ${c.ac} cannot be tested here: ${c.why}${c.suggestion ? ` Suggested instead: ${c.suggestion}` : ""}`);
-  return { by: "the test author could not test it", feedback: [String(p.reason ?? ""), ...lines].filter(Boolean).join("\n") };
+  if (last.type === "spec_rejected") return { by: "reviewer", feedback: feedbackText(last) };
+  const criteria = (last.payload as { criteria?: Array<{ ac: string }> }).criteria ?? [];
+  return { by: "the test author could not test it", feedback: feedbackText(last), untestable: criteria.map((c) => c.ac) };
+}
+
+/**
+ * Everything a redraft needs, for both spec paths: the previous draft, what to change (the latest feedback), what to
+ * KEEP (criteria nobody objected to: a redraft that silently drops them moves away from the request; live run: v1 had
+ * six correct criteria, v2 one), and earlier send-backs of this round (not only the latest, not older resolved ones).
+ * `minCriteria`: an untestable verdict names the bad criteria, so the redraft must keep at least the others.
+ */
+export function specReworkContext(deps: PipelineDeps, woId: string): { blocks: string[]; minCriteria?: number } | undefined {
+  const prev = deps.store.getArtifact<Spec>(woId, ARTIFACT.spec);
+  const rework = reworkFeedback(deps, woId);
+  if (!prev || !rework) return undefined;
+  const blocks = [
+    `# A previous draft was REJECTED (${rework.by})\n${clip(JSON.stringify(prev.body, null, 2), 5000)}`,
+    `# Feedback (address every point)\n${clip(rework.feedback || "(no text given)", 3000)}`,
+  ];
+  const named = new Set(rework.untestable ?? (rework.feedback.match(/\bAC-\d+\b/g) ?? []));
+  const keep = prev.body.acceptance.filter((a) => !named.has(a.id));
+  if (keep.length && keep.length < prev.body.acceptance.length) {
+    blocks.push(
+      `# Keep these criteria (the feedback does not object to them): restate them unchanged unless the feedback requires it; change only ${[...named].join(", ")}. Do NOT drop a criterion to make the problem go away: replace it with a testable restatement of the SAME behaviour.\n${keep.map((a) => `- ${a.id}: Given ${a.given}, when ${a.when}, then ${a.then}`).join("\n")}`,
+    );
+  } else if (rework.untestable) {
+    blocks.push("# Keep the request's behaviour: restate each untestable criterion as a testable check of the SAME behaviour; do not drop it.");
+  }
+  const all = sendBacksSinceApproval(deps, woId);
+  const history = earlierFailuresBlock(all.map(feedbackText));
+  if (history) blocks.push(history);
+  return { blocks, ...(rework.untestable ? { minCriteria: Math.max(1, prev.body.acceptance.length - rework.untestable.length) } : {}) };
 }
 
 /** A criterion that only says existing behaviour stays the same passes today, so no acceptance test can be red on it (run 4 R4-2). */
 const PRESERVATION_RE = /\b(?:unchanged|still|remains?|as before|continues? to)\b/i;
 
 /** Problems the spec agent must fix before its draft is accepted (deterministic; sent back into its session). */
-export function specDraftProblems(raw: unknown, tree: RepoTree, opts: { domTesting?: boolean } = {}): { problems: string[]; spec?: Spec } {
+export function specDraftProblems(raw: unknown, tree: RepoTree, opts: { domTesting?: boolean; minCriteria?: number } = {}): { problems: string[]; spec?: Spec } {
   const parsed = SpecModelSchema.safeParse(raw);
   if (!parsed.success) return { problems: parsed.error.issues.map((i) => `${i.path.join(".") || "spec"}: ${i.message}`) };
   const problems: string[] = [];
@@ -195,6 +242,8 @@ export function specDraftProblems(raw: unknown, tree: RepoTree, opts: { domTesti
     if (PRESERVATION_RE.test(a.then))
       problems.push(`${a.id} "then" reads as "existing behaviour stays the same" (${clip(a.then, 100)}): that passes today, so no test can fail on it. Describe only the NEW observable behaviour; mention what must not break in problem or outOfScope.`);
   }
+  if (opts.minCriteria !== undefined && checked.spec.acceptance.length < opts.minCriteria)
+    problems.push(`the draft has ${checked.spec.acceptance.length} criteria, but only some were reported untestable: keep the other criteria (see "Keep these criteria") and restate the untestable ones; at least ${opts.minCriteria} expected.`);
   return { problems, spec: checked.spec };
 }
 
@@ -231,6 +280,7 @@ async function draftSpecWithAgent(
   tree: RepoTree,
   model: ModelRef,
   extra: string[],
+  minCriteria?: number,
 ): Promise<{ spec?: Spec; usage: { tokensIn: number; tokensOut: number; usd: number }; model: string; reason?: string }> {
   const cfg = deps.config.authoring;
   const modelName = `${model.provider}/${model.id}`;
@@ -263,7 +313,7 @@ async function draftSpecWithAgent(
       description: "Finish: submit the specification. Paths and evidence are checked against the repository; problems come back to you.",
       parameters: SpecParams,
       check: (payload) => {
-        const r = specDraftProblems(payload, tree, { domTesting });
+        const r = specDraftProblems(payload, tree, { domTesting, ...(minCriteria !== undefined ? { minCriteria } : {}) });
         accepted = r.problems.length === 0 ? r.spec : undefined;
         if (r.problems.length) deps.log(`spec ${wo.id}: in-session check rejected: ${clip(r.problems.join("; "), 200)}`);
         return r.problems;
@@ -314,16 +364,10 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     if (amendment) extra.push(amendment);
     if (continuation) extra.push(continuation);
     if (notes) extra.push(notes);
-    const prevDraft = deps.store.getArtifact<Spec>(wo.id, ARTIFACT.spec);
-    const rework = reworkFeedback(deps, wo.id);
-    if (prevDraft && rework) {
-      extra.push(`# A previous draft was REJECTED (${rework.by})\n${clip(JSON.stringify(prevDraft.body, null, 2), 5000)}`);
-      extra.push(`# Feedback (address every point)\n${clip(rework.feedback || "(no text given)", 3000)}`);
-      const history = earlierFailuresBlock(reasonsSince(deps, wo.id, "spec_rejected", undefined, "feedback"));
-      if (history) extra.push(history);
-    }
+    const rework = specReworkContext(deps, wo.id);
+    if (rework) extra.push(...rework.blocks);
     try {
-      const out = await draftSpecWithAgent(deps, wo, repo, tree, model, extra);
+      const out = await draftSpecWithAgent(deps, wo, repo, tree, model, extra, rework?.minCriteria);
       recordUsage(deps, wo.id, "spec", out.model, out.usage, out.spec ? "passed" : "failed", out.reason ? { reason: out.reason } : undefined);
       if (out.spec) {
         const { artifact } = store(out.spec);
@@ -344,17 +388,10 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   if (scout) parts.push(`Verified repository findings (use them for findings, affectedAreas and the branch decision):\n${scout.text}`);
   parts.push(`Repository context:\n${pack.text}`);
 
-  const prev = deps.store.getArtifact<Spec>(wo.id, ARTIFACT.spec);
-  const rejection = reworkFeedback(deps, wo.id) ? lastEvent(deps, wo.id, "spec_rejected") : undefined;
-  if (prev && rejection) {
-    const feedback = String((rejection.payload as { feedback?: unknown }).feedback ?? "").trim();
-    parts.push(
-      `A previous draft was REJECTED by the reviewer. Previous draft:\n${clip(JSON.stringify(prev.body, null, 2), 5000)}`,
-      `Reviewer feedback (address every point in the new draft):\n${clip(feedback || "(no text given)", 3000)}`,
-    );
-    const history = earlierFailuresBlock(reasonsSince(deps, wo.id, "spec_rejected", undefined, "feedback"));
-    if (history) parts.push(history);
-  }
+  // Same rework context as the agent path: a test author's "untestable" verdict is feedback too (this path used to read
+  // only human rejections, so it redrafted blind, or from an older, already-resolved rejection).
+  const rework = specReworkContext(deps, wo.id);
+  if (rework) parts.push(...rework.blocks);
   parts.push(`Return JSON: ${SCHEMA_DESCRIPTION}`);
 
   const llm = deps.config.llm;
@@ -364,7 +401,14 @@ export const specStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     fallbackModels,
     system: SYSTEM,
     user: parts.join("\n\n"),
-    schema: SpecModelSchema,
+    // A redraft after an "untestable" verdict must keep the criteria nobody objected to; the repair loop feeds this back.
+    schema:
+      rework?.minCriteria !== undefined
+        ? SpecModelSchema.refine((v) => v.acceptance.length >= rework.minCriteria!, {
+            message: `keep the criteria that were not reported untestable (see "Keep these criteria"): at least ${rework.minCriteria} expected`,
+            path: ["acceptance"],
+          })
+        : SpecModelSchema,
     schemaDescription: SCHEMA_DESCRIPTION,
     maxRepairs: llm.maxRepairs,
     timeoutMs: llm.timeoutMs,

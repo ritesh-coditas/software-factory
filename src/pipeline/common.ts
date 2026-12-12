@@ -110,7 +110,7 @@ export function lastEvent(deps: PipelineDeps, woId: string, type: string) {
 
 /** Comparable form of a failure reason: case, numbers (lines, counts, exit codes) and spacing do not make it different. */
 export function reasonSignature(reason: string): string {
-  return reason.toLowerCase().replace(/[a-z]:[\\/][^\s'"`]*[\\/](work|envs)[\\/]\S+?[\\/](?=\S)/g, "").replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 300);
+  return reason.toLowerCase().replace(/[a-z]:[\\/][^\s'"`]*[\\/](work|envs)[\\/]\S+?[\\/](?=\S)/g, "").replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 1200);
 }
 
 /**
@@ -173,9 +173,32 @@ export function humanNotes(deps: PipelineDeps, woId: string): string[] {
     .filter(Boolean);
 }
 
-/** Prompt block for human notes, or undefined when there are none. */
+/**
+ * Why the work order last escalated, when it was resumed since (the store copies the reason onto the resume event).
+ * Without it a resumed stage redoes the same work blind and hits the same limit again (counters reset on resume).
+ */
+export function lastEscalation(deps: PipelineDeps, woId: string): { reason: string; from?: string } | undefined {
+  const evs = deps.store.listEvents(woId);
+  for (let i = evs.length - 1; i >= 0; i--) {
+    const e = evs[i]!;
+    if (e.type !== "resume") continue;
+    const p = e.payload as { escalationReason?: unknown; escalatedFrom?: unknown };
+    if (typeof p.escalationReason !== "string" || !p.escalationReason.trim()) return undefined;
+    return { reason: p.escalationReason, ...(typeof p.escalatedFrom === "string" ? { from: p.escalatedFrom } : {}) };
+  }
+  return undefined;
+}
+
+/** Prompt block for human notes (and why the work order had escalated before the latest resume), or undefined. */
 export function humanNotesBlock(deps: PipelineDeps, woId: string): string | undefined {
   const notes = humanNotes(deps, woId);
-  if (notes.length === 0) return undefined;
-  return `Human guidance (highest priority; follow it over your own assumptions):\n${notes.map((n, i) => `${i + 1}. ${clip(n, 1500)}`).join("\n")}`;
+  const esc = lastEscalation(deps, woId);
+  const out: string[] = [];
+  if (esc) {
+    out.push(
+      `This work order was STOPPED earlier${esc.from ? ` (in ${esc.from})` : ""} and a human resumed it. Why it stopped:\n${clip(esc.reason, 2500)}\nDo not repeat what led there: address that cause first.`,
+    );
+  }
+  if (notes.length) out.push(`Human guidance (highest priority; follow it over your own assumptions):\n${notes.map((n, i) => `${i + 1}. ${clip(n, 1500)}`).join("\n")}`);
+  return out.length ? out.join("\n\n") : undefined;
 }

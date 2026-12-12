@@ -522,7 +522,7 @@ describe("page + headers", () => {
     expect(html).toContain("aria-live");
     expect(html).toContain("X-Factory-Action");
     // small: keep the whole page bounded
-    expect(html.split("\n").length).toBeLessThan(1400);
+    expect(html.split("\n").length).toBeLessThan(1500);
   });
 });
 

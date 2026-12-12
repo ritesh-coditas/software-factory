@@ -151,6 +151,18 @@ function contextFor(
         `Also allowed: existing tests an integration fix-up had to update because the spec deliberately changes behaviour they pin: ${pinnedTests.join(", ")}. Editing them is in scope; flag it only if the edit deletes, skips or weakens assertions unrelated to that change.`,
       );
   }
+  // Earlier rounds of THIS check on this plan: verify those findings are fixed before raising anything new. Without it
+  // each round found different points and the rework loop never converged.
+  const planned = ctx.deps.store.listEvents(ctx.wo.id).filter((e) => e.type === "plan_validated").pop()?.seq ?? 0;
+  const earlier = ctx.deps.store
+    .listEvents(ctx.wo.id)
+    .filter((e) => e.type === "review_rework" && e.seq > planned)
+    .flatMap((e) => ((e.payload as { findings?: unknown }).findings as string[] | undefined) ?? [])
+    .filter((f) => f.startsWith(`[${check}`));
+  if (earlier.length)
+    blocks.push(
+      `An earlier review round sent this change back with these ${check} findings; the code was reworked since:\n${earlier.slice(-12).map((f) => `- ${clip(f, 300)}`).join("\n")}\nFirst check whether each is now fixed. Raise a NEW finding only for a real blocker/major problem with the criteria, not for style or preference.`,
+    );
   blocks.push(ids, view.text);
   return blocks.join("\n\n");
 }
@@ -166,7 +178,8 @@ export function dropAllowedScopeFindings<F extends { file?: string | undefined }
 }
 
 function findingLine(check: string, f: ReviewVerdict["findings"][number]): string {
-  return `[${check}] ${f.file ? `${f.file}: ` : ""}${f.message}`;
+  // Severity stays in the line: the coder must fix blockers/majors first and not spend the round on minor nits.
+  return `[${check}/${f.severity}] ${f.file ? `${f.file}: ` : ""}${f.message}`;
 }
 
 export const reviewStage: Stage = async (ctx) => {

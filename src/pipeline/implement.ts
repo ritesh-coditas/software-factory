@@ -52,6 +52,11 @@ interface WorkUnit {
   covers?: string[];
   /** Existing test files this fix-up may edit (see pinnedTestFiles); recorded in the ledger for the reviewer. */
   pinnedTests?: string[];
+  /**
+   * Fix-ups run after every plan task is merged, so the acceptance tests must be GREEN for a candidate to qualify. Left
+   * optional (as for plan tasks), a fix-up that kept acceptance red was merged and integration failed the same way again.
+   */
+  requireAcceptance?: boolean;
 }
 
 interface Outcome {
@@ -289,7 +294,7 @@ function buildFixUp(
     const ids = Array.isArray(payload.taskIds) ? (payload.taskIds as unknown[]).map(String) : [];
     named = order.filter((t) => ids.includes(t.id));
   } else if (ev.type === "merge_rejected") {
-    feedback = `The human reviewer rejected the merge: ${String(payload.feedback ?? "(no feedback given)")}`;
+    feedback = `The human reviewer rejected the merge. Their feedback may ask for a different approach, not only small fixes: do what it asks.\n${String(payload.feedback ?? "(no feedback given)")}`;
   } else {
     const integration = deps.store.getArtifact<{ gates?: GateResult[] }>(woId, ARTIFACT.integration)?.body;
     const failed = (integration?.gates ?? []).filter((g) => g.status === "fail" || g.status === "error");
@@ -300,10 +305,33 @@ function buildFixUp(
   }
   const scope = named.length > 0 ? named : order;
   const goals = scope.length === 1 ? scope[0]!.goal : scope.map((t) => `- ${t.id}: ${t.goal}`).join("\n");
-  const goal = `${goals}\n\nThe change for this task was already merged into the code in your working directory, but it has problems.\nFix these problems:\n${clip(feedback, 6000)}`;
+  // Every earlier send-back of this plan, not only the latest: a fix-up that sees one problem at a time fixes it, brings
+  // back the previous one, and the work order loops between integration/review and implementing until the budget is gone.
+  const earlier = earlierFailuresBlock([...sendBacksSincePlan(deps, woId).filter((e) => e.seq !== ev.seq).map(sendBackText), sendBackText(ev)]);
+  const goal = [
+    goals,
+    `The change for this task was already merged into the code in your working directory, but it was sent back (${ev.type.replace(/_/g, " ")}).\nFix these problems:\n${clip(feedback, 6000)}`,
+    ...(earlier ? [earlier] : []),
+    "The locked acceptance tests must pass when you are done.",
+  ].join("\n\n");
   const whitelist = [...new Set([...scope.flatMap((t) => t.filesWhitelist), ...pinned])];
   const id = named.length === 1 && ev.type === "review_rework" ? named[0]!.id : `F${ev.seq}`;
-  return { id, goal, whitelist, ...(pinned.length ? { pinnedTests: pinned } : {}) };
+  return { id, goal, whitelist, requireAcceptance: true, ...(pinned.length ? { pinnedTests: pinned } : {}) };
+}
+
+/** integration_failed / review_rework / merge_rejected since the current plan was validated, oldest first. */
+function sendBacksSincePlan(deps: PipelineDeps, woId: string) {
+  const planned = lastEvent(deps, woId, "plan_validated")?.seq ?? 0;
+  return deps.store.listEvents(woId).filter((e) => e.seq > planned && (FAILURE_EVENTS as readonly string[]).includes(e.type));
+}
+
+/** One line of text per send-back, for the retry memory (comparable across rounds). */
+export function sendBackText(e: { type: string; payload?: unknown }): string {
+  const p = (e.payload ?? {}) as { findings?: unknown; feedback?: unknown; failedGates?: unknown; reason?: unknown };
+  if (e.type === "review_rework") return `review: ${(Array.isArray(p.findings) ? p.findings.map(String) : []).join(" | ")}`;
+  if (e.type === "merge_rejected") return `merge rejected: ${String(p.feedback ?? "")}`;
+  const gates = Array.isArray(p.failedGates) ? p.failedGates.map(String).join(", ") : "?";
+  return `integration failed (${gates})${typeof p.reason === "string" && p.reason ? `: ${p.reason}` : ""}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -433,7 +461,8 @@ export function pathsInOutput(output: string, cwd?: string): string[] {
  * Returns the gates and files, or undefined when any error is in an editable file (or no file is named at all).
  */
 export function protectedOnlyFailures(gates: readonly GateResult[], protectedGlobs: readonly string[], cwd?: string): { gates: string[]; files: string[] } | undefined {
-  const failing = gates.filter((g) => g.required && !g.baselineBroken && (g.status === "fail" || g.status === "error") && g.name !== "scope" && g.name !== "diff_size");
+  // Not `acceptance`: its failures always point into the (protected) test files, also when the CODE is what is wrong.
+  const failing = gates.filter((g) => g.required && !g.baselineBroken && (g.status === "fail" || g.status === "error") && g.name !== "scope" && g.name !== "diff_size" && g.name !== "acceptance");
   if (failing.length === 0) return undefined;
   const files: string[] = [];
   for (const g of failing) {
@@ -692,7 +721,7 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   if (out.changed.length > 0) {
     try {
       const gates = await runGates({
-        defs: taskGateDefs(u.repo, { cmd: acceptance.cmd }),
+        defs: taskGateDefs(u.repo, { cmd: acceptance.cmd }).map((d) => (d.name === "acceptance" && w.requireAcceptance ? { ...d, required: true } : d)),
         cwd: out.wtPath,
         baseline: baselineFor(u.repo, loadBaseGates(u.deps, u.wo.id)),
       baseDiagnostics: baseDiagnosticsFor(loadBaseGates(u.deps, u.wo.id)),

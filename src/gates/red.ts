@@ -80,10 +80,22 @@ function isBareSpecifier(spec: string): boolean {
  * @param plannedModules import specifiers (exactly as written in the tests) that resolve to files the spec says the change
  *   will CREATE. "Cannot find module <planned>" is then the legitimate red of test-first work, not an import mistake.
  */
-export function explainRed(output: string, exitCode: number | null, plannedModules: ReadonlySet<string> = new Set()): RedClassification {
+export function explainRed(output: string, exitCode: number | null, plannedModules: ReadonlySet<string> = new Set(), plannedExports: ReadonlySet<string> = new Set()): RedClassification {
   if (exitCode === 0) return { kind: "not_red", evidence: ["exit code 0"] };
-  const text = output.replace(ANSI, "");
+  let text = output.replace(ANSI, "");
   const hits: Record<string, string[]> = { infra: [], syntax: [], import: [], assertion: [] };
+  // A symbol the change ADDS to an existing file is missing before the change, exactly like a planned new file: a test
+  // that imports it fails with "X is not a function" (bundlers) or "does not provide an export named 'X'" (native ESM).
+  // That is the legitimate red of test-first work; the messages are taken out so the import detectors do not see them.
+  for (const name of plannedExports) {
+    const n = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // Longest form first: removing only its tail would leave a bare "SyntaxError" for the syntax detector.
+    const re = new RegExp(`(?:SyntaxError: )?The requested module '[^']+' does not provide an export named '${n}'[^\\n]*|does not provide an export named '${n}'[^\\n]*|(?:TypeError: )?(?:\\(0\\s*,\\s*)?[\\w$.]*\\b${n}\\)? is not a function`, "g");
+    if (re.test(text)) {
+      hits.assertion!.push(`planned export not yet added: ${name}`);
+      text = text.replace(re, "");
+    }
+  }
   if (exitCode === null) hits.infra!.push("no exit code (timeout or killed by signal)");
   else if (SIGNAL_EXIT.has(exitCode)) hits.infra!.push(`exit code ${exitCode}`);
 
@@ -143,7 +155,7 @@ export interface RedOnBaseResult {
 }
 
 /** Run `cmd` (the acceptance tests) on the BASE tree and require it to be red for the right reason. Never throws. */
-export async function checkRedOnBase(opts: { run?: ShellRunner; cmd: string; cwd: string; timeoutMs?: number; plannedModules?: ReadonlySet<string> }): Promise<RedOnBaseResult> {
+export async function checkRedOnBase(opts: { run?: ShellRunner; cmd: string; cwd: string; timeoutMs?: number; plannedModules?: ReadonlySet<string>; plannedExports?: ReadonlySet<string> }): Promise<RedOnBaseResult> {
   const run = opts.run ?? runShell;
   const timeoutMs = opts.timeoutMs ?? 120_000;
   let r;
@@ -153,7 +165,7 @@ export async function checkRedOnBase(opts: { run?: ShellRunner; cmd: string; cwd
     return { ok: false, reason: "infra", detail: `runner threw: ${(e as Error).message}`, exitCode: null, outputTail: "" };
   }
   const exitCode = r.timedOut ? null : r.code;
-  const c = explainRed(r.tail, exitCode, opts.plannedModules);
+  const c = explainRed(r.tail, exitCode, opts.plannedModules, opts.plannedExports);
   const detail =
     c.kind === "assertion"
       ? `red for the right reason (assertion failure): ${c.evidence.join("; ")}`

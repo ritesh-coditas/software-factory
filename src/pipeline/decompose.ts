@@ -2,7 +2,8 @@ import { learningsFor } from "./memory.ts";
 import { z } from "zod";
 import { buildContextPack } from "./context.ts";
 import { resolveRoles } from "./config.ts";
-import { clip, lastEvent, pinBase, recordUsage } from "./common.ts";
+import { clip, earlierFailuresBlock, humanNotesBlock, lastEvent, pinBase, recordUsage } from "./common.ts";
+import { pendingAmendments } from "./followup.ts";
 import type { PipelineDeps, StageContext, Usage } from "./types.ts";
 
 /** Artifact kinds written by decomposition (kept here so this module owns its own contract). */
@@ -125,6 +126,9 @@ export function rejectionNotes(deps: PipelineDeps, woId: string): string[] {
   const notes: string[] = [];
   if (prev) notes.push(`A previous split was REJECTED by the reviewer. Previous split:\n${clip(JSON.stringify(prev.body, null, 2), 5000)}`);
   notes.push(`Reviewer feedback (address every point in the new split):\n${clip(feedback || "(no text given)", 3000)}`);
+  // Earlier rejections too: fixing the latest point must not bring back one the reviewer already refused.
+  const history = earlierFailuresBlock(deps.store.listEvents(woId).filter((e) => e.type === "decomposition_rejected").map((e) => String((e.payload as { feedback?: unknown }).feedback ?? "")));
+  if (history) notes.push(history);
   return notes;
 }
 
@@ -144,7 +148,18 @@ export async function decomposeIntent(ctx: StageContext): Promise<DecomposeResul
     maxFiles: deps.config.context.maxFiles,
   });
 
-  const parts = [`Title: ${wo.title}`, `Request:\n${clip(wo.intent, 6000)}`, `Repository context:\n${pack.text}`, ...rejectionNotes(deps, wo.id), `Return JSON: ${SCHEMA_DESCRIPTION}`];
+  const amendments = pendingAmendments(deps, wo.id);
+  const notes = humanNotesBlock(deps, wo.id);
+  const parts = [
+    `Title: ${wo.title}`,
+    `Request:\n${clip(wo.intent, 6000)}`,
+    // The split must include later amendments of the request (triage read them; the split used to ignore them).
+    ...(amendments.length ? [`The request was later amended (the split must cover the request AS AMENDED):\n${amendments.map((a) => `- ${clip(a.text, 800)}`).join("\n")}`] : []),
+    ...(notes ? [notes] : []),
+    `Repository context:\n${pack.text}`,
+    ...rejectionNotes(deps, wo.id),
+    `Return JSON: ${SCHEMA_DESCRIPTION}`,
+  ];
 
   const llm = deps.config.llm;
   const res = await deps.llm.completeJson({

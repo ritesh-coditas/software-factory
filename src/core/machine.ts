@@ -99,9 +99,20 @@ export function decide(wo: Pick<WorkOrder, "state" | "counters" | "resumeState">
     case "tests_untestable":
     case "spec_rejected": {
       counters.specRevisions++;
-      if (counters.specRevisions > limits.maxSpecRevisions) return escalate(`spec rejected ${counters.specRevisions} times`);
+      if (counters.specRevisions > limits.maxSpecRevisions) {
+        // Say WHO sent it back and why: "spec rejected N times" made a test author's verdict look like human rejections.
+        const latest =
+          event === "tests_untestable"
+            ? `the test author reported criteria untestable: ${String(payload.reason ?? "")}`
+            : `rejected by the reviewer: ${String(payload.feedback ?? "")}`;
+        return escalate(`spec sent back ${counters.specRevisions} times since the last approval; latest ${latest.slice(0, 1500)}`);
+      }
       return { to: target, counters };
     }
+    case "spec_approved":
+      // An approved spec closes the drafting loop; a new spec version also deserves a fresh test-authoring budget
+      // (earlier tests_invalid were judged against the previous spec).
+      return { to: target, counters: { ...counters, specRevisions: 0, testAuthorRetries: 0 } };
     case "tests_invalid": {
       // a provider/network failure (bounded by the stage) is retried without using the budget
       if (payload.transient === true) return { to: target, counters };
@@ -117,13 +128,19 @@ export function decide(wo: Pick<WorkOrder, "state" | "counters" | "resumeState">
     }
     case "integration_failed": {
       counters.integrationRetries++;
-      if (counters.integrationRetries > limits.maxIntegrationRetries) return escalate(`integration failed ${counters.integrationRetries} times (${(payload.failedGates as string[]).join(", ")})`);
+      if (counters.integrationRetries > limits.maxIntegrationRetries) {
+        const why = typeof payload.reason === "string" && payload.reason ? `: ${payload.reason.slice(0, 1500)}` : "";
+        return escalate(`integration failed ${counters.integrationRetries} times (${(payload.failedGates as string[]).join(", ")})${why}`);
+      }
       return { to: target, counters };
     }
     case "review_rework":
     case "merge_rejected": {
       counters.rework++;
-      if (counters.rework > limits.maxRework) return escalate(`rework budget exhausted (${counters.rework - 1} loops)`);
+      if (counters.rework > limits.maxRework) {
+        const latest = event === "merge_rejected" ? `merge rejected: ${String(payload.feedback ?? "")}` : `review findings: ${((payload.findings as string[] | undefined) ?? []).join(" | ")}`;
+        return escalate(`rework budget exhausted (${counters.rework - 1} loops); latest ${latest.slice(0, 1500)}`);
+      }
       return { to: target, counters };
     }
     case "resume": {
@@ -142,7 +159,8 @@ export function decide(wo: Pick<WorkOrder, "state" | "counters" | "resumeState">
     case "amend_requested": {
       // New content from a human follow-up: the spec/test loops get a fresh budget, and an escalation is cleared (the
       // amendment is what a human decided to do about it). Committed work is kept: see docs/FOLLOWUPS.md.
-      const fresh: Counters = { ...counters, specRevisions: 0, testAuthorRetries: 0 };
+      // The planning budget too: plans made for the old spec say nothing about the amended one.
+      const fresh: Counters = { ...counters, specRevisions: 0, testAuthorRetries: 0, integrationRetries: 0 };
       return { to: target, counters: fresh, resumeState: null };
     }
     default:

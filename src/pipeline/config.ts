@@ -71,6 +71,11 @@ export const PipelineConfigSchema = z.object({
       reviewer: z.array(ModelRefSchema).optional(),
     })
     .default({}),
+  /**
+   * Models tried, in order, when a call fails at the PROVIDER (bad key, unknown model, outage after its own retries),
+   * for every role except the reviewer. Models whose key or URL variables are unset are skipped. Empty = no fallback.
+   */
+  fallback: z.array(ModelRefSchema).default([]),
   diffLimits: z.object({ maxFiles: z.number().int().positive().default(15), maxChangedLines: z.number().int().positive().default(600) }).default({}),
   /** Reviewer checklist (one narrow model call per check). */
   reviewChecks: z.array(z.enum(REVIEW_CHECKS)).min(1).default([...REVIEW_CHECKS]),

@@ -194,7 +194,7 @@ function applySignal(deps: PipelineDeps, woId: string, sig: ApprovalSignal, opts
     case "resume":
       if (wo.state !== "escalated") return warn(`not escalated (state ${wo.state})`);
       event = "resume";
-      payload = { by: sig.by };
+      payload = { by: sig.by, ...(sig.feedback ? { note: sig.feedback } : {}) };
       break;
     case "cancel":
       event = "cancel";

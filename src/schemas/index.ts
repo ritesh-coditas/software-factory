@@ -119,7 +119,7 @@ export const EVENT_PAYLOADS = {
   implementation_completed: z.object({ tasks: z.number().int().nonnegative() }),
   implementation_failed: z.object({ taskId: z.string(), reason: z.string(), cause: z.string().optional() }),
   integration_passed: z.object({}).passthrough(),
-  integration_failed: z.object({ failedGates: z.array(z.string()) }),
+  integration_failed: z.object({ failedGates: z.array(z.string()), /** Gate output summary: kept on the event so later fix-ups see EVERY earlier failure (the artifact is overwritten). */ reason: z.string().optional() }),
   review_passed: z.object({}).passthrough(),
   review_rework: z.object({ findings: z.array(z.string()).min(1), taskIds: z.array(z.string()).default([]) }),
   review_escalated: z.object({ reason: z.string() }),
@@ -134,6 +134,10 @@ export const EVENT_PAYLOADS = {
     to: WoStateSchema.optional(),
     /** Loop counters before the resume reset them (reports show totals across resumes). */
     previousCounters: z.record(z.number()).optional(),
+    /** Why the work order had escalated (set by the store): the resumed stage must know what failed, not start blind. */
+    escalationReason: z.string().optional(),
+    /** The state it escalated from. */
+    escalatedFrom: z.string().optional(),
   }),
   cancel: z.object({ by: z.string(), reason: z.string().optional() }),
   /**

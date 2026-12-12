@@ -74,6 +74,7 @@ export NVIDIA_API_KEY="nvapi-..."          # bash / zsh
 | **AWS Bedrock** | `AWS_BEARER_TOKEN_BEDROCK` and `AWS_REGION` (for example `ap-south-1`) | AWS console, Bedrock, API keys. The model must be enabled in that region. |
 | **Cloudflare Workers AI** | `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` | Token needs *Account > Workers AI > Read*. Third-party models are paid from Unified Billing credits, so load credits first. |
 | **OpenRouter** | `OPENROUTER_API_KEY` | https://openrouter.ai/keys |
+| **Therix token server** (`therix`) | `THERIX_API_KEY` (team token, starts with `llm_`) | Handed out by the event organizers. OpenAI-compatible, base URL `https://tokens.therixai.com/v1` (set in `config/models.json`), model `qwen3-coder-next`. |
 
 You only need the provider(s) that your chosen pipeline file uses (next section).
 
@@ -99,6 +100,7 @@ The pipeline has **roles** (triage, spec, testAuthor, planner, coder, scout, rev
 | `config/pipeline.glm5.json` | GLM-5 on Bedrock, agentic spec/test authoring | `AWS_*` |
 | `config/pipeline.cloudflare.json` | MiniMax on Cloudflare; reviewer Nemotron on NIM | `CLOUDFLARE_*`, `NVIDIA_API_KEY` |
 | `config/pipeline.cloudflare-free.json` | Free Cloudflare models only | `CLOUDFLARE_*` |
+| `config/pipeline.therix.json` | qwen3-coder-next on the therix server (long timeouts: about 12-15 tokens/s); reviewer `gpt-oss-120b`; fallback GLM-5 then `gpt-oss-120b` on Bedrock | `THERIX_API_KEY`, `AWS_*` |
 
 ```powershell
 $env:FACTORY_PIPELINE = "config/pipeline.live.json"     # or FACTORY_PIPELINE=... in .env
@@ -111,6 +113,13 @@ Rules worth knowing:
 - To use a different model, copy a pipeline file, change the `provider` and `id` of a role, and point `FACTORY_PIPELINE` at it.
   Providers and model ids are defined in `config/models.json` (`providers` and `candidates`). Run `npm run models:list` to see valid ids.
 - Other knobs in a pipeline file: `bestOfN` (candidates per task), `maxFixRounds`, timeouts, `worker.maxTurns`.
+- `fallback` (optional): models tried, in order, when a call fails at the provider (bad key, unknown model, an outage that
+  outlasts the retries). Models whose key is not set are skipped. Not used for the reviewer.
+
+**Switching from the dashboard.** The **Config** page (`npm run dev`) lists the presets (every `config/pipeline*.json`), a
+model per role, and the fallback chain, and marks each model whose key or region is missing. Picking a preset or a model
+saves it in `<data dir>/model-settings.json`. That setting takes priority over `FACTORY_PIPELINE`, applies from the next stage of running
+work orders, and is used by CLI runs on the same data dir. **Reset all** deletes it.
 
 ## 5. Start the dashboard
 

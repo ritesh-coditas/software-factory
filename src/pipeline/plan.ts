@@ -86,11 +86,16 @@ export function planExtraIssues(plan: Plan, tree: BaseTree, lockedTests: string[
           continue;
         }
         const parent = g.includes("/") ? g.slice(0, g.lastIndexOf("/")) : "";
-        if (!tree.dirs.has(parent)) issues.push(`${t.id}: whitelist "${g}": directory "${parent}" does not exist in the repository`);
+        // One new directory below an existing one is allowed (a new feature folder), as the exploration map allows it:
+        // rejecting it here contradicted the map ("must create X" vs "directory of X does not exist") and no plan passed.
+        const grand = parent.includes("/") ? parent.slice(0, parent.lastIndexOf("/")) : "";
+        if (!tree.dirs.has(parent) && !(parent !== "" && grand !== "" && tree.dirs.has(grand)))
+          issues.push(`${t.id}: whitelist "${g}": directory "${parent}" does not exist in the repository (a new file may go in an existing directory or in ONE new directory directly below an existing one)`);
       } else {
         const prefix = literalDirPrefix(g);
         const matchesFile = [...tree.files].some((f) => matchesAny(f, [g]));
-        if (!matchesFile && !tree.dirs.has(prefix)) issues.push(`${t.id}: whitelist "${g}" matches no existing file and directory "${prefix}" does not exist`);
+        const prefixParent = prefix.includes("/") ? prefix.slice(0, prefix.lastIndexOf("/")) : "";
+        if (!matchesFile && !tree.dirs.has(prefix) && !(prefixParent !== "" && tree.dirs.has(prefixParent))) issues.push(`${t.id}: whitelist "${g}" matches no existing file and directory "${prefix}" does not exist`);
       }
     }
   }
@@ -423,16 +428,18 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   ].filter(Boolean);
   if (delta) parts.splice(2, 0, amendmentPlanBlock(delta, allPlanTasks(deps, wo.id)));
 
-  // Only feedback from the plan_invalid that happened after the last successful validation is relevant.
+  // Only feedback from this line of planning is relevant: after the last validation AND after the exploration that
+  // started it (a plan rejected before an amendment was judged against another spec and other tests).
+  const evs = deps.store.listEvents(wo.id);
+  const lineStart = [...evs].reverse().find((e) => e.type === "plan_validated" || e.type === "exploration_completed")?.seq ?? 0;
   const invalid = lastEvent(deps, wo.id, "plan_invalid");
-  const valid = lastEvent(deps, wo.id, "plan_validated");
-  const prevInvalid = invalid && (!valid || valid.seq < invalid.seq) ? invalid : undefined;
+  const prevInvalid = invalid && invalid.seq > lineStart ? invalid : undefined;
   const prevPlan = deps.store.getArtifact(wo.id, PLAN_REJECTED);
   if (prevInvalid) {
     const reason = String((prevInvalid.payload as { reason?: unknown }).reason ?? "");
     if (prevPlan) parts.push(`Your previous plan was REJECTED. Previous plan:\n${clip(JSON.stringify(prevPlan.body, null, 2), 4000)}`);
-    parts.push(`Why it was rejected (fix every point):\n${clip(reason, 3000)}`);
-    const history = earlierFailuresBlock(reasonsSince(deps, wo.id, "plan_invalid", "plan_validated"));
+    parts.push(`Why it was rejected (fix EVERY point):\n${clip(reason, 6000)}`);
+    const history = earlierFailuresBlock(evs.filter((e) => e.type === "plan_invalid" && e.seq > lineStart).map((e) => String((e.payload as { reason?: unknown }).reason ?? "")));
     if (history) parts.push(history);
   }
   parts.push(`Return JSON: ${SCHEMA_DESCRIPTION}`);
@@ -452,7 +459,13 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     maxTokens: llm.maxTokens,
   });
   recordUsage(deps, wo.id, "plan", res.model, res.usage, res.ok ? "passed" : "failed");
-  if (!res.ok) return { type: "escalate", payload: { reason: `planner model failed: ${res.error.kind}: ${clip(res.error.message, 300)}` }, usage: res.usage };
+  if (!res.ok) {
+    const msg = `planner model failed: ${res.error.kind}: ${clip(res.error.message, 300)}`;
+    // Unusable JSON from a weak model is a retryable planning failure (bounded by the planning budget), like the test
+    // author's; provider/auth failures are not.
+    if (res.error.kind === "invalid_json" || res.error.kind === "schema") return { type: "plan_invalid", payload: { reason: `${msg}. Return ONE JSON object with exactly the keys of the JSON shape.` }, actor: "model", usage: res.usage };
+    return { type: "escalate", payload: { reason: msg }, usage: res.usage };
+  }
 
   const tree = readBaseTree(base.cache, treeRef);
   // A bare directory in a whitelist has one obvious meaning; fixing it here saves a whole planner round trip.
@@ -475,7 +488,8 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
 
   if (issues.length > 0) {
     deps.store.putArtifact(wo.id, PLAN_REJECTED, plan);
-    return { type: "plan_invalid", payload: { reason: issues.join("; ") }, actor: "model", usage: res.usage };
+    // One issue per line: joined with "; " and clipped head+tail, the middle issues were lost and never fixed.
+    return { type: "plan_invalid", payload: { reason: issues.map((i) => `- ${i}`).join("\n") }, actor: "model", usage: res.usage };
   }
   const normalised = delta ? renumberAfter(normalisePlan(plan), allPlanTasks(deps, wo.id)) : normalisePlan(plan);
   if (delta) deps.log(`plan ${wo.id}: amendment plan ${normalised.tasks.map((t) => t.id).join(", ")} (merged earlier: ${allPlanTasks(deps, wo.id).map((t) => t.id).join(", ") || "-"})`);

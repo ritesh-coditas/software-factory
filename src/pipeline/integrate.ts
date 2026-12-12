@@ -3,7 +3,7 @@ import { boundTail, runGates } from "../gates/run.ts";
 import type { GateResult } from "../schemas/index.ts";
 import { commitAll, headSha } from "../vcs/hygiene.ts";
 import { tryGit } from "../vcs/util.ts";
-import { clip, ensureIntegration } from "./common.ts";
+import { clip, ensureIntegration, reasonSignature } from "./common.ts";
 import { baseDiagnosticsFor, baselineFor, integrationGateDefs, loadBaseGates } from "./gatedefs.ts";
 import { ARTIFACT, type AcceptanceTestsArtifact, type ImplementationLedger, type IntegrationArtifact, type Stage, type StageResult } from "./types.ts";
 
@@ -76,8 +76,28 @@ export const integrateStage: Stage = async ({ deps, wo, repo }): Promise<StageRe
     const coderModels = [...new Set(ledger.entries.map((e) => e.model))];
     const art: IntegrationArtifact = { branch: integ.branch, worktree: integ.path, baseSha: integ.baseSha, headSha: head, coderModels, gates, passed };
     deps.store.putArtifact(wo.id, ARTIFACT.integration, art);
-    return passed ? { type: "integration_passed", payload: { headSha: head } } : { type: "integration_failed", payload: { failedGates } };
+    if (passed) return { type: "integration_passed", payload: { headSha: head } };
+    const reason = integrationReason(gates.filter(isBlockingFailure));
+    // The fix-up after the previous identical failure changed nothing that matters: another round will not either.
+    const prev = deps.store.listEvents(wo.id).filter((e) => e.type === "integration_failed" || e.type === "plan_validated").pop();
+    if (prev?.type === "integration_failed" && reasonSignature(String((prev.payload as { reason?: unknown }).reason ?? "")) === reasonSignature(reason) && reason) {
+      return { type: "escalate", payload: { reason: `integration failed exactly as before after a fix-up (${failedGates.join(", ")}); another fix-up round would repeat it. ${clip(reason, 1500)}` } };
+    }
+    return { type: "integration_failed", payload: { failedGates, reason } };
   } catch (e) {
     return { type: "escalate", payload: { reason: `integration crashed: ${clip((e as Error).message, 400)}` } };
   }
 };
+
+/** What failed, readable on its own (kept on the event: the integration artifact is overwritten by the next run). */
+export function integrationReason(failed: readonly GateResult[]): string {
+  return clip(
+    failed
+      .map((g) => {
+        const first = (g.outputTail ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => /error|fail|✗|×|expected|assert/i.test(l)).slice(0, 6).join("\n  ");
+        return `- ${g.name}${g.detail ? `: ${g.detail}` : ""}${first ? `\n  ${first}` : ""}`;
+      })
+      .join("\n"),
+    2500,
+  );
+}

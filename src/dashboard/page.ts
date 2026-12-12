@@ -452,7 +452,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     </div></div>
   </section>
   <section class="card s12" data-page="config" data-card="config" id="p-config" aria-labelledby="h-config">
-    <header class="ch"><h2 id="h-config">Config (roles, read-only)</h2><span class="sp"></span></header>
+    <header class="ch"><h2 id="h-config">Models and roles</h2><span class="sp"></span></header>
     <div class="cw"><div class="cb"><div id="roles" class="mut"><div class="skel"></div><div class="skel w2"></div></div></div></div>
   </section>
 </main>
@@ -1231,14 +1231,84 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   }
   const updCount = () => { $('nw-count').textContent = $('nw-intent').value.length + ' / 20000'; };
 
+  /* ---- models and roles: pick a preset, override the model per role, set the provider fallback ---- */
+  const ROLE_HELP = { triage: 'classifies the intent', spec: 'writes the spec', testAuthor: 'writes acceptance tests', planner: 'plans the tasks', scout: 'reads the repo for the planner', explorer: 'maps criteria to files', coder: 'edits the code (agent)', reviewer: 'reviews the diff (must be another family than the coder)' };
+  let MODELS = null;
+  function modelSelect(id, value, allowNone, disabled) {
+    const sel = h('select', { id: id, class: 'mono', disabled: disabled });
+    if (allowNone) sel.append(h('option', { value: '' }, '(none)'));
+    const byProv = new Map();
+    for (const c of MODELS.candidates) { if (!byProv.has(c.provider)) byProv.set(c.provider, []); byProv.get(c.provider).push(c); }
+    for (const [prov, cs] of byProv) {
+      const g = h('optgroup', { label: prov });
+      for (const c of cs) g.append(h('option', { value: c.key, title: c.problem || '' }, c.id + (c.usable === false ? '  (unusable: ' + c.problem + ')' : '') + (c.verified ? '' : '  · unverified')));
+      sel.append(g);
+    }
+    if (value && !MODELS.candidates.some((c) => c.key === value)) sel.append(h('option', { value: value }, value + ' (not in models.json)'));
+    sel.value = value || '';
+    return sel;
+  }
+  async function saveModels(body, okMsg) {
+    const msg = $('m-msg');
+    msg.textContent = 'Saving...';
+    try { MODELS = await post('/api/models', body); msg.textContent = ''; notice(okMsg); renderModels(); }
+    catch (e) { msg.textContent = 'Save failed: ' + e.message; notice('model settings: ' + e.message, true); }
+  }
+  function renderModels() {
+    const box = clear($('roles')), r = MODELS, ro = !r.editable;
+    box.append(h('p', null, 'In effect: ', h('span', { class: 'chip t c-info' }, r.source)));
+    if (ro) box.append(h('p', { class: 'mut' }, S.actions ? 'This dashboard was started with an injected config: models cannot be changed here.' : 'Read-only: restart the dashboard with --actions (npm run dev) to change models here.'));
+    const pre = h('select', { id: 'm-preset', disabled: ro });
+    for (const p of r.presets) pre.append(h('option', { value: p.file }, p.name + '  (' + p.file + ')'));
+    pre.value = r.preset || '';
+    const cur = r.presets.find((p) => p.file === pre.value);
+    const note = h('p', { class: 'mut' }, cur && cur.note ? cur.note : '');
+    pre.addEventListener('change', () => {
+      const p = r.presets.find((x) => x.file === pre.value); note.textContent = p && p.note ? p.note : '';
+      saveModels({ preset: pre.value }, 'preset ' + pre.value + ' applied (per-role overrides cleared)');
+    });
+    box.append(h('div', { class: 'row' }, h('label', { for: 'm-preset' }, 'Preset'), pre, h('span', { class: 'mut' }, 'switching a preset changes every role, the fallback and the timeouts')), note);
+
+    const rows = [];
+    for (const role of Object.keys(r.roles)) {
+      const chain = r.roles[role] || [];
+      const sel = modelSelect('m-r-' + role, chain[0] || '', false, ro);
+      sel.dataset.role = role;
+      const rest = chain.slice(1);
+      rows.push([h('span', { class: 'chip', title: ROLE_HELP[role] || '' }, role), sel,
+        h('span', { class: 'mono mut' }, rest.length ? 'then ' + rest.join('  →  ') : ''),
+        r.overrides.includes(role) ? h('span', { class: 'chip t c-warn' }, 'override') : h('span', { class: 'mut' }, 'preset')]);
+    }
+    box.append(table(['Role', 'Model', 'Also tried', 'From'], rows));
+
+    const fb = h('div', { class: 'row' }, h('label', null, 'Fallback'));
+    for (let i = 0; i < 3; i++) fb.append(modelSelect('m-fb-' + i, r.fallback[i] || '', true, ro), i < 2 ? h('span', { class: 'mut' }, '→') : '');
+    box.append(fb, h('p', { class: 'mut' }, 'When a model fails at the provider (bad key, unknown model, outage after its retries), the same call is retried on these models, in order. Models whose key is not set are skipped. Not used for the reviewer.'));
+
+    const apply = h('button', { type: 'button', disabled: ro }, 'Apply');
+    apply.addEventListener('click', () => {
+      const roles = {};
+      for (const role of Object.keys(r.roles)) {
+        const v = $('m-r-' + role).value, chain = r.roles[role] || [];
+        if (v !== chain[0] || r.overrides.includes(role)) roles[role] = [v].concat(chain.filter((x) => x !== v));
+      }
+      const fallback = [0, 1, 2].map((i) => $('m-fb-' + i).value).filter((v, i, a) => v && a.indexOf(v) === i);
+      const body = { preset: pre.value, roles: roles };
+      if (fallback.join() !== r.fallback.join() || r.overrides.includes('fallback')) body.fallback = fallback;
+      saveModels(body, 'models applied (from the next stage of every run)');
+    });
+    const reset = h('button', { type: 'button', disabled: ro, title: 'Drop the saved setting: back to FACTORY_PIPELINE or config/pipeline.json' }, 'Reset all');
+    reset.addEventListener('click', () => twoStep(reset, () => saveModels({ reset: true }, 'model settings cleared')));
+    box.append(h('div', { class: 'row' }, apply, reset, h('span', { class: 'mut' }, 'Saved in the data dir (model-settings.json); applies from the next stage of running work orders and to CLI runs too.')));
+    box.append(h('div', { id: 'm-msg', role: 'status', 'aria-live': 'polite', class: 'bad' }));
+    const bad = r.candidates.filter((c) => c.usable === false && (Object.values(r.roles).flat().includes(c.key) || r.fallback.includes(c.key)));
+    const warns = r.warnings.concat(bad.map((c) => c.key + ' is in use but unusable: ' + c.problem));
+    if (warns.length) box.append(h('h3', null, 'Warnings'), list(warns.map((x) => 'warning: ' + x)));
+  }
   async function loadRoles() {
-    const box = clear($('roles'));
-    try {
-      const r = await api('/api/roles');
-      const names = Object.keys(r.roles || {});
-      box.append(names.length ? table(['Role', 'Models (in order)'], names.map((k) => [h('span', { class: 'chip' }, k), h('span', { class: 'mono' }, (r.roles[k] || []).join('  →  '))])) : 'no roles configured');
-      if (r.warnings && r.warnings.length) box.append(h('h3', null, 'Warnings'), list(r.warnings.map((x) => 'warning: ' + x)));
-    } catch (e) { box.append('unavailable: ' + e.message); }
+    const box = $('roles');
+    try { MODELS = await api('/api/models'); renderModels(); }
+    catch (e) { clear(box).append('unavailable: ' + e.message); }
   }
 
   /* ---- live log ---- */

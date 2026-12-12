@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { resolveRoles } from "./config.ts";
-import { clip, recordUsage } from "./common.ts";
+import { clip, humanNotesBlock, recordUsage } from "./common.ts";
 import { ARTIFACT_DECOMPOSITION, decomposeIntent, rejectionNotes, type DecompositionArtifact } from "./decompose.ts";
 import { applyAmendment, ARTIFACT_RELATION, pendingAmendments, relateWorkOrder, type RelationArtifact } from "./followup.ts";
 import { addUsage, ARTIFACT, type Stage, type StageResult, type TriageArtifact } from "./types.ts";
@@ -72,6 +72,11 @@ export const triageStage: Stage = async ({ deps, wo, repo }): Promise<StageResul
     `Repository: ${repo.name} (${repo.stack}); top directories: ${repo.map.topDirs.slice(0, 12).join(", ") || "(none)"}; about ${repo.map.fileCount} files.`,
     // Re-triage after decomposition_rejected: the reviewer's feedback + the previous split.
     ...rejectionNotes(deps, wo.id),
+    // A resume into triage: why it stopped and the human's note (both used to be ignored here).
+    ...((() => {
+      const n = humanNotesBlock(deps, wo.id);
+      return n ? [n] : [];
+    })()),
     `Return JSON: ${SCHEMA_DESCRIPTION}`,
   ].join("\n\n");
 

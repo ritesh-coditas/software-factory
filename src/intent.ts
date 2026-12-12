@@ -674,9 +674,11 @@ async function cmdRoles(ctx: Ctx): Promise<number> {
   parse(ctx, {}, { min: 0, max: 0, names: "" });
   const deps = await ctx.deps();
   const roles = resolveRoles(deps.models, deps.config);
-  const bad = new Map(envProblems(deps.models, Object.values(roles).flat(), ctx.env).map((p) => [p.model, p.problem]));
+  const bad = new Map(envProblems(deps.models, [...Object.values(roles).flat(), ...deps.config.fallback], ctx.env).map((p) => [p.model, p.problem]));
+  if (deps.configInfo) ctx.out(`pipeline   ${deps.configInfo.source}`);
   for (const [role, refs] of (Object.entries(roles) as Array<[string, ModelRef[]]>))
     ctx.out(`${role.padEnd(11)} ${refs.length ? refs.map((m) => `${m.provider}/${m.id}${bad.has(`${m.provider}/${m.id}`) ? ` [unusable: ${bad.get(`${m.provider}/${m.id}`)}]` : ""}`).join(", ") : "(none)"}`);
+  if (deps.config.fallback.length) ctx.out(`fallback   ${deps.config.fallback.map((m) => `${m.provider}/${m.id}${bad.has(`${m.provider}/${m.id}`) ? ` [skipped: ${bad.get(`${m.provider}/${m.id}`)}]` : ""}`).join(", ")}`);
   const warns = roleWarnings(deps.models, roles);
   if (warns.length) {
     ctx.out("warnings:");
@@ -733,6 +735,7 @@ async function cmdDashboard(ctx: Ctx): Promise<number> {
     actor: "dashboard",
     ...(rawConc !== undefined ? { concurrency: Number(rawConc) } : {}),
     runner: ctx.run,
+    env: ctx.env,
   });
   ctx.out(`dashboard: ${handle.url}  (${values.actions === true ? "actions ENABLED" : "read-only"}; Ctrl+C to stop)`);
   await new Promise<void>((resolve) => {

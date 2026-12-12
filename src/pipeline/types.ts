@@ -139,6 +139,8 @@ export interface PipelineDeps {
   paths: Paths;
   models: ModelsConfig;
   config: PipelineConfig;
+  /** Where `config` came from (set by buildDeps; the dashboard uses it to switch presets and models at runtime). */
+  configInfo?: { configDir: string; baseFile: string; baseSource: string; source: string };
   llm: LlmClient;
   worker: WorkerRunner;
   /** Runs gate/test/build commands (default: runShell with a scrubbed env). */

@@ -368,6 +368,10 @@ export class Store {
       if (opts.expectedVersion !== undefined && opts.expectedVersion !== wo.version) {
         throw new VersionConflict(woId, opts.expectedVersion, wo.version);
       }
+      // A resume clears the escalation reason below; keep it on the event so the resumed stage can read why it stopped.
+      if (type === "resume" && wo.escalationReason && payload.escalationReason === undefined) {
+        payload = { ...payload, escalationReason: wo.escalationReason, ...(wo.resumeState ? { escalatedFrom: wo.resumeState } : {}) };
+      }
       const parsed = schema.safeParse(payload);
       if (!parsed.success) throw new InvalidPayload(type, parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; "));
 

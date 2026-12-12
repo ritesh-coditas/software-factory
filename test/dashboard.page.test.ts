@@ -32,7 +32,7 @@ describe("dashboard page: static security rules", () => {
   });
 
   it("stays bounded", () => {
-    expect(page.split("\n").length).toBeLessThan(1400);
+    expect(page.split("\n").length).toBeLessThan(1500);
   });
 });
 

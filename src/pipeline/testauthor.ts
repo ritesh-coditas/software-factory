@@ -51,8 +51,8 @@ Rules:
 - Use the repository's own test framework and style (see "Test setup" and the example tests below).
 - Every acceptance criterion AC-n MUST have at least one test whose NAME starts with its id, for example test('AC-1 punctuation is stripped', ...). One test per criterion is enough; do not invent extra behaviour.
 - Assert the behaviour the SPEC asks for, using concrete inputs and exact expected outputs. Do not assert today's wrong behaviour.
-- The tests must FAIL right now on the current code with an ASSERTION failure (expected X, got Y). They must not fail because of a syntax error, a missing file, or a bad import. The only exception: importing a file listed under "Files the change will create" (it does not exist yet, so that import failing IS the expected red).
-- Import code under test from modules that ALREADY EXIST, with their real paths and export names as shown in the scout findings / repository context, or from the exact paths listed under "Files the change will create". Never guess an export name: if you did not see it, do not use it. Do not create or edit source files.
+- The tests must FAIL right now on the current code with an ASSERTION failure (expected X, got Y). They must not fail because of a syntax error, a missing file, or a bad import. The only exceptions: importing a file listed under "Files the change will create", or a name listed under "Names the change adds" from the existing file the spec names (they do not exist yet, so that import failing IS the expected red).
+- Import code under test from modules that ALREADY EXIST, with their real paths and export names as shown in the scout findings / repository context, or from the exact paths listed under "Files the change will create". Never guess an export name: if you did not see it and it is not listed under "Names the change adds", do not use it. Do not create or edit source files.
 - Each test file must exercise the code the findings located for its criterion (import it, render it, or read that exact file), not a different, similar-looking element.
 - Your test files are type-checked and linted with the repository's own commands and rules. Follow the existing tests' style: no \`any\`, no non-null assertions (\`!\`), typed values, sorted imports, the project's import aliases.
 - Every test file must fail on its own today: a file whose tests already pass on the current code tests nothing new and is rejected.
@@ -237,9 +237,17 @@ function specText(spec: Spec): string {
   return `Problem: ${spec.problem}\nAcceptance criteria:\n${ac}${out}`;
 }
 
+/** Seq of the latest event that starts a new line of test attempts (a new approved spec, an amendment, a resume). */
+function attemptLineStart(deps: PipelineDeps, woId: string): number {
+  const evs = deps.store.listEvents(woId);
+  for (let i = evs.length - 1; i >= 0; i--) if (evs[i]!.type === "spec_approved" || evs[i]!.type === "amend_requested" || evs[i]!.type === "resume") return evs[i]!.seq;
+  return 0;
+}
+
 function retryBlock(deps: PipelineDeps, woId: string): string | undefined {
   const inv = lastEvent(deps, woId, "tests_invalid");
-  if (!inv) return undefined;
+  // A rejection from before the current spec was approved was about other criteria and other files: not "your previous attempt".
+  if (!inv || inv.seq < attemptLineStart(deps, woId)) return undefined;
   const reason = String((inv.payload as { reason?: unknown }).reason ?? "");
   const prev = deps.store.getArtifact<TestAttempt>(woId, TEST_ATTEMPT_ARTIFACT)?.body;
   const lines = [`Your PREVIOUS attempt was REJECTED. Reason:\n${clip(reason, 2500)}`];
@@ -259,11 +267,17 @@ function retryBlock(deps: PipelineDeps, woId: string): string | undefined {
 
 /** One actionable instruction per rejection class, so a weak model does not repeat the same mistake. */
 export function retryAdvice(reason: string, redClass?: string): string | undefined {
-  if (redClass === "static") return "your tests do not pass the repository's typecheck/lint. Fix every error listed for YOUR files: use only exports that exist, type every value, no `any`, no non-null `!`, sort imports like the existing tests.";
+  if (redClass === "static") return "your tests do not pass the repository's typecheck/lint. Fix every error listed for YOUR files: use only exports that exist or that the spec says the change adds (a missing NEW export is expected and is not reported here), type every value, no `any`, no non-null `!`, sort imports like the existing tests.";
   if (redClass === "not_red" || /passes on base|PASS on base/.test(reason)) return "a test file already passes on today's code, so it tests nothing new. Assert the NEW behaviour the criterion describes (it must fail now).";
   if (/does not exercise any file the spec names/.test(reason)) return "point each test at the exact file/element the findings located (import or render it), not a similar one.";
-  if (/does not exist and is not one of the files the change will create|missing module|missing dependency/.test(reason)) return "import only files that exist (scout findings / context) or the exact new-file paths listed; never guess a path or export.";
+  if (/missing dependency/.test(reason)) return "the tests import a package that is not installed in this repository. Use only packages the existing tests already import (look at their imports); never add a dependency.";
+  if (/does not exist and is not one of the files the change will create|missing module/.test(reason)) return "import only files that exist (scout findings / context) or the exact new-file paths listed; never guess a path or export.";
+  if (/reads a file that does not exist/.test(reason)) return "a test reads a file path that does not exist. Read only files you saw in the repository or the new files the spec lists; prefer importing the code over reading files.";
+  if (redClass === "syntax" || /\(syntax\)|SyntaxError|parse error/.test(reason)) return "a test file does not parse or compile. Copy the import style and syntax of the example tests exactly (module system, file extension, aliases), then run it again.";
+  if (redClass === "import" || /\(import\)/.test(reason)) return "a test fails while importing, before any assertion runs. Import only real exports of real files (or the planned new files/names), with the example tests' path style.";
+  if (redClass === "infra" || /\(infra\)|timed out/.test(reason)) return "the test RUNNER failed (configuration, environment or timeout), not your assertions. Put the files where the example tests live, with the same suffix and environment, and keep each test fast.";
   if (/harness check failed/.test(reason)) return "fix every harness violation listed above.";
+  if (redClass === "unknown" || /no recognisable test failure/.test(reason)) return "the run failed without a recognisable assertion failure. Make each test fail with a plain expect/assert on a concrete value (expected X, got Y).";
   return undefined;
 }
 
@@ -314,6 +328,11 @@ function buildPrompt(deps: PipelineDeps, wo: { id: string; title: string; intent
     `Spec:\n${specText(spec)}`,
     ...(spec.findings?.length ? [`Verified facts about the code (use these targets):\n${spec.findings.map((f) => `- ${f.question} -> ${f.answer}${f.evidence.length ? ` (evidence: ${f.evidence.join(", ")})` : ""}`).join("\n")}`] : []),
     ...(spec.newFiles?.length ? [`Files the change will create (they do NOT exist yet; you may import exactly these paths, nothing else that is missing):\n${spec.newFiles.join("\n")}`] : []),
+    ...(() => {
+      const targets = [...spec.affectedAreas, ...(spec.findings ?? []).flatMap((f) => f.evidence)].filter((t) => !isTestPath(t, repo.map.testDirs));
+      const names = [...plannedExportNames(spec, (rel) => readFileIn(integ.path, rel), targets)];
+      return names.length ? [`Names the change adds (they do NOT exist yet in the files the spec names; import them by exactly these names, the failing import is the expected red):\n${names.join("\n")}`] : [];
+    })(),
     [
       "Test setup:",
       `- stack: ${repo.stack}`,
@@ -367,6 +386,32 @@ export function linesMentioning(output: string, paths: readonly string[]): strin
   return out;
 }
 
+const IDENT = /`([A-Za-z_$][\w$]*)`|\b([a-z][a-z0-9]*[A-Z][\w$]*|[A-Z][a-z0-9]+[A-Z][\w$]*|[a-z][a-z0-9]*_[a-z0-9_]+)\b/g;
+
+/**
+ * Names the change ADDS to existing code: identifiers the spec mentions (code-like: camelCase, PascalCase with an inner
+ * capital, snake_case, or in backticks) that no existing file the spec names defines today. A test that imports one fails
+ * before the change ("has no exported member", "is not a function"), which is the legitimate red of test-first work, like
+ * importing a planned new file. Without this the factory told the author to "use only exports that exist" for a function
+ * the work order asks to add, and the author declared the criteria untestable (spec/test loop).
+ * Empty when none of the named files can be read (nothing to compare against).
+ */
+export function plannedExportNames(spec: Spec, read: (rel: string) => string | undefined, targets: readonly string[]): Set<string> {
+  const files = [...new Set(targets.map((t) => t.replace(/\\/g, "/").replace(/:\d+(?:-\d+)?$/, "")))]
+    .map(read)
+    .filter((t): t is string => t !== undefined);
+  if (files.length === 0) return new Set();
+  const text = [spec.problem, ...spec.acceptance.flatMap((a) => [a.given, a.when, a.then]), ...(spec.findings ?? []).map((f) => f.answer)].join("\n");
+  const out = new Set<string>();
+  for (const m of text.matchAll(IDENT)) {
+    const name = m[1] ?? m[2]!;
+    if (name.length < 4 || out.has(name)) continue;
+    const re = new RegExp(`\\b${name.replace(/\$/g, "\\$")}\\b`);
+    if (!files.some((f) => re.test(f))) out.add(name);
+  }
+  return out;
+}
+
 /**
  * Run typecheck then lint (when configured) on the worktree holding the authored tests. A gate that is green on base must
  * stay green; a gate already red on base only fails when its output names an authored file. Returns the first problem.
@@ -378,10 +423,19 @@ export async function staticGateProblems(
   paths: readonly string[],
   base: BaseGates,
   plannedSpecs: ReadonlySet<string> = new Set(),
+  plannedExports: ReadonlySet<string> = new Set(),
 ): Promise<{ gate: StaticGateName; cmd: string; errors: string } | undefined> {
-  // "Cannot find module <planned new file>" is the expected state before the change; every other error counts.
+  // "Cannot find module <planned new file>" and "no exported member <planned new export>" are the expected state before
+  // the change; so is the any/error type such an import gets in a type-aware linter. Every other error counts.
   const planned = [...plannedSpecs];
-  const expected = (l: string) => planned.length > 0 && /TS2307|TS2792|Cannot find module|Unable to resolve|no-unresolved|import\/no-unresolved|n\/no-missing-import/.test(l) && planned.some((s) => l.includes(s));
+  const exportsAdded = [...plannedExports];
+  const missingModule = (l: string) => planned.length > 0 && /TS2307|TS2792|Cannot find module|Unable to resolve|no-unresolved|import\/no-unresolved|n\/no-missing-import/.test(l) && planned.some((s) => l.includes(s));
+  const missingExport = (l: string) =>
+    exportsAdded.length > 0 &&
+    /TS2305|TS2614|TS2724|TS2459|TS2339|has no exported member|declares .* locally, but it is not exported|not found in|import\/named|does not provide an export/.test(l) &&
+    exportsAdded.some((n) => new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(l));
+  const errorTyped = (l: string) => exportsAdded.length > 0 && /Unsafe (?:call|assignment|member access|return|argument) of (?:an? )?`?error`? (?:type )?typed value|no-unsafe-(?:call|assignment|member-access|return|argument)/.test(l) && /`?error`?/.test(l);
+  const expected = (l: string) => missingModule(l) || missingExport(l) || errorTyped(l);
   for (const n of ["typecheck", "lint"] as const) {
     const c = repo.commands[n];
     if (!c) continue;
@@ -519,20 +573,21 @@ export async function verifyAuthoredTests(ctx: VerifyCtx, raw: TestFile[], opts:
   const tree = treeFromFiles(existing);
   const plannedModules = new Set([...files, ...editedAdded].flatMap((f) => resolveImports(f.content, f.path, tree, aliases, new Set(spec.newFiles ?? [])).filter((i) => i.planned).map((i) => i.spec)));
   for (const n of spec.newFiles ?? []) plannedModules.add(n);
-  const red = await checkRedOnBase({ run: deps.shell, cmd, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs, plannedModules });
+  const plannedExports = plannedExportNames(spec, (rel) => readFileIn(integ.path, rel), targets.filter((t) => !isTestPath(t, repo.map.testDirs)));
+  const red = await checkRedOnBase({ run: deps.shell, cmd, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs, plannedModules, plannedExports });
   if (!red.ok) return fail(`${red.detail}\n${clip(red.outputTail, 1500)}`, { files, cmd, outputTail: red.outputTail, redClass: red.reason });
 
   // 2b. Every file must be red on its own (a file that already passes asserts nothing new), when the runner takes file args.
   if (redPaths.length > 1 && repo.commands.testTargeted?.includes("{files}")) {
     for (const f of [...files, ...editedAdded]) {
-      const one = await checkRedOnBase({ run: deps.shell, cmd: acceptanceCmd(repo, [f.path])!, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs, plannedModules });
+      const one = await checkRedOnBase({ run: deps.shell, cmd: acceptanceCmd(repo, [f.path])!, cwd: integ.path, timeoutMs: repo.commands.test?.timeoutMs, plannedModules, plannedExports });
       if (one.reason === "not_red") return fail(`"${f.path}" passes on base on its own: it tests nothing new (tautological)`, { files, cmd, outputTail: one.outputTail, redClass: "not_red" });
     }
   }
 
   // 2c. The tests must pass the repo's own static gates wherever the base does: the files are locked afterwards.
   const editedPaths = edited.map((f) => f.path);
-  const stat = await staticGateProblems(deps, repo, integ.path, [...paths, ...editedPaths], base, plannedModules);
+  const stat = await staticGateProblems(deps, repo, integ.path, [...paths, ...editedPaths], base, plannedModules, plannedExports);
   if (stat) {
     const fixNote = fixedFiles.changed > 0 ? `\n${autofixNote(repo.commands.lintFix!, fixedFiles.changedPaths)}` : "";
     return fail(`your test files break the repository's ${stat.gate} (\`${stat.cmd}\`):\n${clip(stat.errors, 2000)}${fixNote}`, { files, cmd: stat.cmd, outputTail: stat.errors, redClass: "static" });
@@ -618,13 +673,32 @@ Rules:
 - Every acceptance criterion AC-n has at least one test whose NAME starts with its id, e.g. it('AC-1 shows all bills', ...). Do not invent extra behaviour.
 - Assert the NEW behaviour the spec asks for, with concrete inputs and exact expected outputs. Never assert today's behaviour; a criterion that only says something stays unchanged cannot fail today: test the new behaviour instead.
 - Import the real code under test (the files the criterion names) with its real export names: open the file and check before importing. You may import exactly the paths listed under "Files the change will create" even though they do not exist yet.
+- A function/constant the spec says the change ADDS to an existing file does not exist yet: that is normal, the code is written AFTER your tests. Import it from that file by the exact name the spec gives (see "Names the change adds"). Its "has no exported member" / "is not a function" failure IS the expected red: do not implement it, do not work around the import, and never report it as untestable.
 - Test only what runs in the repository's test environment (if the unit tests run in plain node, test pure functions/config/route data, not rendered DOM).
 - Prefer calling real functions over regex checks on source text; never read a file that does not exist. A source-text check must not depend on layout (line breaks, indentation, line-start anchors): match tokens with \\s* between them.
 - Assert ONLY what the criterion says; a correct change must pass without breaking unrelated existing behaviour.
 - Create NEW test files only; never modify existing files or source code.
-- If a criterion CANNOT be tested in this repository's test setup (e.g. it needs a rendered screen and the tests cannot render UI), do not keep trying: call submit_result with files: [] and untestable: [{ac, why, suggestion}] (suggest a testable restatement). The criterion goes back to the spec writer.
+- If a criterion CANNOT be tested in this repository's test setup (e.g. it needs a rendered screen and the tests cannot render UI), do not keep trying: call submit_result with files: [] and untestable: [{ac, why, suggestion}] (suggest a testable restatement). The criterion goes back to the spec writer. Code that does not exist yet is NEVER a reason: writing it is the work that follows your tests.
 - Read files with read / grep / outline (not bash cat / sed); use bash only to run tests and checks. Do not re-read code already shown to you in the task.
 - No network, no randomness, no sleeping, no secrets.`;
+
+/**
+ * An "untestable" reason that only says the code under test does not exist yet (or that the author may not write it).
+ * In test-first work that is the normal state, never a reason: accepting it sent a correct spec back to be rewritten
+ * (criteria dropped each time) in a spec/test loop. Real reasons (cannot render UI, needs network) do not match.
+ */
+export function isMissingCodeReason(why: string): boolean {
+  return /\b(?:not (?:yet )?(?:implemented|exported|defined|present)|(?:does ?n[o']t|doesn't|do not|does not) (?:yet )?exist|is missing|must (?:first )?be (?:implemented|added|created|written)|(?:needs|has) to be (?:implemented|added|created)|implement(?:ed)? (?:it )?(?:first|before)|before (?:the )?tests? can|cannot (?:modify|edit|change|write)(?: the)? (?:source|src|implementation)|(?:forbid|forbidden|prohibit|not allowed)[^.]{0,40}(?:source|modify|edit)|not in (?:the )?allowed files|read-only|no exported member|is not a function)\b/i.test(why);
+}
+
+/** The in-session answer to an "untestable" verdict that is only about missing code. */
+export function missingCodeAnswer(acs: string[], names: string[]): string {
+  return [
+    `NOT accepted: ${acs.join(", ")} ${acs.length > 1 ? "are" : "is"} testable. Code that does not exist yet is not a reason: the factory writes it AFTER your tests, and your tests must fail now.`,
+    `Import the new code by the name the spec gives${names.length ? ` (${names.join(", ")})` : ""} from the file the spec names; the "has no exported member" / "is not a function" failure is the expected red and the factory accepts it. Do not implement it and do not remove the import.`,
+    "Write the tests, run them, and submit the files.",
+  ].join("\n");
+}
 
 /** The test author as a pi session: it reads the code, writes and runs its tests, and submits; the factory verifies in-session. */
 async function authorTestsWithAgent(
@@ -685,6 +759,10 @@ async function authorTestsWithAgent(
       return ex ? [`# Code the spec cites (verified excerpts with line numbers; do not re-read these lines)\n${ex}`] : [];
     })()),
     ...(spec.newFiles?.length ? [`# Files the change will create (they do NOT exist yet; you may import exactly these paths)\n${spec.newFiles.join("\n")}`] : []),
+    ...(() => {
+      const names = [...plannedExportNames(spec, (rel) => readFileIn(integ.path, rel), ctx.targets.filter((t) => !isTestPath(t, repo.map.testDirs)))];
+      return names.length ? [`# Names the change adds (they do NOT exist yet in the files the spec names; import them by exactly these names: the failing import is the expected red)\n${names.join("\n")}`] : [];
+    })(),
     [
       "# Test setup",
       `- run your tests with: ${cmdExample.replace("{files}", "<your test files>")}`,
@@ -743,6 +821,8 @@ async function authorTestsWithAgent(
           const items = p.untestable.map((u) => ({ ac: String(u.ac ?? ""), why: String(u.why ?? "").trim(), ...(u.suggestion ? { suggestion: String(u.suggestion) } : {}) }));
           const bad = items.filter((u) => !ids.has(u.ac) || u.why.length < 10);
           if (bad.length) return [`untestable: every entry needs a real criterion id (${[...ids].join(", ")}) and a reason (at least a sentence)`];
+          const missingCode = items.filter((u) => isMissingCodeReason(u.why));
+          if (missingCode.length) return [missingCodeAnswer(missingCode.map((u) => u.ac), [...plannedExportNames(spec, (rel) => readFileIn(integ.path, rel), ctx.targets.filter((t) => !isTestPath(t, repo.map.testDirs)))])];
           untestable = items;
           return [];
         }
@@ -783,6 +863,48 @@ async function authorTestsWithAgent(
 }
 
 /** Provider/network failures: the attempt says nothing about the tests, so it does not use the retry budget. */
+/**
+ * Rejections the test author cannot fix because the SPEC is what is wrong. Seen twice in a row for the same spec, the work
+ * goes back to the spec writer with this explanation (tests_untestable) instead of retrying test authoring until the
+ * budget is gone. The one-shot test author has no "untestable" channel at all, so this is its only way back.
+ */
+export function specFaultOf(reason: string): string | undefined {
+  if (/PASS on base|passes on base/i.test(reason))
+    return "tests that check the criteria already PASS on today's code: the behaviour may already exist, or a criterion describes today's behaviour. Restate each criterion as behaviour that is NEW (it must fail today), or say in problem that it already exists.";
+  if (/does not exercise any file the spec names/.test(reason))
+    return "tests cannot reach the code the spec names: the named files/elements are not where the behaviour lives. Name the file and export (or the new file) that will implement each criterion.";
+  if (/does not exist and is not one of the files the change will create|missing module/.test(reason))
+    return "tests need a module that does not exist and that the spec does not list as a file to create. List it in newFiles (inside an existing directory) or name the existing module that holds the code.";
+  return undefined;
+}
+
+/** tests_invalid -> back to the spec when this rejection and the previous one (same spec line) are the same spec fault. */
+export function specFaultRoute(events: ReadonlyArray<{ type: string; seq: number; payload?: unknown }>, lineStart: number, reason: string, spec: Spec): StageResult | undefined {
+  const fault = specFaultOf(reason);
+  if (!fault) return undefined;
+  const prev = events.filter((e) => e.type === "tests_invalid" && e.seq > lineStart).pop();
+  if (!prev || specFaultOf(String((prev.payload as { reason?: unknown } | undefined)?.reason ?? "")) !== fault) return undefined;
+  return {
+    type: "tests_untestable",
+    payload: {
+      reason: `acceptance tests were rejected twice for a reason only the spec can fix: ${fault} Latest rejection: ${clip(reason, 800)}`,
+      criteria: spec.acceptance.map((a) => ({ ac: a.id, why: fault })),
+    },
+    actor: "model",
+  };
+}
+
+/** tests_untestable verdicts since the last accepted tests (the spec/test round trips of the current spec line). */
+export function untestableSinceAuthored(events: ReadonlyArray<{ type: string }>): number {
+  let n = 0;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const t = events[i]!.type;
+    if (t === "tests_authored" || t === "amend_requested" || t === "resume") break;
+    if (t === "tests_untestable") n++;
+  }
+  return n;
+}
+
 const TRANSIENT_FAILURES: ReadonlySet<string> = new Set(["provider_network", "provider_server_error", "provider_rate_limit"]);
 /** Consecutive transient attempts allowed before they count again (a lasting outage still escalates). */
 export const MAX_FREE_TRANSIENT = 4;
@@ -900,6 +1022,14 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       if (out.untestable) {
         resetAfterFail();
         const reason = `the test author reports ${out.untestable.length} criterion/criteria that cannot be tested in this repository's test setup: ${out.untestable.map((u) => u.ac).join(", ")}`;
+        // One trip back to the spec writer is useful; a second "untestable" after a rewrite means rewriting is not
+        // converging (each rewrite drops criteria and moves away from the request): a human has to decide.
+        const earlier = untestableSinceAuthored(deps.store.listEvents(wo.id));
+        if (earlier >= 1) {
+          const why = out.untestable.map((u) => `${u.ac}: ${u.why}`).join(" | ");
+          deps.log(`test author ${wo.id}: ${reason} again after ${earlier} spec rewrite(s); escalating instead of looping`);
+          return escalate(`test authoring: criteria reported untestable again after ${earlier} spec rewrite(s), so another rewrite will not converge. Latest reasons: ${clip(why, 1500)}. Check whether the request can be tested in this repository's test setup, then amend the spec or the request.`, out.usage);
+        }
         deps.log(`test author ${wo.id}: ${reason}; back to the spec`);
         return { type: "tests_untestable", payload: { reason, criteria: out.untestable }, actor: "model", usage: out.usage };
       }
@@ -907,6 +1037,11 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
       deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { ...(out.lastAttempt ?? { files: [] }), reason: out.reason, model: out.model });
       const free = out.transient && trailingTransient(deps.store.listEvents(wo.id)) < MAX_FREE_TRANSIENT;
       if (free) deps.log(`test author ${wo.id}: provider/network failure; retrying without using the retry budget`);
+      const routed = out.transient ? undefined : specFaultRoute(deps.store.listEvents(wo.id), attemptLineStart(deps, wo.id), out.reason ?? "", spec);
+      if (routed && untestableSinceAuthored(deps.store.listEvents(wo.id)) === 0) {
+        deps.log(`test author ${wo.id}: same spec fault twice; back to the spec`);
+        return { ...routed, usage: out.usage };
+      }
       return { type: "tests_invalid", payload: { reason: out.reason!, ...(free ? { transient: true } : {}) }, actor: "model", usage: out.usage };
     }
 
@@ -944,6 +1079,11 @@ export const testAuthorStage: Stage = async ({ deps, wo, repo }): Promise<StageR
     const v = await verifyAuthoredTests(ctx, res.value.files, { resetOnFail: true });
     if (!v.ok) {
       deps.store.putArtifact(wo.id, TEST_ATTEMPT_ARTIFACT, { ...v.attempt, reason: v.reason, model: res.model, notes: res.value.notes });
+      const routed = specFaultRoute(deps.store.listEvents(wo.id), attemptLineStart(deps, wo.id), v.reason, spec);
+      if (routed && untestableSinceAuthored(deps.store.listEvents(wo.id)) === 0) {
+        deps.log(`test author ${wo.id}: same spec fault twice; back to the spec`);
+        return { ...routed, usage };
+      }
       return { type: "tests_invalid", payload: { reason: v.reason }, actor: "model", usage };
     }
     return accept(v, res.model, usage, res.value.notes);

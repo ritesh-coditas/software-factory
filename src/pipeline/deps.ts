@@ -8,6 +8,7 @@ import { openStore } from "../store/index.ts";
 import type { WorkerResult } from "../worker/types.ts";
 import { wrapLlm, wrapWorker } from "../reporting/index.ts";
 import { loadPipelineConfig } from "./config.ts";
+import { effectiveConfig, loadModelSettings, usableFallbacks } from "./settings.ts";
 import type { LlmClient, ModelRef, Paths, PipelineDeps, WorkerRunner } from "./types.ts";
 
 /** Repo root (this file lives in <root>/src/pipeline). */
@@ -87,14 +88,34 @@ export async function buildDeps(o: BuildDepsOptions): Promise<PipelineDeps> {
 
   const explicitPipeline = o.pipelineFile ?? env.FACTORY_PIPELINE;
   if (explicitPipeline && !fs.existsSync(explicitPipeline)) throw new Error(`pipeline config not found: ${explicitPipeline}`);
-  const config = loadPipelineConfig(explicitPipeline ?? path.join(ROOT, "config", "pipeline.json"));
+  const configDir = path.join(ROOT, "config");
+  const baseFile = path.resolve(explicitPipeline ?? path.join(configDir, "pipeline.json"));
+  const baseSource = explicitPipeline ? `${o.pipelineFile ? "--pipeline" : "FACTORY_PIPELINE"}: ${path.basename(baseFile)}` : "default: pipeline.json";
+  // Model choices saved from the dashboard (<dataDir>/model-settings.json) win over FACTORY_PIPELINE: they are the newer choice.
+  const eff = effectiveConfig(configDir, baseFile, baseSource, loadModelSettings(paths.dataDir));
+  const config = eff.config;
 
   const { createLlmClient, httpTransport } = await import("./llm.ts");
   let llm: LlmClient = createLlmClient({
     models,
     transport: httpTransport(env),
-    defaults: { maxRepairs: config.llm.maxRepairs, timeoutMs: config.llm.timeoutMs },
-    transportRetry: { retries: config.llm.transportRetries, backoffMs: config.llm.transportBackoffMs },
+    // Read live from deps.config, so switching the pipeline on the dashboard also switches timeouts and retries.
+    defaults: {
+      get maxRepairs() {
+        return deps.config.llm.maxRepairs;
+      },
+      get timeoutMs() {
+        return deps.config.llm.timeoutMs;
+      },
+    },
+    transportRetry: {
+      get retries() {
+        return deps.config.llm.transportRetries;
+      },
+      get backoffMs() {
+        return deps.config.llm.transportBackoffMs;
+      },
+    },
   });
   // Prompt recording (secrets redacted by the recorder): ON by default under <dataDir>/recordings, because a run whose
   // prompts were not kept cannot be debugged afterwards (runs 1-4 lost every one-shot prompt). FACTORY_RECORD_DIR moves
@@ -106,14 +127,16 @@ export async function buildDeps(o: BuildDepsOptions): Promise<PipelineDeps> {
   }
 
   const store = openStore(path.join(paths.dataDir, "factory.db"));
-  return {
+  const deps: PipelineDeps = {
     store,
     paths,
     models,
     config,
+    configInfo: { configDir, baseFile, baseSource, source: eff.source },
     // Real token usage of every model call and agent run goes to the Factory Floor usage ledger (inert files-only append).
-    llm: wrapLlm(llm, paths.dataDir),
-    worker: wrapWorker(realWorker(models, paths.agentDir, env), paths.dataDir),
+    // Outside the fallback wrappers, so a call that switched to a fallback model is recorded under the model that ran.
+    llm: wrapLlm(withLlmFallback(llm, () => deps, env), paths.dataDir),
+    worker: wrapWorker(withWorkerFallback(realWorker(models, paths.agentDir, env), () => deps, env), paths.dataDir),
     shell: runShell,
     now: () => new Date(),
     log: (msg) => console.error(msg),
@@ -121,6 +144,53 @@ export async function buildDeps(o: BuildDepsOptions): Promise<PipelineDeps> {
       const r = loadRepoConfig(paths.dataDir, repoId);
       if (!r) throw new Error(`repo "${repoId}" is not onboarded in ${paths.dataDir} (run: intent onboard <path> --repo-id ${repoId})`);
       return r;
+    },
+  };
+  return deps;
+}
+
+const PROVIDER_FAILURES: ReadonlySet<string> = new Set(["provider_auth", "provider_rate_limit", "provider_server_error", "provider_network", "model_not_found"]);
+const refKey = (m: ModelRef) => `${m.provider}/${m.id}`;
+
+/**
+ * When a worker session ends because its model failed at the provider (bad key, unknown model, outage that outlasted
+ * the in-session retries), run the same task on the next usable `fallback` model of the pipeline config (read live, so a
+ * change on the dashboard applies to the next call). Files the failed session changed stay in the working directory.
+ */
+export function withWorkerFallback(worker: WorkerRunner, get: () => PipelineDeps, env: NodeJS.ProcessEnv): WorkerRunner {
+  return async (task, model, opts) => {
+    let r = await worker(task, model, opts);
+    const tried: ModelRef[] = [model];
+    for (;;) {
+      if (r.status !== "error" || !PROVIDER_FAILURES.has(r.failure)) return r;
+      const d = get();
+      const next = usableFallbacks(d.models, d.config, tried, env)[0];
+      if (!next) return r;
+      d.log(`worker ${task.id}: ${refKey(tried[tried.length - 1]!)} failed at the provider (${r.failure}); falling back to ${refKey(next)}`);
+      tried.push(next);
+      const kept = r.changedFiles ?? [];
+      const goal = kept.length
+        ? `${task.goal}\n\nA previous session on this task was stopped by a provider error. Its changes are KEPT in the working directory (changed: ${kept.slice(0, 15).join(", ")}). Check them and continue; do not redo finished work.`
+        : task.goal;
+      const prev = r.metrics;
+      const r2 = await worker({ ...task, goal }, next, opts);
+      r = { ...r2, metrics: { ...r2.metrics, tokensIn: r2.metrics.tokensIn + prev.tokensIn, tokensOut: r2.metrics.tokensOut + prev.tokensOut, costUsd: r2.metrics.costUsd + prev.costUsd, wallMs: r2.metrics.wallMs + prev.wallMs } };
+    }
+  };
+}
+
+/**
+ * Append the usable `fallback` models to every JSON call's own fallback chain, so a provider failure (the client only
+ * advances on transport/auth/unknown-model errors, never on bad JSON) moves to them. Not for review calls: a reviewer
+ * must come from another family than the coders, which only the reviewer role list guarantees.
+ */
+export function withLlmFallback(llm: LlmClient, get: () => PipelineDeps, env: NodeJS.ProcessEnv): LlmClient {
+  return {
+    completeJson(o) {
+      if (o.stage.startsWith("review")) return llm.completeJson(o);
+      const d = get();
+      const extra = usableFallbacks(d.models, d.config, [o.model, ...(o.fallbackModels ?? [])], env);
+      return llm.completeJson(extra.length ? { ...o, fallbackModels: [...(o.fallbackModels ?? []), ...extra] } : o);
     },
   };
 }

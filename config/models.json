@@ -11,6 +11,17 @@
         "maxTokensField": "max_tokens"
       }
     },
+    "therix": {
+      "_doc": "Buildathon token server (OpenAI-compatible, vLLM-style). Key = team token (starts with llm_) in THERIX_API_KEY. Shared GPUs: about 12-15 tokens/s, so use config/pipeline.therix.json (long timeouts, one agent at a time). 502/503 = a GPU restarting: retried in-session.",
+      "baseUrl": "https://tokens.therixai.com/v1",
+      "apiKeyEnv": "THERIX_API_KEY",
+      "api": "openai-completions",
+      "compat": {
+        "supportsDeveloperRole": false,
+        "supportsStore": false,
+        "maxTokensField": "max_tokens"
+      }
+    },
     "openrouter": {
       "baseUrl": "https://openrouter.ai/api/v1",
       "apiKeyEnv": "OPENROUTER_API_KEY",
@@ -38,6 +49,20 @@
     }
   },
   "candidates": [
+    {
+      "provider": "therix",
+      "id": "qwen3-coder-next",
+      "family": "qwen",
+      "label": "Qwen3 Coder Next (therix buildathon server)",
+      "contextWindow": 131072,
+      "maxTokens": 8192,
+      "cost": {
+        "input": 0,
+        "output": 0
+      },
+      "verified": false,
+      "notes": "Organizer-hosted, free 10:00-19:00 on 2026-12-12. Tool calls supported. Context 131072. Live check: npm run probe -- --models therix --repeats 1 --concurrency 1."
+    },
     {
       "provider": "nim",
       "id": "z-ai/glm-5.3-flash",

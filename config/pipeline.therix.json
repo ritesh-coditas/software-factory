@@ -1,0 +1,51 @@
+{
+  "_comment": "Every role except the reviewer on qwen3-coder-next from the buildathon token server (provider therix, key THERIX_API_KEY). The server is shared (about 12-15 tokens/s), so every timeout is about 3x the Bedrock pipeline's and only one candidate runs at a time. Reviewer: bedrock openai.gpt-oss-120b-1:0 (a different family from the coder, as review.ts requires). `fallback`: when a model fails at the provider (bad key, unknown model, outage after its retries), the same call is retried on these, in order, skipping any whose key is not set: GLM 5 on Bedrock, then gpt-oss-120b on Bedrock (Bedrock needs AWS_REGION=ap-south-1 + AWS_BEARER_TOKEN_BEDROCK). Select with FACTORY_PIPELINE=config/pipeline.therix.json or from the dashboard's Config page.",
+  "bestOfN": 1,
+  "maxFixRounds": 2,
+  "llm": {
+    "timeoutMs": 600000,
+    "maxRepairs": 2,
+    "temperature": 0.2,
+    "maxTokens": 4096
+  },
+  "scout": {
+    "enabled": true,
+    "maxTurns": 16,
+    "timeoutMs": 1200000,
+    "maxChars": 16000
+  },
+  "explore": {
+    "timeoutMs": 2400000
+  },
+  "worker": {
+    "maxTurns": 40,
+    "maxTokens": 400000,
+    "timeoutMs": 2700000,
+    "providerRetries": 6,
+    "providerRetryBaseMs": 10000,
+    "exploreNudgeAt": 12
+  },
+  "authoring": {
+    "spec": "agent",
+    "tests": "agent",
+    "maxTurns": 40,
+    "maxTokens": 400000,
+    "timeoutMs": 3600000,
+    "exemplars": 2,
+    "exemplarMaxChars": 6000
+  },
+  "fallback": [
+    { "provider": "bedrock", "id": "zai.glm-5" },
+    { "provider": "bedrock", "id": "openai.gpt-oss-120b-1:0" }
+  ],
+  "roles": {
+    "triage": [{ "provider": "therix", "id": "qwen3-coder-next" }],
+    "spec": [{ "provider": "therix", "id": "qwen3-coder-next" }],
+    "testAuthor": [{ "provider": "therix", "id": "qwen3-coder-next" }],
+    "planner": [{ "provider": "therix", "id": "qwen3-coder-next" }],
+    "coder": [{ "provider": "therix", "id": "qwen3-coder-next" }],
+    "scout": [{ "provider": "therix", "id": "qwen3-coder-next" }],
+    "explorer": [{ "provider": "therix", "id": "qwen3-coder-next" }],
+    "reviewer": [{ "provider": "bedrock", "id": "openai.gpt-oss-120b-1:0" }]
+  }
+}

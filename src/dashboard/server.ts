@@ -14,6 +14,8 @@ import { InvalidPayload, NotFoundError, VersionConflict } from "../store/index.t
 import type { IntegrationArtifact } from "../pipeline/types.ts";
 import { listRepos, loadRepoConfig, onboardRepo, resolveSource } from "../onboard/index.ts";
 import { resolveRoles, roleWarnings } from "../pipeline/config.ts";
+import { envProblems } from "../models/registry.ts";
+import { clearModelSettings, effectiveConfig, listPresets, loadModelSettings, ModelSettingsSchema, ROLE_NAMES, saveModelSettings, unknownRefs, type ModelSettings } from "../pipeline/settings.ts";
 import { ActivityLog, LEVELS, SOURCES, watchStore, type Level, type Source } from "./activity.ts";
 import { renderPage } from "./page.ts";
 import { RunManager, type RunFn } from "./runner.ts";
@@ -51,6 +53,8 @@ export interface DashboardOptions {
   concurrency?: number;
   /** Run function used by the run manager (default runWorkOrder); tests inject a stub. */
   runner?: RunFn;
+  /** Environment used to tell which models have their keys set (Config page). Unset = not reported. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface DashboardHandle {
@@ -683,6 +687,74 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     }
   }
 
+  /* ------------------------------ model settings ----------------------------- */
+
+  const refStr = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
+
+  function modelsView(): unknown {
+    const roles = resolveRoles(deps.models, deps.config);
+    const info = deps.configInfo;
+    let saved: ModelSettings | undefined;
+    try {
+      saved = loadModelSettings(deps.paths.dataDir);
+    } catch {
+      saved = undefined;
+    }
+    return {
+      editable: actionsOn && info !== undefined,
+      source: info?.source ?? "injected config",
+      preset: saved?.preset ?? (info ? path.basename(info.baseFile) : undefined),
+      presets: info ? listPresets(info.configDir) : [],
+      overrides: [...Object.keys(saved?.roles ?? {}), ...(saved?.fallback ? ["fallback"] : [])],
+      roles: Object.fromEntries(ROLE_NAMES.map((k) => [k, roles[k].map(refStr)])),
+      fallback: deps.config.fallback.map(refStr),
+      candidates: deps.models.candidates.map((c) => {
+        const problem = opts.env ? envProblems(deps.models, [c], opts.env)[0]?.problem : undefined;
+        return { key: refStr(c), provider: c.provider, id: c.id, label: c.label ?? c.id, family: c.family ?? "?", verified: c.verified, ...(opts.env ? { usable: !problem } : {}), ...(problem ? { problem } : {}) };
+      }),
+      warnings: roleWarnings(deps.models, roles),
+    };
+  }
+
+  /** Body: { reset: true } | { preset?: "pipeline.x.json", roles?: { role: ["provider/id", ...] }, fallback?: ["provider/id", ...] }. */
+  function setModels(b: Body): unknown {
+    const info = deps.configInfo;
+    if (!info) throw new HttpError(409, "model settings cannot be changed for this dashboard (injected config)");
+    const parseRefs = (v: unknown, what: string) => {
+      if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.includes("/"))) throw new HttpError(400, `${what} must be a list of "provider/id" strings`);
+      return (v as string[]).map((x) => ({ provider: x.slice(0, x.indexOf("/")), id: x.slice(x.indexOf("/") + 1) }));
+    };
+    let next: ModelSettings;
+    if (b.reset === true) next = {};
+    else {
+      const raw: Record<string, unknown> = {};
+      if (typeof b.preset === "string" && b.preset) raw.preset = b.preset;
+      if (b.roles !== undefined) {
+        if (!b.roles || typeof b.roles !== "object" || Array.isArray(b.roles)) throw new HttpError(400, "roles must be an object");
+        raw.roles = Object.fromEntries(Object.entries(b.roles as Record<string, unknown>).filter(([, v]) => Array.isArray(v) && v.length > 0).map(([k, v]) => [k, parseRefs(v, `roles.${k}`)]));
+      }
+      if (b.fallback !== undefined) raw.fallback = parseRefs(b.fallback, "fallback");
+      const parsed = ModelSettingsSchema.safeParse(raw);
+      if (!parsed.success) throw new HttpError(400, `invalid model settings: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`);
+      next = parsed.data;
+      const unknown = unknownRefs(deps.models, next);
+      if (unknown.length) throw new HttpError(400, `unknown model(s): ${unknown.join(", ")} (not in config/models.json)`);
+    }
+    let eff;
+    try {
+      eff = effectiveConfig(info.configDir, info.baseFile, info.baseSource, Object.keys(next).length ? next : undefined);
+    } catch (e) {
+      throw new HttpError(400, redactSecrets(e instanceof Error ? e.message : String(e)).slice(0, 300));
+    }
+    if (Object.keys(next).length) saveModelSettings(deps.paths.dataDir, next);
+    else clearModelSettings(deps.paths.dataDir);
+    // Stages resolve their models from deps.config when they start, so this applies from the next stage of every run.
+    deps.config = eff.config;
+    deps.configInfo = { ...info, source: eff.source };
+    activity.append({ level: "warn", source: "action", msg: `models changed: ${eff.source} (applies from the next stage)` });
+    return modelsView();
+  }
+
   /* --------------------------------- routing -------------------------------- */
 
   function checkPostGuards(req: http.IncomingMessage): void {
@@ -712,6 +784,10 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
       if (b === "work-orders" && seg.length === 2) {
         checkPostGuards(req);
         return sendJson(res, 201, createWorkOrder(await readBody(req)));
+      }
+      if (b === "models" && seg.length === 2) {
+        checkPostGuards(req);
+        return sendJson(res, 200, setModels(await readBody(req)));
       }
       if (b === "repos" && seg.length === 2) {
         checkPostGuards(req);
@@ -744,6 +820,7 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
       const roles = resolveRoles(deps.models, deps.config);
       return sendJson(res, 200, { roles: Object.fromEntries(Object.entries(roles).map(([k, v]) => [k, (v as Array<{ provider: string; id: string }>).map((m) => `${m.provider}/${m.id}`)])), warnings: roleWarnings(deps.models, roles) });
     }
+    if (pathname === "/api/models") return sendJson(res, 200, modelsView());
     if (pathname === "/api/log") return sendJson(res, 200, activity.query(logQuery(url.searchParams)));
     if (pathname === "/api/stream") return stream(req, res, url.searchParams);
     if (seg[0] === "api" && seg[1] === "work-orders" && seg.length >= 3 && seg.length <= 4) {
