@@ -102,14 +102,22 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
     state.abortReason ??= "timeout";
     void session.abort();
   }, task.budget.timeoutMs);
+  // Caller abort (a follow-up amended the work order): stop at the next safe point; the stage discards the result.
+  const onAbort = () => {
+    state.abortReason ??= "aborted";
+    void session.abort();
+  };
+  if (task.signal?.aborted) onAbort();
+  else task.signal?.addEventListener("abort", onAbort, { once: true });
 
   let thrown: string | undefined;
   try {
-    await session.prompt(buildUserPrompt(task));
+    if (!task.signal?.aborted) await session.prompt(buildUserPrompt(task));
   } catch (e) {
     thrown = e instanceof Error ? e.message : String(e);
   } finally {
     clearTimeout(timer);
+    task.signal?.removeEventListener("abort", onAbort);
   }
 
   const stats = session.getSessionStats();
@@ -135,6 +143,9 @@ export async function runWorker(opts: RunWorkerOptions): Promise<WorkerResult> {
   let failure: FailureReason = "none";
   if (hasResult(state)) {
     status = "submitted";
+  } else if (state.abortReason === "aborted") {
+    status = "stalled";
+    failure = "aborted";
   } else if (timedOut || state.abortReason === "timeout") {
     status = "timeout";
     failure = "timeout";

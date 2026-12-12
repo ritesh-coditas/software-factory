@@ -18,6 +18,8 @@ export interface DetectedStack {
   lintFix?: string;
   /** Fast lint of given files (`{files}`), run after each worker edit. */
   lintFile?: string;
+  /** The repo's configured formatter on given files (`{files}`); only when the repo is set up for one. */
+  format?: string;
   /** Whole-suite test command. */
   test?: string;
   /** Targeted test template; contains `{files}` when the runner can take file arguments. */
@@ -187,6 +189,9 @@ function detectNode(ctx: Ctx): Detected | undefined {
     out.lintFix = forPm("npx eslint --fix --fix-type layout,problem {files}", pm);
     out.lintFile = forPm("npx eslint {files}", pm);
   }
+  // Prettier counts only when the repo is configured for it (a dependency alone may be transitive tooling).
+  const prettierCfg = [...ctx.root].some((f) => /^(\.prettierrc(\.(json|ya?ml|json5|js|cjs|mjs|toml))?|prettier\.config\.(js|cjs|mjs|ts))$/.test(f)) || "prettier" in pkg;
+  if ("prettier" in deps && prettierCfg) out.format = forPm("npx prettier --write --ignore-unknown --log-level warn {files}", pm);
   return out;
 }
 
@@ -230,7 +235,9 @@ function detectPython(ctx: Ctx): Detected | undefined {
     out.lint = "ruff check .";
     out.lintFix = "ruff check --fix {files}";
     out.lintFile = "ruff check {files}";
-  } else if (ctx.root.has(".flake8") || /\[flake8\]/.test(cfgText)) out.lint = "flake8";
+    if (/\[tool\.ruff\.format\]|\[format\]/.test(cfgText) || ctx.read("ruff.toml")?.includes("[format]") || ctx.read(".ruff.toml")?.includes("[format]")) out.format = "ruff format {files}";
+  }
+  if (!out.format && /\[tool\.black\]/.test(cfgText)) out.format = "black -q {files}"; else if (ctx.root.has(".flake8") || /\[flake8\]/.test(cfgText)) out.lint = "flake8";
   if (ctx.root.has("mypy.ini") || /\[tool\.mypy\]|\[mypy\]/.test(cfgText)) out.typecheck = "mypy .";
   else if (ctx.root.has("pyrightconfig.json")) out.typecheck = "pyright";
   return out;
@@ -249,6 +256,8 @@ function detectGo(ctx: Ctx): Detected | undefined {
     test: dt?.stack === "go" ? dt.full : "go test ./...",
     testTargeted: dt?.stack === "go" ? dt.targeted : "go test ./...",
     notes: ["go targeted test run is the whole module (no {files} template)"],
+    // gofmt is the universal Go style.
+    format: "gofmt -w {files}",
   };
   if (ctx.root.has(".golangci.yml") || ctx.root.has(".golangci.yaml")) out.lint = "golangci-lint run";
   return out;

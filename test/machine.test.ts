@@ -34,6 +34,8 @@ const PAYLOAD: Record<EventType, Record<string, unknown>> = {
   escalate: { reason: "stuck" },
   resume: { by: "h" },
   cancel: { by: "h" },
+  amend_requested: { fromWo: "wo_r", title: "t", text: "also do x" },
+  absorbed: { into: "wo_x", relation: "amend" },
 };
 
 const wo = (state: WoState, counters: Partial<Counters> = {}, resumeState: WoState | null = null) => ({ state, counters: { ...ZERO, ...counters }, resumeState });
@@ -146,9 +148,37 @@ describe("happy paths", () => {
   });
 
   it("the human gates are the only way past spec approval and merge", () => {
-    // no event other than the human ones leaves these states (besides escalate/cancel)
-    expect(Object.keys(EDGES.awaiting_spec_approval).sort()).toEqual(["spec_approved", "spec_rejected"]);
-    expect(Object.keys(EDGES.awaiting_merge).sort()).toEqual(["merge_rejected", "merged"]);
+    // no event other than the human ones leaves these states (besides escalate/cancel and a follow-up amendment, which
+    // goes BACK to spec drafting and so never skips a gate)
+    expect(Object.keys(EDGES.awaiting_spec_approval).sort()).toEqual(["amend_requested", "spec_approved", "spec_rejected"]);
+    expect(Object.keys(EDGES.awaiting_merge).sort()).toEqual(["amend_requested", "merge_rejected", "merged"]);
+    expect(EDGES.awaiting_spec_approval.amend_requested).toBe("spec_drafting");
+    expect(EDGES.awaiting_merge.amend_requested).toBe("spec_drafting");
+  });
+});
+
+describe("follow-up amendments", () => {
+  const MID = ["spec_drafting", "awaiting_spec_approval", "test_authoring", "exploring", "planning", "implementing", "integrating", "reviewing", "delivering", "awaiting_merge", "escalated"] as const;
+  it("amend_requested sends every in-flight state back to spec drafting (spec + gate again, committed work kept)", () => {
+    for (const s of MID) {
+      const d = decide(wo(s, { specRevisions: 3, testAuthorRetries: 2, rework: 1 }, s === "escalated" ? "implementing" : null), "amend_requested", PAYLOAD.amend_requested);
+      expect(d.to, s).toBe("spec_drafting");
+      expect(d.counters.specRevisions).toBe(0);
+      expect(d.counters.testAuthorRetries).toBe(0);
+      expect(d.counters.rework).toBe(1);
+      expect(d.resumeState).toBeNull();
+    }
+  });
+  it("before spec drafting an amendment does not move the work order (the spec stage picks it up)", () => {
+    expect(decide(wo("created"), "amend_requested", PAYLOAD.amend_requested).to).toBe("created");
+    expect(decide(wo("triage"), "amend_requested", PAYLOAD.amend_requested).to).toBe("triage");
+    expect(decide(wo("awaiting_decomposition_approval"), "amend_requested", PAYLOAD.amend_requested).to).toBe("triage");
+  });
+  it("terminal states cannot be amended; absorbed is terminal and reachable only from triage", () => {
+    for (const s of ["done", "cancelled", "split", "absorbed"] as const) expect(() => decide(wo(s), "amend_requested", PAYLOAD.amend_requested)).toThrow(IllegalTransition);
+    expect(isTerminal("absorbed")).toBe(true);
+    expect(decide(wo("triage"), "absorbed", PAYLOAD.absorbed).to).toBe("absorbed");
+    expect(() => decide(wo("implementing"), "absorbed", PAYLOAD.absorbed)).toThrow(IllegalTransition);
   });
 });
 

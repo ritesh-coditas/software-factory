@@ -13,8 +13,9 @@ import { approveDecomposition, blockedWorkOrders, childrenOf, familyStatus, runR
 import { createGithubAdapter, createJiraAdapter, syncIntake, type IntakeAdapter } from "./intake/index.ts";
 import { ESCALATION_ARTIFACT } from "./pipeline/hooks.ts";
 import { runWorkOrder } from "./pipeline/orchestrator.ts";
-import { ARTIFACT, HUMAN_GATES, type ModelRef, type PipelineDeps, type RunSummary } from "./pipeline/types.ts";
-import { TERMINAL_STATES, WO_STATES, type EventType, type WorkOrder } from "./schemas/index.ts";
+import { ARTIFACT, HUMAN_GATES, type BaseArtifact, type ModelRef, type PipelineDeps, type RunSummary } from "./pipeline/types.ts";
+import { ARTIFACT_AMENDMENTS, ARTIFACT_RELATION, ARTIFACT_RELATION_REQUEST, ARTIFACT_SPEC_DELTA, continuationStatus, relationCandidates, relationOf, type AmendmentsArtifact, type Relation, type RelationArtifact, type RelationRequest, type SpecDelta } from "./pipeline/followup.ts";
+import { TERMINAL_STATES, WO_STATES, type EventType, type Spec, type WorkOrder } from "./schemas/index.ts";
 import { NotFoundError } from "./store/index.ts";
 import { deliveryBranchName } from "./vcs/names.ts";
 import { cleanupWorkOrder } from "./vcs/worktree.ts";
@@ -25,7 +26,8 @@ import { cleanupWorkOrder } from "./vcs/worktree.ts";
 
 const LINES: Record<string, string> = {
   onboard: "intent onboard <path> [--repo-id id] [--ref ref] [--setup-cmd c|-] [--setup-env VAR,VAR] [--link-deps] [--link-paths a,b] [--build-cmd c] [--typecheck-cmd c] [--lint-cmd c] [--test-cmd c] [--lint-fix-cmd c|-] [--baseline --yes-run-client-code]",
-  new: 'intent new --repo <id> --title <t> (--intent <text> | --intent-file <f>) [--ref <ticket-ref>]',
+  new: 'intent new --repo <id> --title <t> (--intent <text> | --intent-file <f>) [--ref <ticket-ref>] [--relation auto|new|amend:<wo>|continue:<wo>]',
+  relate: "intent relate <wo> --relation new|amend:<wo>|continue:<wo> [--by name]",
   run: "intent run <wo> [--max-steps N] [--stop-at <state>]",
   status: "intent status [<wo>] [--json]",
   approve: "intent approve <wo> [--by name]",
@@ -170,11 +172,19 @@ function mustWo(deps: PipelineDeps, id: string): WorkOrder {
   return w;
 }
 
-function needs(state: string): string {
+/** What a work order waits for; a continuation past its spec gate waits for the work order it continues. */
+function needs(state: string, blockedOn?: string): string {
+  if (blockedOn) return `blocked on ${blockedOn}`;
   if (state === "escalated") return "escalated";
   if ((HUMAN_GATES as readonly string[]).includes(state)) return "human";
   if ((TERMINAL_STATES as readonly string[]).includes(state)) return "-";
   return "running";
+}
+
+function blockedOn(deps: PipelineDeps, w: WorkOrder): string | undefined {
+  if ((TERMINAL_STATES as readonly string[]).includes(w.state)) return undefined;
+  const c = continuationStatus(deps, w);
+  return c?.blocked ? c.target : undefined;
 }
 
 function requireFeedback(ctx: Ctx, v: string | boolean | undefined): string {
@@ -208,6 +218,8 @@ function nextSteps(id: string, state: string, reason?: string | null): string[] 
     case "cancelled":
     case "split":
       return [`Work order is ${state}; nothing more to do.`];
+    case "absorbed":
+      return [`This request was folded into another work order (see: intent show ${id}); follow that one.`];
     default:
       return [`Not at a human gate (state: ${state}). Continue with: intent run ${id}`];
   }
@@ -278,12 +290,41 @@ async function cmdOnboard(ctx: Ctx): Promise<number> {
   return 0;
 }
 
+/** `--relation auto|new|amend:<wo>|continue:<wo>` (auto / absent = let triage decide). */
+function parseRelation(ctx: Ctx, raw: string | undefined): { relation: Relation; target?: string } | undefined {
+  if (!raw || raw === "auto") return undefined;
+  const m = /^(new|amend|continue|duplicate)(?::(\S+))?$/.exec(raw.trim());
+  if (!m) throw new UsageError(`--relation must be auto, new, amend:<wo>, continue:<wo> (got "${raw}")`, ctx.cmd);
+  const relation = m[1] as Relation;
+  if (relation !== "new" && !m[2]) throw new UsageError(`--relation ${relation} needs a work order: ${relation}:<wo>`, ctx.cmd);
+  return { relation, ...(m[2] && relation !== "new" ? { target: m[2] } : {}) };
+}
+
+/** Re-decide a follow-up's relation by hand (e.g. the work order it continues was cancelled). */
+async function cmdRelate(ctx: Ctx): Promise<number> {
+  const { values, pos } = parse(ctx, { relation: { type: "string" }, by: { type: "string" } }, { min: 1, max: 1, names: "<wo>" });
+  const rel = parseRelation(ctx, str(values.relation));
+  if (!rel) throw new UsageError("--relation new|amend:<wo>|continue:<wo> is required", ctx.cmd);
+  const deps = await ctx.deps();
+  const w = mustWo(deps, pos[0]!);
+  if (rel.relation === "amend" || rel.relation === "duplicate") {
+    if (w.state !== "created" && w.state !== "triage") throw new Error(`${w.id} is ${w.state}: an amendment can only be decided before triage finishes (create a new work order with --relation amend:<wo> instead)`);
+    deps.store.putArtifact<RelationRequest>(w.id, ARTIFACT_RELATION_REQUEST, { ...rel, by: by(ctx, values.by) });
+    ctx.out(`${w.id}: relation request saved (${rel.relation} ${rel.target}); it applies when triage runs: intent run ${w.id}`);
+    return 0;
+  }
+  deps.store.putArtifact<RelationArtifact>(w.id, ARTIFACT_RELATION, { relation: rel.relation, ...(rel.target ? { target: rel.target } : {}), confidence: 1, reason: `set by ${by(ctx, values.by)}`, evidence: [], source: "explicit", candidates: rel.target ? [rel.target] : [] });
+  ctx.out(`${w.id}: relation is now ${rel.relation}${rel.target ? ` ${rel.target}` : ""}`);
+  return 0;
+}
+
 async function cmdNew(ctx: Ctx): Promise<number> {
   const { values } = parse(
     ctx,
-    { repo: { type: "string" }, title: { type: "string" }, intent: { type: "string" }, "intent-file": { type: "string" }, ref: { type: "string" } },
+    { repo: { type: "string" }, title: { type: "string" }, intent: { type: "string" }, "intent-file": { type: "string" }, ref: { type: "string" }, relation: { type: "string" }, by: { type: "string" } },
     { min: 0, max: 0, names: "" },
   );
+  const relation = parseRelation(ctx, str(values.relation));
   const repo = str(values.repo);
   const title = str(values.title);
   if (!repo) throw new UsageError("--repo <id> is required", ctx.cmd);
@@ -299,8 +340,15 @@ async function cmdNew(ctx: Ctx): Promise<number> {
   const deps = await ctx.deps();
   deps.loadRepo(repo); // throws a clear error when not onboarded
   const ref = str(values.ref);
+  if (relation && relation.target) {
+    const t = deps.store.getWorkOrder(relation.target);
+    if (!t || t.repoId !== repo) throw new Error(`--relation: ${relation.target} is not a work order of repo ${repo}`);
+  }
   const w = deps.store.createWorkOrder({ repoId: repo, title: title.trim(), intent: intent.trim(), source: { adapter: "intent", ...(ref ? { ref } : {}) } });
+  if (relation) deps.store.putArtifact<RelationRequest>(w.id, ARTIFACT_RELATION_REQUEST, { ...relation, by: by(ctx, values.by) });
+  const inFlight = relationCandidates(deps, w);
   ctx.out(`created work order ${w.id}  (repo ${repo}, state ${w.state})`);
+  if (!relation && inFlight.length) ctx.out(`follow-up: ${inFlight.length} work order(s) in flight (${inFlight.map((c) => `${c.id} ${c.state}`).join(", ")}); triage will decide whether this is new, an amendment or a continuation`);
   ctx.out(`next: intent run ${w.id}`);
   return 0;
 }
@@ -333,6 +381,7 @@ async function cmdRun(ctx: Ctx): Promise<number> {
   let lines: string[];
   if (s.stoppedBecause === "max_steps") lines = [`Stopped at the step limit; run again to continue: intent run ${id}  (raise it with --max-steps N)`];
   else if (s.stoppedBecause === "stop_at") lines = [`Stopped before running state "${s.state}" as requested; continue with: intent run ${id}`];
+  else if (s.stoppedBecause === "blocked") lines = [`Waiting for the work order this one continues; run it again once that one is delivered: intent run ${id}`];
   else {
     const reason = s.state === "escalated" ? (deps.store.getWorkOrder(id)?.escalationReason ?? s.message) : undefined;
     lines = nextSteps(id, s.state, reason);
@@ -341,13 +390,13 @@ async function cmdRun(ctx: Ctx): Promise<number> {
   return FAILING_STOPS.has(s.stoppedBecause) || s.state === "escalated" ? 1 : 0;
 }
 
-function woFields(w: WorkOrder): string[] {
+function woFields(w: WorkOrder, blockedOn?: string): string[] {
   const c = w.counters;
   return [
     `id:        ${w.id}`,
     `repo:      ${w.repoId}`,
     `title:     ${w.title}`,
-    `state:     ${w.state}   (needs: ${needs(w.state)})`,
+    `state:     ${w.state}   (needs: ${needs(w.state, blockedOn)})`,
     `kind/size: ${w.kind}/${w.size ?? "?"}`,
     `source:    ${w.source.adapter}${w.source.ref ? ` ${w.source.ref}` : ""}`,
     `counters:  rework=${c.rework} integrationRetries=${c.integrationRetries} testAuthorRetries=${c.testAuthorRetries} specRevisions=${c.specRevisions}`,
@@ -363,14 +412,14 @@ async function cmdStatus(ctx: Ctx): Promise<number> {
   if (pos.length === 0) {
     const all = deps.store.listWorkOrders();
     if (json) {
-      ctx.out(JSON.stringify(all.map((w) => ({ ...w, needs: needs(w.state) })), null, 2));
+      ctx.out(JSON.stringify(all.map((w) => ({ ...w, needs: needs(w.state, blockedOn(deps, w)) })), null, 2));
       return 0;
     }
     if (all.length === 0) {
       ctx.out("no work orders yet. Create one with: intent new --repo <id> --title ... --intent ...");
       return 0;
     }
-    const rows = all.map((w) => [w.id, w.repoId, w.state, `${w.kind}/${w.size ?? "?"}`, clip(w.title, 40), w.updatedAt.slice(0, 19).replace("T", " "), needs(w.state)]);
+    const rows = all.map((w) => [w.id, w.repoId, w.state, `${w.kind}/${w.size ?? "?"}`, clip(w.title, 40), w.updatedAt.slice(0, 19).replace("T", " "), needs(w.state, blockedOn(deps, w))]);
     for (const l of table(["id", "repo", "state", "kind/size", "title", "updated", "needs"], rows)) ctx.out(l);
     return 0;
   }
@@ -381,10 +430,10 @@ async function cmdStatus(ctx: Ctx): Promise<number> {
   const usage = totalUsage(deps, w.id);
   const artifacts = deps.store.listArtifacts(w.id);
   if (json) {
-    ctx.out(JSON.stringify({ workOrder: w, needs: needs(w.state), latestEvent: last ?? null, attempts: { count: attempts.length, ...usage }, artifacts: artifacts.map((a) => ({ kind: a.kind, version: a.version })) }, null, 2));
+    ctx.out(JSON.stringify({ workOrder: w, needs: needs(w.state, blockedOn(deps, w)), latestEvent: last ?? null, attempts: { count: attempts.length, ...usage }, artifacts: artifacts.map((a) => ({ kind: a.kind, version: a.version })) }, null, 2));
     return 0;
   }
-  for (const l of woFields(w)) ctx.out(l);
+  for (const l of woFields(w, blockedOn(deps, w))) ctx.out(l);
   if (w.escalationReason) ctx.out(`escalation reason: ${oneLine(w.escalationReason)}${w.state === "escalated" ? "" : "  (from an earlier escalation)"}`);
   ctx.out(last ? `latest event: #${last.seq} ${last.type} ${last.fromState ?? "-"} -> ${last.toState ?? "-"} by ${last.actor} at ${last.at}` : "latest event: (none yet)");
   ctx.out(`attempts:  ${attempts.length}   tokens in=${usage.tokensIn} out=${usage.tokensOut}   usd=${fmtUsd(usage.usd, usage.tokensIn + usage.tokensOut)}`);
@@ -490,9 +539,10 @@ async function cmdShow(ctx: Ctx): Promise<number> {
     ctx.out(JSON.stringify({ workOrder: w, ...(events ? { events } : {}), ...(artifacts ? { artifacts } : {}), ...(attempts ? { attempts } : {}) }, null, 2));
     return 0;
   }
-  for (const l of woFields(w)) ctx.out(l);
+  for (const l of woFields(w, blockedOn(deps, w))) ctx.out(l);
   if (w.escalationReason) ctx.out(`escalation reason: ${oneLine(w.escalationReason)}`);
   ctx.out(`intent:    ${w.intent}`);
+  for (const l of followUpLines(deps, w)) ctx.out(l);
   if (w.state === "escalated") {
     const esc = deps.store.getArtifact<{ markdown?: string }>(w.id, ESCALATION_ARTIFACT)?.body;
     if (esc?.markdown) ctx.out(`\n${esc.markdown}`);
@@ -513,6 +563,33 @@ async function cmdShow(ctx: Ctx): Promise<number> {
     else for (const l of table(["task", "cand", "model", "status", "in", "out", "usd"], attempts.map((a) => [a.taskId, a.candidateId, a.model, a.status, String(a.tokensIn), String(a.tokensOut), fmtUsd(a.usd, a.tokensIn + a.tokensOut)]))) ctx.out(l);
   }
   return 0;
+}
+
+/** Follow-up facts for `show`: relation, amendments, the latest spec delta, stacking. */
+function followUpLines(deps: PipelineDeps, w: WorkOrder): string[] {
+  const out: string[] = [];
+  const rel = relationOf(deps, w.id);
+  if (rel && (rel.relation !== "new" || rel.source === "model")) {
+    out.push(`relation:  ${rel.relation}${rel.target ? ` ${rel.target}` : ""} (${rel.source}, confidence ${rel.confidence})${rel.reason ? ` - ${oneLine(rel.reason)}` : ""}`);
+    if (rel.suggested) out.push(`           model suggested ${rel.suggested.relation}${rel.suggested.target ? ` ${rel.suggested.target}` : ""} (${rel.suggested.confidence}); overridden: ${oneLine(rel.suggested.why)}`);
+    for (const e of rel.evidence) out.push(`           evidence: ${oneLine(e)}`);
+  }
+  const absorbed = deps.store.listEvents(w.id).find((e) => e.type === "absorbed");
+  if (absorbed) out.push(`absorbed:  into ${String((absorbed.payload as { into?: unknown }).into)} as ${String((absorbed.payload as { relation?: unknown }).relation)}`);
+  const amendments = deps.store.getArtifact<AmendmentsArtifact>(w.id, ARTIFACT_AMENDMENTS)?.body.items ?? [];
+  for (const a of amendments) out.push(`amended:   by ${a.fromWo} at ${a.at.slice(0, 19).replace("T", " ")}: ${oneLine(a.title)}`);
+  const delta = deps.store.getArtifact<SpecDelta>(w.id, ARTIFACT_SPEC_DELTA)?.body;
+  if (delta) out.push(`spec delta v${delta.fromVersion} -> v${delta.specVersion}: kept ${delta.kept.join(", ") || "-"}; added ${delta.added.join(", ") || "-"}; removed ${delta.removed.join(", ") || "-"}`);
+  const base = deps.store.getArtifact<BaseArtifact>(w.id, ARTIFACT.base)?.body;
+  if (base?.stackedOn) out.push(`stacked:   on ${base.stackedOn.woId} at ${base.stackedOn.sha.slice(0, 8)} (${base.stackedOn.ref})`);
+  const cont = continuationStatus(deps, w);
+  if (cont?.blocked) out.push(`blocked:   waiting for ${cont.target} (${cont.targetState}) to be delivered`);
+  const spec = deps.store.getArtifact<Spec>(w.id, ARTIFACT.spec);
+  if (spec && (w.state === "awaiting_spec_approval" || delta)) {
+    out.push(`spec v${spec.version}: ${oneLine(spec.body.problem)}`);
+    for (const a of spec.body.acceptance) out.push(`  ${a.id}${delta?.specVersion === spec.version ? (delta.added.includes(a.id) ? " [new]" : " [kept]") : ""}: Given ${a.given}; When ${a.when}; Then ${a.then}`);
+  }
+  return out;
 }
 
 async function cmdRepos(ctx: Ctx): Promise<number> {
@@ -707,6 +784,7 @@ const HANDLERS: Record<string, (ctx: Ctx) => Promise<number>> = {
   show: cmdShow,
   repos: cmdRepos,
   brief: cmdBrief,
+  relate: cmdRelate,
   roles: cmdRoles,
   children: cmdChildren,
   "run-ready": cmdRunReady,

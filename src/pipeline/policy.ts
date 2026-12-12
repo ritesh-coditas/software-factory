@@ -57,6 +57,7 @@ export interface PolicyContext {
 
 const REASON_TO_CLASS: Record<Exclude<FailureReason, "none">, FailureClass> = {
   contract_no_submit: "contract_no_submit",
+  aborted: "stalled",
   budget_turns: "budget",
   budget_tokens: "budget",
   explore_exhausted: "budget",

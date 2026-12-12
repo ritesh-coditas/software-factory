@@ -27,7 +27,7 @@ let counter = 0;
 
 beforeAll(async () => {
   server = await startMockServer({ custom: ({ messages, model }) => scripts[model]!(messages) });
-  const cfg = ModelsConfigSchema.parse(mockConfig(server.url, ["custom-explorer", "custom-flaky", "custom-quiet", "custom-scoutdrift", "custom-scoutdeaf"]));
+  const cfg = ModelsConfigSchema.parse(mockConfig(server.url, ["custom-explorer", "custom-flaky", "custom-quiet", "custom-scoutdrift", "custom-scoutdeaf", "custom-abort"]));
   rt = await createFactoryRuntime(cfg, path.join(tmp, "pi-agent"));
 });
 afterAll(async () => {
@@ -184,5 +184,33 @@ describe("diagnostics on edit (run 4: lint errors surfaced only after submit, ro
     } finally {
       fsx.rmSync(d, { recursive: true, force: true });
     }
+  });
+});
+
+describe("caller abort (follow-up amendment interrupts the stage)", () => {
+  it("an aborted signal stops the session at the next safe point and reports failure 'aborted'", async () => {
+    const ac = new AbortController();
+    let calls = 0;
+    scripts["mock-custom-abort"] = () => {
+      calls++;
+      if (calls === 2) ac.abort();
+      return { calls: [{ name: "read", args: { path: calls % 2 ? "src/paginate.js" : "package.json" } }] };
+    };
+    const { result } = await run("custom-abort", { signal: ac.signal, budget: { maxTurns: 30, maxTokens: 500_000, timeoutMs: 60_000 } });
+    expect(result.failure).toBe("aborted");
+    expect(result.status).toBe("stalled");
+    expect(calls).toBeLessThan(6);
+  });
+  it("a signal that is already aborted never prompts the model", async () => {
+    const ac = new AbortController();
+    ac.abort();
+    let calls = 0;
+    scripts["mock-custom-abort"] = () => {
+      calls++;
+      return submit;
+    };
+    const { result } = await run("custom-abort", { signal: ac.signal });
+    expect(result.failure).toBe("aborted");
+    expect(calls).toBe(0);
   });
 });

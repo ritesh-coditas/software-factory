@@ -156,6 +156,11 @@ export interface StageContext {
   /** Fresh read of the work order at the time the stage starts. */
   wo: WorkOrder;
   repo: RepoConfig;
+  /**
+   * Aborted when the work order changes underneath the running stage (a follow-up amendment, a cancel). Long stages pass it
+   * to worker sessions and check it between candidates; their result is then discarded by the version check anyway.
+   */
+  signal?: AbortSignal;
 }
 
 export interface StageResult {
@@ -205,6 +210,13 @@ export interface BaseArtifact {
   defaultBranch: string;
   /** Cache clone path used for this work order. */
   cache: string;
+  /**
+   * Continuation of another work order: this base is that work order's (unmerged) head, not the default-branch tip.
+   * `sha` = the commit we stacked on (delivery replays only our own commits with `rebase --onto <its new head> <sha>`).
+   */
+  stackedOn?: { woId: string; sha: string; ref: string };
+  /** Base sha whose golden environment is reused (stacked bases with unchanged manifests reuse the root base's env). */
+  envSha?: string;
 }
 
 export interface AcceptanceTestsArtifact {
@@ -217,6 +229,9 @@ export interface AcceptanceTestsArtifact {
   commitSha: string;
   /** Output tail of the red-on-base run (evidence for the receipt). */
   redEvidence: string;
+  /** Set when the tests were re-authored for an amendment (delta mode): what changed vs the previous version. */
+  /** newFiles = the test files of the ADDED criteria (new files, plus edited mixed files that gained such tests). */
+  delta?: { added: string[]; removed: string[]; kept: string[]; deletedFiles: string[]; editedFiles: string[]; newFiles: string[]; redOn: string };
 }
 
 export interface LedgerEntry {
@@ -269,7 +284,7 @@ export interface RunOptions {
 export interface RunSummary {
   woId: string;
   /** Why the loop returned. */
-  stoppedBecause: "human_gate" | "terminal" | "escalated" | "stop_at" | "max_steps" | "lease_held" | "not_found" | "stopped";
+  stoppedBecause: "human_gate" | "terminal" | "escalated" | "stop_at" | "max_steps" | "lease_held" | "not_found" | "stopped" | "blocked";
   state: string;
   steps: Array<{ state: string; event: string; ok: boolean }>;
   message?: string;

@@ -2,6 +2,7 @@ import os from "node:os";
 import { IllegalTransition, isTerminal } from "../core/machine.ts";
 import type { WoState, WorkOrder } from "../schemas/index.ts";
 import { InvalidPayload, VersionConflict, type Store } from "../store/index.ts";
+import { continuationStatus } from "./followup.ts";
 import { afterTransition } from "./hooks.ts";
 import { defaultStages } from "./stages.ts";
 import { HUMAN_GATES, type PipelineDeps, type RunOptions, type RunSummary, type Stage, type StageResult } from "./types.ts";
@@ -15,6 +16,8 @@ export interface RunOptionsEx extends RunOptions {
   onStageStart?: (state: string) => void;
   /** Cooperative stop: checked between steps (a running stage is never interrupted mid-way). */
   signal?: AbortSignal;
+  /** How often a running stage checks whether its work order changed underneath it (default 3 s). */
+  watchMs?: number;
 }
 
 export const leaseKey = (woId: string) => `wo:${woId}`;
@@ -74,6 +77,14 @@ export async function runWorkOrder(deps: PipelineDeps, woId: string, opts: RunOp
       if (stop) return done(stop, wo.state, wo.escalationReason ?? undefined);
       if (opts.signal?.aborted) return done("stopped", wo.state, "stop requested; run again to continue");
       if (leaseLost) return done("lease_held", wo.state, "lease lost (expired or taken over); stopping so two runners never drive one work order");
+      // A continuation builds on another work order's result: past its own spec gate it waits until that one is delivered.
+      const cont = continuationStatus(deps, wo);
+      if (cont?.gone) {
+        const r = apply(deps, wo, { type: "escalate", payload: { reason: `the work order this one continues (${cont.target}) is ${cont.targetState ?? "gone"}: relate it again (intent relate ${wo.id} --relation new) and resume` } }, steps, opts);
+        if (!r) return done("escalated", wo.state, "could not escalate an orphaned continuation");
+        continue;
+      }
+      if (cont?.blocked) return done("blocked", wo.state, `waiting for ${cont.target} (${cont.targetState}) to be delivered: this work order continues it and builds on its result; run it again after that`);
       const stage = stages[wo.state];
       if (!stage) {
         const r = apply(deps, wo, { type: "escalate", payload: { reason: `no stage is defined for state "${wo.state}"` } }, steps, opts);
@@ -83,15 +94,48 @@ export async function runWorkOrder(deps: PipelineDeps, woId: string, opts: RunOp
 
       let result: StageResult;
       opts.onStageStart?.(wo.state);
+      const stageStarted = Date.now();
+      deps.log(`${woId}: ${wo.state} stage started`);
+      // Interrupt: when the work order changes underneath the running stage (a follow-up amendment, a cancel), abort it at
+      // its next safe point (worker sessions, between candidates). Its result is discarded by the version check below.
+      const stageAbort = new AbortController();
+      const watch = setInterval(() => {
+        try {
+          const now = store.getWorkOrder(woId);
+          if (!now || now.version !== wo.version) {
+            deps.log(`${woId}: changed underneath the running ${wo.state} stage (now ${now?.state ?? "gone"}); interrupting it`);
+            stageAbort.abort();
+            clearInterval(watch);
+          }
+        } catch {
+          /* store busy: check again next tick */
+        }
+      }, opts.watchMs ?? 3000);
+      watch.unref?.();
       try {
         const repo = deps.loadRepo(wo.repoId);
-        result = await stage({ deps, wo, repo });
+        // Every worker session of this stage (spec / test author / explore / scout / coder) stops when the stage is interrupted.
+        const stageDeps: PipelineDeps = { ...deps, worker: (task, model, o) => deps.worker({ ...task, signal: stageAbort.signal }, model, o) };
+        result = await stage({ deps: stageDeps, wo, repo, signal: stageAbort.signal });
       } catch (e) {
         deps.log(`stage ${wo.state} crashed: ${msg(e)}`);
         result = { type: "escalate", payload: { reason: `stage "${wo.state}" crashed: ${msg(e)}` } };
+      } finally {
+        clearInterval(watch);
       }
+      deps.log(`${woId}: ${wo.state} stage finished in ${Math.round((Date.now() - stageStarted) / 1000)}s -> ${result.type}`);
       const applied = apply(deps, wo, result, steps, opts);
-      if (applied === "conflict") return done("lease_held", wo.state, "work order changed underneath this runner (version conflict); stopping");
+      if (applied === "conflict") {
+        // Only humans (approve/amend/cancel) and follow-ups change a work order without its lease. While the lease is still
+        // ours, carry on from the new state (re-read at the top of the loop) instead of stopping.
+        const now = store.getWorkOrder(woId);
+        if (now && !leaseLost && keepLease(store, leaseKey(woId), owner, ttl)) {
+          deps.log(`${woId}: ${wo.state} result discarded (the work order moved to ${now.state} meanwhile); continuing from there`);
+          steps.push({ state: wo.state, event: `${result.type} (discarded: changed underneath)`, ok: false });
+          continue;
+        }
+        return done("lease_held", wo.state, "work order changed underneath this runner (version conflict); stopping");
+      }
       if (applied === null) {
         const now = store.getWorkOrder(woId);
         return done("escalated", now?.state ?? wo.state, "could not record the stage result");

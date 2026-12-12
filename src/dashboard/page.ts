@@ -440,6 +440,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
         <p id="nw-ro" class="bad" hidden>Read-only: restart the dashboard with --actions to submit intents here, or run the intent CLI.</p>
         <div class="row"><label for="nw-repo">Repo</label><select id="nw-repo"></select><span id="nw-help" class="mut"></span></div>
         <div class="row"><label for="nw-title">Title</label><input id="nw-title" class="grow" type="text" maxlength="200" required><label for="nw-ref">Ref</label><input id="nw-ref" type="text" maxlength="200" placeholder="optional branch/ref"></div>
+        <div class="row"><label for="nw-rel">Relates to</label><input id="nw-rel" class="grow" type="text" maxlength="120" placeholder="auto (factory decides) | new | amend:wo_... | continue:wo_..."></div>
         <label for="nw-intent">Intent</label>
         <textarea id="nw-intent" rows="6" maxlength="20000" required placeholder="Describe the bug, feature or module. Big intents are split into tasks after triage."></textarea>
         <div class="row"><label><input id="nw-run" type="checkbox"> run immediately</label><span class="sp"></span><span id="nw-count" class="mut mono"></span><button type="submit" id="nw-go">Create</button></div>
@@ -500,9 +501,9 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
   const safe = (s) => String(s).replace(/[^a-z_]/g, '');
   const store = { get(k, d) { try { const v = localStorage.getItem('sf.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('sf.' + k, JSON.stringify(v)); } catch (e) { /* ignore */ } } };
   const ID_RE = /^wo_[a-z0-9]+$/;
-  const STATES = ['created', 'triage', 'awaiting_decomposition_approval', 'split', 'spec_drafting', 'awaiting_spec_approval', 'test_authoring', 'exploring', 'planning', 'implementing', 'integrating', 'reviewing', 'delivering', 'awaiting_merge', 'done', 'escalated', 'cancelled'];
+  const STATES = ['created', 'triage', 'awaiting_decomposition_approval', 'split', 'spec_drafting', 'awaiting_spec_approval', 'test_authoring', 'exploring', 'planning', 'implementing', 'integrating', 'reviewing', 'delivering', 'awaiting_merge', 'done', 'escalated', 'cancelled', 'absorbed'];
   const HUMAN = ['awaiting_decomposition_approval', 'awaiting_spec_approval', 'awaiting_merge'];
-  const tone = (s) => (s === 'escalated' ? 'esc' : s === 'cancelled' || s === 'split' ? 'mut' : s === 'done' ? 'ok' : HUMAN.includes(s) ? 'hum' : 'run');
+  const tone = (s) => (s === 'escalated' ? 'esc' : s === 'cancelled' || s === 'split' || s === 'absorbed' ? 'mut' : s === 'done' ? 'ok' : HUMAN.includes(s) ? 'hum' : 'run');
   const badge = (s) => h('span', { class: 'badge b-' + tone(s), title: s }, String(s).replace(/_/g, ' '));
   function age(iso) {
     const t = Date.parse(iso); if (isNaN(t)) return '';
@@ -708,7 +709,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     box.append(h('h3', null, 'Recent'));
     box.append(r.recent.length ? table(['Work order', 'Stopped because', 'State', 'Age'], r.recent.slice().reverse().map((x) => [link(x.woId), h('span', { title: x.message || '' }, x.stoppedBecause), badge(x.state), age(x.finishedAt)])) : h('div', { class: 'mut' }, 'no runs yet'));
   }
-  const FUNNEL = [['Intake', ['created', 'triage'], ''], ['Decompose', ['awaiting_decomposition_approval'], 'p-hum'], ['Split modules', ['split'], 'p-mut'], ['Spec', ['spec_drafting', 'awaiting_spec_approval'], ''], ['Tests', ['test_authoring'], ''], ['Explore', ['exploring'], ''], ['Plan', ['planning'], ''], ['Implement', ['implementing'], ''], ['Integrate', ['integrating'], ''], ['Review', ['reviewing'], ''], ['Deliver', ['delivering', 'awaiting_merge'], ''], ['Done', ['done'], 'p-ok'], ['Escalated', ['escalated'], 'p-esc'], ['Cancelled', ['cancelled'], 'p-mut']];
+  const FUNNEL = [['Intake', ['created', 'triage'], ''], ['Decompose', ['awaiting_decomposition_approval'], 'p-hum'], ['Split modules', ['split'], 'p-mut'], ['Spec', ['spec_drafting', 'awaiting_spec_approval'], ''], ['Tests', ['test_authoring'], ''], ['Explore', ['exploring'], ''], ['Plan', ['planning'], ''], ['Implement', ['implementing'], ''], ['Integrate', ['integrating'], ''], ['Review', ['reviewing'], ''], ['Deliver', ['delivering', 'awaiting_merge'], ''], ['Done', ['done'], 'p-ok'], ['Escalated', ['escalated'], 'p-esc'], ['Cancelled', ['cancelled'], 'p-mut'], ['Absorbed', ['absorbed'], 'p-mut']];
   function renderFunnel(s) {
     const box = clear($('states'));
     if (!s.total) { box.append(emptySt('◌', 'No work orders yet.')); return; }
@@ -1179,6 +1180,7 @@ body.d0 .dock-tools, body.d0 #logbody { display: none; } body.d0 .dock-bar { bor
     if (!repo) { msg.textContent = 'Choose a repo (onboard one in the Repos card).'; return; }
     if (!title || !intent) { msg.textContent = 'Title and intent are required.'; return; }
     const body = { repo, title, intent, run: $('nw-run').checked }; if (ref) body.ref = ref;
+    const rel = $('nw-rel') ? $('nw-rel').value.trim() : ''; if (rel) body.relation = rel;
     $('nw-go').disabled = true; msg.textContent = '';
     try {
       const r = await post('/api/work-orders', body);

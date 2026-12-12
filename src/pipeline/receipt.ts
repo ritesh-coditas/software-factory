@@ -129,6 +129,12 @@ export function renderReceiptMarkdown(r: Receipt, extra: ReceiptExtra): string {
   push("## Branch", "", `- Delivery branch: \`${r.branch}\``, `- Base (client default-branch tip at delivery): \`${r.baseSha}\``, `- Head: \`${r.headSha}\``, "");
 
   // Spec
+  if (r.followUp) {
+    push("## Follow-up", "");
+    if (r.followUp.note) push(`- ${r.followUp.note}`);
+    for (const a of r.followUp.amendments ?? []) push(`- Amended by follow-up \`${a.fromWo}\`: ${a.title}`);
+    push("");
+  }
   push("## Spec", "");
   push(extra.spec ? redactSecrets(extra.spec.problem) : redactSecrets(r.specSummary), "");
   const criteria: ReceiptCriterion[] = extra.spec?.acceptance ?? extra.acceptanceCriteria ?? [];

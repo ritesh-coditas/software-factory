@@ -2,6 +2,7 @@ import { isTerminal } from "../core/machine.ts";
 import type { WorkOrder } from "../schemas/index.ts";
 import { NotFoundError } from "../store/index.ts";
 import { ARTIFACT_DECOMPOSITION, ARTIFACT_DEPS, DecompositionArtifactSchema, type DepsArtifact } from "./decompose.ts";
+import { continuationStatus } from "./followup.ts";
 import { leaseKey, runWorkOrder, type RunOptionsEx } from "./orchestrator.ts";
 import { HUMAN_GATES, type PipelineDeps, type RunSummary } from "./types.ts";
 
@@ -96,10 +97,14 @@ function satisfied(deps: PipelineDeps, wo: WorkOrder, seen = new Set<string>()):
 /** Dependency ids of `wo` that are NOT satisfied yet (empty => not blocked). */
 function unmet(deps: PipelineDeps, wo: WorkOrder): string[] {
   const ids = readDeps(deps, wo.id)?.dependsOnWoIds ?? [];
-  return ids.filter((id) => {
+  const out = ids.filter((id) => {
     const d = deps.store.getWorkOrder(id);
     return !d || !satisfied(deps, d);
   });
+  // A follow-up that continues another work order waits (past its own spec gate) until that one is delivered.
+  const cont = continuationStatus(deps, wo);
+  if (cont?.blocked && !out.includes(cont.target)) out.push(cont.target);
+  return out;
 }
 
 const isGate = (s: string) => (HUMAN_GATES as readonly string[]).includes(s);

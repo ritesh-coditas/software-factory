@@ -113,6 +113,8 @@ export interface WorkerBudget {
 
 export interface WorkerTask {
   id: string;
+  /** Aborts the session at the next safe point (the work order changed underneath the stage). Not serialised. */
+  signal?: AbortSignal;
   /** Working directory (a git worktree or temp checkout). All paths are resolved against it. */
   cwd: string;
   /** What to do. Role prompt is added by the worker. */
@@ -170,6 +172,7 @@ export type WorkerStatus =
 /** Stable failure reasons that drive retry policy (cf. Multica pkg/taskfailure). */
 export type FailureReason =
   | "none"
+  | "aborted" // the caller aborted the session (the work order changed underneath it: amendment, cancel)
   | "contract_no_submit"
   | "budget_turns"
   | "budget_tokens"

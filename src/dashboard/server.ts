@@ -1,3 +1,4 @@
+import { ARTIFACT_RELATION_REQUEST, type RelationRequest } from "../pipeline/followup.ts";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -583,7 +584,20 @@ export async function startDashboard(deps: PipelineDeps, opts: DashboardOptions 
     } catch {
       throw new HttpError(400, "that repo is not onboarded (intent onboard <path>)");
     }
+    // Follow-up relation: "auto" / absent = triage decides; "new", "amend:<wo>", "continue:<wo>" are explicit.
+    const relRaw = optStr(b, "relation", 120);
+    let relation: RelationRequest | undefined;
+    if (relRaw && relRaw !== "auto") {
+      const m = /^(new|amend|continue)(?::(\S+))?$/.exec(relRaw);
+      if (!m || (m[1] !== "new" && !m[2])) throw new HttpError(400, '"relation" must be auto, new, amend:<wo> or continue:<wo>');
+      if (m[2]) {
+        const t = store.getWorkOrder(m[2]);
+        if (!t || t.repoId !== repo) throw new HttpError(400, `${m[2]} is not a work order of repo ${repo}`);
+      }
+      relation = { relation: m[1] as RelationRequest["relation"], ...(m[2] && m[1] !== "new" ? { target: m[2] } : {}), by: optStr(b, "by", 100) ?? actor };
+    }
     const w = store.createWorkOrder({ repoId: repo, title, intent, source: { adapter: "intent", ...(ref ? { ref } : {}) } });
+    if (relation) store.putArtifact(w.id, ARTIFACT_RELATION_REQUEST, relation);
     activity.append({ source: "action", woId: w.id, msg: `work order created from the dashboard by ${optStr(b, "by", 100) ?? actor}: ${title}`, data: { repo } });
     if (b.run === true) manager.enqueue(w.id);
     return { ok: true, id: w.id, state: w.state };

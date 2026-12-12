@@ -1,7 +1,8 @@
+import { allPlanTasks, integrationHead } from "./followup.ts";
 import { learningsFor } from "./memory.ts";
 import { git } from "../eval/gitutil.ts";
 import { matchesAny } from "../worker/scope.ts";
-import { PlanSchema, planOrder, validatePlan, SpecSchema, type Plan, type Spec } from "../schemas/index.ts";
+import { PlanSchema, planOrder, validatePlan, SpecSchema, type Plan, type Spec, type Task } from "../schemas/index.ts";
 import { buildContextPack } from "./context.ts";
 import { resolveRoles } from "./config.ts";
 import { clip, earlierFailuresBlock, ensureIntegration, humanNotesBlock, lastEvent, pinBase, reasonsSince, recordUsage } from "./common.ts";
@@ -340,6 +341,32 @@ export function normalisePlan(plan: Plan): Plan {
   return { tasks: planOrder({ tasks }), ...(excluded.length ? { excluded } : {}) };
 }
 
+/** Prompt block for an amendment plan: what is merged already, what to add, what to undo. */
+export function amendmentPlanBlock(delta: NonNullable<AcceptanceTestsArtifact["delta"]>, merged: readonly Task[]): string {
+  return [
+    "# AMENDMENT: plan ONLY the change the amendment asks for",
+    "This work order was already implemented for its earlier criteria; that code is merged in the tree you see. These tasks are DONE (do not repeat them):",
+    ...(merged.length ? merged.map((t) => `- ${t.id}: ${clip(t.goal, 200)} (files: ${t.filesWhitelist.join(", ")})`) : ["- (none merged yet)"]),
+    delta.added.length ? `New criteria to implement (tasks must cover exactly these): ${delta.added.join(", ")}. Their tests: ${delta.newFiles.join(", ") || "(see locked tests)"}.` : "",
+    delta.removed.length
+      ? delta.added.length
+        ? `Removed or replaced criteria: ${delta.removed.join(", ")}. Most were replaced by the new criteria above (a changed criterion gets a new id): the tasks for the new criteria rewrite that code. Only behaviour no new criterion asks for must be undone; a task that undoes it may list the removed id in "covers" (optional).`
+        : `Removed criteria (tasks must cover them and UNDO the code that implemented them; their tests were deleted): ${delta.removed.join(", ")}.`
+      : "",
+    `Kept criteria (already implemented and tested; do not cover them): ${delta.kept.join(", ") || "(none)"}.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Give a delta plan task ids after every earlier task (T<max+1>...), rewriting deps accordingly. */
+export function renumberAfter(plan: Plan, earlier: readonly Task[]): Plan {
+  const max = Math.max(0, ...earlier.map((t) => Number(/^T(\d+)$/.exec(t.id)?.[1] ?? 0)));
+  if (max === 0) return plan;
+  const map = new Map(plan.tasks.map((t, i) => [t.id, `T${max + i + 1}`]));
+  return { ...plan, tasks: plan.tasks.map((t) => ({ ...t, id: map.get(t.id)!, deps: t.deps.map((d) => map.get(d) ?? d) })) };
+}
+
 export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult> => {
   const [model, ...fallbackModels] = resolveRoles(deps.models, deps.config).planner;
   if (!model) return { type: "escalate", payload: { reason: "planner model failed: no planner model configured" } };
@@ -350,6 +377,16 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   const tests = deps.store.getArtifact<AcceptanceTestsArtifact>(wo.id, ARTIFACT.acceptanceTests)?.body;
   const lockedTests = tests?.files ?? [];
   const base = pinBase(deps, wo, repo);
+  // Amendment: the work for the earlier criteria is merged on the integration branch. Plan only the delta, against that
+  // head, with task ids after every earlier one (so the implement ledger keeps the merged tasks and runs only new ones).
+  const delta = tests?.delta && tests.specVersion === specArt.version ? tests.delta : undefined;
+  const mergedPlan = delta ? deps.store.getArtifact<Plan>(wo.id, ARTIFACT.plan)?.body : undefined;
+  const treeRef = delta ? (integrationHead(deps, wo.id) ?? base.baseSha) : base.baseSha;
+  if (delta && mergedPlan && delta.added.length === 0 && delta.removed.length === 0) {
+    deps.log(`plan ${wo.id}: amendment changed no criterion; keeping the merged plan`);
+    deps.store.putArtifact(wo.id, ARTIFACT.plan, mergedPlan, { schema: PlanSchema });
+    return { type: "plan_validated", payload: { taskCount: mergedPlan.tasks.length }, actor: "system" };
+  }
   // The exploring stage's map is the planner's view of the code. Without one (disabled / failed), a quick scout looks instead.
   const map = loadExploration(deps, wo.id);
   const scout = map ? undefined : await scoutForPlan(deps, wo, repo, spec, specArt.version, tests);
@@ -358,7 +395,7 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   const pack = buildContextPack({
     repo,
       codeOnly: true,
-    source: { kind: "ref", repoDir: base.cache, ref: base.baseSha },
+    source: { kind: "ref", repoDir: base.cache, ref: treeRef },
     query: [spec.problem, ...spec.acceptance.map((a) => `${a.given} ${a.when} ${a.then}`), ...spec.affectedAreas].join("\n"),
     extraTerms: spec.affectedAreas,
     ...(map ? { pinnedFiles: mapPins } : scout ? { pinnedFiles: scout.keyFiles.map((f) => f.path) } : {}),
@@ -384,6 +421,7 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
     map?.text ?? scout?.text ?? "",
     `Repository context:\n${pack.text}`,
   ].filter(Boolean);
+  if (delta) parts.splice(2, 0, amendmentPlanBlock(delta, allPlanTasks(deps, wo.id)));
 
   // Only feedback from the plan_invalid that happened after the last successful validation is relevant.
   const invalid = lastEvent(deps, wo.id, "plan_invalid");
@@ -416,24 +454,31 @@ export const planStage: Stage = async ({ deps, wo, repo }): Promise<StageResult>
   recordUsage(deps, wo.id, "plan", res.model, res.usage, res.ok ? "passed" : "failed");
   if (!res.ok) return { type: "escalate", payload: { reason: `planner model failed: ${res.error.kind}: ${clip(res.error.message, 300)}` }, usage: res.usage };
 
-  const tree = readBaseTree(base.cache, base.baseSha);
+  const tree = readBaseTree(base.cache, treeRef);
   // A bare directory in a whitelist has one obvious meaning; fixing it here saves a whole planner round trip.
   const plan = expandDirWhitelists(res.value, tree);
-  const issues = validatePlan(plan,{ acIds: spec.acceptance.map((a) => a.id) }).map((i) => (i.taskId ? `${i.taskId}: ${i.message}` : i.message));
+  // Amendment: the plan must cover the new criteria; removed ones are usually REPLACED by new ones (a changed criterion
+  // gets a new id), so naming them is optional. Only a pure removal must cover them (the undo).
+  const planIds = delta ? (delta.added.length ? delta.added : delta.removed) : spec.acceptance.map((a) => a.id);
+  const optionalIds = delta && delta.added.length ? delta.removed : [];
+  const issues = validatePlan(plan, { acIds: planIds, optionalAcIds: optionalIds }).map((i) => (i.taskId ? `${i.taskId}: ${i.message}` : i.message));
   // Extra checks need a sane graph only for naming; they never throw.
   issues.push(...planExtraIssues(plan, tree, lockedTests));
-  const sources = lockedTestSources(base.cache, tests);
+  const allSources = lockedTestSources(base.cache, tests);
+  // In an amendment only the NEW tests still need code; kept (and edited) tests already pass on the merged work.
+  const sources = delta ? allSources.filter((s) => delta.newFiles.includes(s.path)) : allSources;
   issues.push(...testCoverageIssues(plan, sources, tree, repo.map.testDirs));
-  issues.push(...importCoverageIssues(plan, sources, tree, repo.map.testDirs, { aliases: baseAliases(base.cache, base.baseSha, tree), newFiles: spec.newFiles ?? [] }));
-  issues.push(...specPathIssues(plan, spec, tree));
-  issues.push(...explorationIssues(plan, map));
+  issues.push(...importCoverageIssues(plan, sources, tree, repo.map.testDirs, { aliases: baseAliases(base.cache, treeRef, tree), newFiles: spec.newFiles ?? [] }));
+  if (!delta) issues.push(...specPathIssues(plan, spec, tree));
+  issues.push(...explorationIssues(plan, delta && map ? { criteria: map.criteria.filter((c) => delta.added.includes(c.id)) } : map));
   issues.push(...testOrderIssues(plan, spec.newFiles ?? [], sources));
 
   if (issues.length > 0) {
     deps.store.putArtifact(wo.id, PLAN_REJECTED, plan);
     return { type: "plan_invalid", payload: { reason: issues.join("; ") }, actor: "model", usage: res.usage };
   }
-  const normalised = normalisePlan(plan);
+  const normalised = delta ? renumberAfter(normalisePlan(plan), allPlanTasks(deps, wo.id)) : normalisePlan(plan);
+  if (delta) deps.log(`plan ${wo.id}: amendment plan ${normalised.tasks.map((t) => t.id).join(", ")} (merged earlier: ${allPlanTasks(deps, wo.id).map((t) => t.id).join(", ") || "-"})`);
   deps.store.putArtifact(wo.id, ARTIFACT.plan, normalised, { schema: PlanSchema });
   return { type: "plan_validated", payload: { taskCount: normalised.tasks.length }, actor: "model", usage: res.usage };
 };

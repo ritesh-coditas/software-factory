@@ -1,3 +1,4 @@
+import { ARTIFACT_AMENDMENTS, continuationOf, stackPoint, type AmendmentsArtifact } from "./followup.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { git } from "../eval/gitutil.ts";
@@ -110,18 +111,36 @@ async function deliver(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Pro
 
   // 1) latest client tip (read-only fetch into the cache), then rebase the integration branch onto it.
   const fresh = refreshRepoCache(base.cache);
-  const tip = fresh.headSha;
-  if (leftovers(integ.path).length > 0) commitAll(integ.path, `factory(${wo.id}): final integration state`);
-  if (!mergeBaseIsUpToDate(integ.path, tip)) {
-    const rb = rebaseOnto(integ.path, tip);
-    if (!rb.ok) {
-      const where = rb.conflicts.length ? `in: ${rb.conflicts.join(", ")}` : `(${rb.error ?? "unknown error"})`;
-      return escalate(`rebase onto latest ${fresh.defaultBranch} conflicts ${where}`);
+  let tip = fresh.headSha;
+  let tipName = `latest ${fresh.defaultBranch}`;
+  // A continuation stays stacked on the work order it continues while that one is unmerged (its newest head), and moves
+  // onto the default branch once it is merged; either way only this work order's own commits are replayed.
+  let upstream: string | undefined;
+  let stackedOn: BaseArtifact["stackedOn"];
+  if (base.stackedOn) {
+    const x = deps.store.getWorkOrder(base.stackedOn.woId);
+    const now = stackPoint(deps, base.stackedOn.woId, base.cache);
+    if (!x || x.state === "cancelled" || x.state === "absorbed") return escalate(`the work order this one continues (${base.stackedOn.woId}) is ${x?.state ?? "gone"}: its base work will not be merged; relate it again (intent relate ${wo.id} --relation new) and resume`);
+    upstream = base.stackedOn.sha;
+    if (now) {
+      tip = now.sha;
+      tipName = `${base.stackedOn.woId} (${now.ref})`;
+      stackedOn = { woId: base.stackedOn.woId, sha: now.sha, ref: now.ref };
     }
   }
-  if (tip !== base.baseSha) {
+  if (leftovers(integ.path).length > 0) commitAll(integ.path, `factory(${wo.id}): final integration state`);
+  if (!mergeBaseIsUpToDate(integ.path, tip)) {
+    const rb = rebaseOnto(integ.path, tip, upstream);
+    if (!rb.ok) {
+      const where = rb.conflicts.length ? `in: ${rb.conflicts.join(", ")}` : `(${rb.error ?? "unknown error"})`;
+      return escalate(`rebase onto ${tipName} conflicts ${where}`);
+    }
+  }
+  if (tip !== base.baseSha || (base.stackedOn && !stackedOn)) {
     // The worktree now sits on the new base: keep the pinned artifacts truthful (later diffs/scope are measured from it).
-    deps.store.putArtifact<BaseArtifact>(wo.id, ARTIFACT.base, { ...base, baseSha: tip });
+    const { stackedOn: _old, ...rest } = base;
+    void _old;
+    deps.store.putArtifact<BaseArtifact>(wo.id, ARTIFACT.base, { ...rest, baseSha: tip, ...(stackedOn ? { stackedOn } : {}) });
     const prev = deps.store.getArtifact<IntegrationArtifact>(wo.id, ARTIFACT.integration)?.body;
     if (prev) deps.store.putArtifact<IntegrationArtifact>(wo.id, ARTIFACT.integration, { ...prev, baseSha: tip, headSha: headSha(integ.path) });
   }
@@ -154,7 +173,18 @@ async function deliver(deps: PipelineDeps, wo: WorkOrder, repo: RepoConfig): Pro
   const cleanGates = gates.map((g) => cleanGate(g, deps, repo));
   const specSummary = spec ? `${spec.problem}\nAcceptance criteria: ${spec.acceptance.map((a) => a.id).join(", ")}` : wo.intent;
 
+  const amendments = deps.store.getArtifact<AmendmentsArtifact>(wo.id, ARTIFACT_AMENDMENTS)?.body.items ?? [];
+  const continues = continuationOf(deps, wo.id);
+  const followUp =
+    continues || amendments.length
+      ? {
+          ...(continues ? { continues } : {}),
+          ...(stackedOn ? { stackedOn: stackedOn.sha, note: `stacked on ${continues}: merge ${continues} first, then this branch` } : continues ? { note: `continues ${continues} (already merged): rebased onto ${fresh.defaultBranch}` } : {}),
+          ...(amendments.length ? { amendments: amendments.map((a) => ({ fromWo: a.fromWo, title: a.title })) } : {}),
+        }
+      : undefined;
   const receipt: Receipt = ReceiptSchema.parse({
+    ...(followUp ? { followUp } : {}),
     workOrderId: wo.id,
     repoId: repo.repoId,
     branch,

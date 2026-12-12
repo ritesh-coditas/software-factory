@@ -1,3 +1,4 @@
+import { withPathLock } from "../vcs/lock.ts";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -205,6 +206,12 @@ function removeEnv(cache: string, root: string): void {
  */
 export function ensureGoldenEnv(deps: Pick<PipelineDeps, "setupShell" | "log"> & { paths: { dataDir: string } }, repo: RepoConfig, cache: string, baseSha: string): GoldenEnv {
   const root = goldenEnvDir(deps.paths.dataDir, repo.repoId, baseSha, repo);
+  fs.mkdirSync(path.dirname(root), { recursive: true });
+  // Two runners of the same repo may need the same environment at once: one builds, the other waits and reuses it.
+  return withPathLock(root, () => ensureGoldenEnvUnlocked(deps, repo, cache, baseSha, root));
+}
+
+function ensureGoldenEnvUnlocked(deps: Pick<PipelineDeps, "setupShell" | "log"> & { paths: { dataDir: string } }, repo: RepoConfig, cache: string, baseSha: string, root: string): GoldenEnv {
   const marker = markerFor(root);
   try {
     const m = JSON.parse(fs.readFileSync(marker, "utf8")) as GoldenEnv;

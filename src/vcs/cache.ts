@@ -1,3 +1,4 @@
+import { withPathLock } from "./lock.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { EXCLUDES, git, isGitRepo, resolveSha } from "../eval/gitutil.ts";
@@ -91,6 +92,11 @@ export function ensureRepoCache(sourcePath: string, cacheRoot: string, repoId: s
  * If the client rewrote history (non-fast-forward) the cache, being a disposable mirror, is hard-reset to match.
  */
 export function refreshRepoCache(cachePath: string): RefreshResult {
+  // Concurrent work orders of one repo share this cache: serialise the checkout/reset below across processes.
+  return withPathLock(path.resolve(cachePath), () => refreshUnlocked(cachePath));
+}
+
+function refreshUnlocked(cachePath: string): RefreshResult {
   const cache = path.resolve(cachePath);
   const { path: p, defaultBranch, headSha: previousSha } = describe(cache);
   git(cache, ["fetch", "-q", "--prune", "origin"]);

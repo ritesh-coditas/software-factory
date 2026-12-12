@@ -1,3 +1,4 @@
+import { allPlanTasks } from "./followup.ts";
 import { learningsFor } from "./memory.ts";
 import { classifyWorkerFailure, shouldAbortWorkOrder } from "./policy.ts";
 import fs from "node:fs";
@@ -7,6 +8,7 @@ import { PlanSchema, planOrder, type GateResult, type Plan, type Spec, type Task
 import { matchesAny } from "../worker/scope.ts";
 import { scoutArtifact, type ScoutReport } from "./scout.ts";
 import { isTestPath } from "./testauthor.ts";
+import { renderTestCmd } from "../eval/testcmd.ts";
 import { loadExploration } from "./explore.ts";
 import { branchName, changedFiles, commitAll, createWorktree, diffStat, headSha, listWorktrees, removeWorktree } from "../vcs/index.ts";
 import { IDENTITY_ENV, rmDir, samePath, tryGit } from "../vcs/util.ts";
@@ -72,6 +74,8 @@ interface Outcome {
   headSha: string;
   /** Files the worker read (from its transcript): handed to the next attempt so it does not re-explore. */
   readFiles: string[];
+  /** Set when the locked acceptance tests pass on this change only WITHOUT the repo's formatting: they depend on layout. */
+  layoutDependentTests?: string;
 }
 
 /**
@@ -147,7 +151,7 @@ async function runImplement(ctx: StageContext): Promise<StageResult> {
     saveLedger();
   };
 
-  const unit = { deps, wo, repo, integ, roles, acceptance };
+  const unit: UnitCtx = { deps, wo, repo, integ, roles, acceptance, ...(ctx.signal ? { signal: ctx.signal } : {}) };
 
   /* ---- phase A: first pass (every plan task not yet in the ledger) ---- */
   for (const task of order) {
@@ -161,7 +165,10 @@ async function runImplement(ctx: StageContext): Promise<StageResult> {
   /* ---- phase B: fix-up owed for a newer integration_failed / review_rework / merge_rejected ---- */
   const failure = latestFailureEvent(deps, wo.id);
   if (failure && failure.seq > (ledger.handledEventSeq ?? 0)) {
-    const fix = buildFixUp(deps, wo.id, order, failure, {
+    // Fix-ups may touch every file any validated plan allowed (an amendment's plan lists only the new tasks).
+    const known = new Set(order.map((t) => t.id));
+    const everyTask = [...order, ...allPlanTasks(deps, wo.id).filter((t) => !known.has(t.id))];
+    const fix = buildFixUp(deps, wo.id, everyTask, failure, {
       acceptance: acceptance.files,
       testDirs: repo.map?.testDirs ?? [],
       exists: (p) => fs.existsSync(path.join(integ.path, p)),
@@ -209,9 +216,11 @@ function noChangeAdvice(o: { workerStatus: string; failure: string; changed: str
 
 function latestFailureEvent(deps: PipelineDeps, woId: string) {
   let best: ReturnType<typeof lastEvent>;
+  // A failure from before the current plan was validated (e.g. before a follow-up amendment re-planned) is not owed.
+  const planned = lastEvent(deps, woId, "plan_validated")?.seq ?? 0;
   for (const t of FAILURE_EVENTS) {
     const ev = lastEvent(deps, woId, t);
-    if (ev && (!best || ev.seq > best.seq)) best = ev;
+    if (ev && ev.seq > planned && (!best || ev.seq > best.seq)) best = ev;
   }
   return best;
 }
@@ -307,6 +316,8 @@ interface UnitCtx {
   integ: Integration;
   roles: ResolvedRoles;
   acceptance: AcceptanceTestsArtifact;
+  /** Interrupt (the work order changed underneath this stage): stop before starting more candidates. */
+  signal?: AbortSignal;
 }
 
 async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
@@ -329,7 +340,11 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
     const goal = goalWithFeedback(notes ? `${w.goal}\n\n${notes}` : w.goal, feedback, carry);
     const outcomes: Outcome[] = [];
     // Sequential: deterministic, one worker at a time on a laptop; ranking does not depend on finish order anyway.
-    for (let k = 0; k < n; k++) outcomes.push(await runCandidate(u, w, goal, `u${run}r${round}c${k}`, k, carry));
+    for (let k = 0; k < n; k++) {
+      if (u.signal?.aborted) return { ok: false, reason: "interrupted: the work order changed while this task was running (follow-up amendment or cancel)" };
+      outcomes.push(await runCandidate(u, w, goal, `u${run}r${round}c${k}`, k, carry));
+    }
+    if (u.signal?.aborted) return { ok: false, reason: "interrupted: the work order changed while this task was running (follow-up amendment or cancel)" };
 
     const ranked = rankCandidates(outcomes.map((o) => ({ id: o.candId, gates: o.gates, diff: o.diff, tokens: o.tokens })));
     const byId = new Map(outcomes.map((o) => [o.candId, o]));
@@ -372,6 +387,9 @@ async function implementUnit(u: UnitCtx, w: WorkUnit): Promise<TaskResult> {
     carry = next;
     saveCarry(u, w.id, carry);
 
+    // Locked tests that only pass on unformatted code: no round can satisfy them and the repo's formatter.
+    const layoutBound = outcomes.find((o) => o.layoutDependentTests)?.layoutDependentTests;
+    if (layoutBound) return { ok: false, cause: "tests_broken", reason: clip(`${layoutBound}: ${history.join(" | ")}`, 3000) };
     // Errors that all sit in files no worker may edit (the locked acceptance tests) cannot be fixed by another round.
     const broken = protectedOnlyFailures(best.gates, protectedGlobs, best.wtPath);
     if (broken) {
@@ -630,10 +648,24 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
   }
 
   out.readFiles = filesReadIn(transcriptPath);
+  if (u.signal?.aborted) {
+    // Interrupted (follow-up amendment / cancel): no gates on a half-done candidate; the unit stops right after this.
+    out.errored = true;
+    fail("interrupted: the work order changed while this candidate was running");
+    return out;
+  }
 
   // Ground truth about the change comes from git, not from the worker's report.
+  let preFormat: { sha: string; files: string[] } | undefined;
   try {
     commitAll(out.wtPath, `factory: ${w.id} ${candId}`);
+    // The repo's own formatter on the files this candidate changed (whitelisted, not locked tests): layout follows the
+    // house style instead of the model's, so reviewers do not send the change back for formatting drift.
+    const formatted = await formatChanged(deps, u.repo, out.wtPath, changedFiles(out.wtPath, baseSha), w.whitelist, acceptance.files);
+    if (formatted.length) {
+      preFormat = { sha: headSha(out.wtPath), files: formatted };
+      commitAll(out.wtPath, `factory: ${w.id} ${candId} format`);
+    }
     out.headSha = headSha(out.wtPath);
     out.changed = changedFiles(out.wtPath, baseSha);
     out.diff = diffStat(out.wtPath, baseSha);
@@ -662,6 +694,13 @@ async function runCandidate(u: UnitCtx, w: WorkUnit, goal: string, candId: strin
         ctx: { baseRef: baseSha, whitelist: w.whitelist, acceptanceTests: acceptance.files, protectedGlobs: [...DEFAULT_PROTECTED_GLOBS], limits: deps.config.diffLimits },
       });
       out.gates = gates;
+      // The formatter changed files and the locked acceptance tests now fail: do they pass on the same change as the
+      // worker laid it out? Then the tests depend on source layout (they read source text and match line breaks /
+      // line starts) and no implementation can satisfy both them and the repository's formatter: re-author the tests.
+      if (preFormat && gates.some((g) => g.name === "acceptance" && g.required && g.status === "fail")) {
+        const layout = await acceptancePassesUnformatted(deps, out.wtPath, preFormat, acceptance.cmd, u.repo.commands.test?.timeoutMs ?? 600_000);
+        if (layout) out.layoutDependentTests = `the locked acceptance tests (${acceptance.files.join(", ")}) pass on this change only without the repository's formatting (\`${u.repo.commands.format}\` on ${preFormat.files.join(", ")}): they depend on source layout (e.g. a regex anchored on line starts or exact line breaks) and must be re-authored to match tokens, not layout`;
+      }
     } catch (e) {
       out.errored = true;
       fail(`gates crashed: ${(e as Error).message}`);
@@ -831,4 +870,54 @@ export function targetFor(u: Pick<UnitCtx, "deps" | "wo" | "acceptance">, w: Pic
     if (lines.length) out.push("Where to change (from the read-only exploration of the real code):", ...lines);
   }
   return out.length ? out.join("\n") : undefined;
+}
+
+/**
+ * Run the repository's configured formatter (`commands.format`, `{files}`) on a candidate's changed files: only
+ * existing, whitelisted, non-protected files, never locked acceptance tests. Returns the files it changed. A formatter
+ * failure is not a gate: the candidate's own text stays and the gates judge it.
+ */
+export async function formatChanged(
+  deps: Pick<PipelineDeps, "shell" | "log">,
+  repo: { commands: { format?: string; lint?: { timeoutMs?: number } } },
+  cwd: string,
+  changed: readonly string[],
+  whitelist: readonly string[],
+  lockedTests: readonly string[],
+): Promise<string[]> {
+  const t = repo.commands.format;
+  if (!t || !t.includes("{files}")) return [];
+  const locked = new Set(lockedTests.map((f) => f.replace(/\\/g, "/")));
+  const files = changed.filter((f) => !locked.has(f) && matchesAny(f, whitelist) && !matchesAny(f, DEFAULT_PROTECTED_GLOBS) && fs.existsSync(path.join(cwd, f)));
+  if (files.length === 0) return [];
+  const before = new Map(files.map((f) => [f, fs.readFileSync(path.join(cwd, f), "utf8")]));
+  try {
+    await deps.shell(renderTestCmd(t, files), cwd, repo.commands.lint?.timeoutMs ?? 300_000);
+  } catch (e) {
+    deps.log(`format: ${(e as Error).message}; keeping the files as written`);
+    return [];
+  }
+  return files.filter((f) => {
+    try {
+      return fs.readFileSync(path.join(cwd, f), "utf8") !== before.get(f);
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Re-run the acceptance command with the formatted files put back as the worker wrote them (`pre.sha`), then restore
+ * the formatted text. True when the tests pass only on the unformatted layout.
+ */
+export async function acceptancePassesUnformatted(deps: Pick<PipelineDeps, "shell">, cwd: string, pre: { sha: string; files: string[] }, cmd: string, timeoutMs: number): Promise<boolean> {
+  // Byte-exact both ways (no line-ending conversion): the restored text must be exactly what was committed.
+  const co = tryGit(cwd, ["-c", "core.autocrlf=false", "checkout", pre.sha, "--", ...pre.files]);
+  if (co.code !== 0) return false;
+  try {
+    const r = await deps.shell(cmd, cwd, timeoutMs);
+    return r.code === 0;
+  } finally {
+    tryGit(cwd, ["-c", "core.autocrlf=false", "checkout", "HEAD", "--", ...pre.files]);
+  }
 }

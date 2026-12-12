@@ -22,10 +22,11 @@ export const WO_STATES = [
   "done",
   "escalated", // needs a human (reason recorded)
   "cancelled",
+  "absorbed", // terminal: a follow-up request that was folded into another work order (amendment or duplicate)
 ] as const;
 export const WoStateSchema = z.enum(WO_STATES);
 export type WoState = z.infer<typeof WoStateSchema>;
-export const TERMINAL_STATES: readonly WoState[] = ["done", "cancelled", "split"];
+export const TERMINAL_STATES: readonly WoState[] = ["done", "cancelled", "split", "absorbed"];
 
 export const WoKindSchema = z.enum(["bug", "feature", "module", "unknown"]);
 export const SizeSchema = z.enum(["xs", "s", "m", "l", "xl"]);
@@ -135,6 +136,13 @@ export const EVENT_PAYLOADS = {
     previousCounters: z.record(z.number()).optional(),
   }),
   cancel: z.object({ by: z.string(), reason: z.string().optional() }),
+  /**
+   * A follow-up request changes what this (in-flight) work order must do. Code moves it back to spec drafting (the spec is
+   * redrafted with the amendment, keeping unchanged criteria and committed work); see docs/FOLLOWUPS.md.
+   */
+  amend_requested: z.object({ fromWo: z.string(), title: z.string(), text: z.string().min(1), by: z.string().default("system"), reason: z.string().optional() }),
+  /** This follow-up request was folded into another work order (an amendment or a duplicate): terminal, audit trail kept. */
+  absorbed: z.object({ into: z.string(), relation: z.enum(["amend", "duplicate"]), reason: z.string().default("") }),
 } as const;
 export type EventType = keyof typeof EVENT_PAYLOADS;
 export const EVENT_TYPES = Object.keys(EVENT_PAYLOADS) as EventType[];
@@ -218,7 +226,7 @@ export interface PlanIssue {
  * Deterministic plan validator (no model involved): unique ids, deps exist, DAG, scope sanity, AC coverage.
  * `acIds` = the approved spec's criteria; every one must be covered by some task.
  */
-export function validatePlan(plan: Plan, opts: { acIds?: string[]; maxWhitelistGlobs?: number } = {}): PlanIssue[] {
+export function validatePlan(plan: Plan, opts: { acIds?: string[]; optionalAcIds?: string[]; maxWhitelistGlobs?: number } = {}): PlanIssue[] {
   const issues: PlanIssue[] = [];
   const ids = new Set<string>();
   for (const t of plan.tasks) {
@@ -254,7 +262,8 @@ export function validatePlan(plan: Plan, opts: { acIds?: string[]; maxWhitelistG
   if (opts.acIds) {
     const covered = new Set(plan.tasks.flatMap((t) => t.covers));
     for (const ac of opts.acIds) if (!covered.has(ac)) issues.push({ message: `acceptance criterion ${ac} is not covered by any task` });
-    for (const c of covered) if (!opts.acIds.includes(c)) issues.push({ message: `task covers unknown criterion ${c}` });
+    // optionalAcIds: criteria a task MAY name but need not (an amendment's removed/replaced criteria).
+    for (const c of covered) if (!opts.acIds.includes(c) && !opts.optionalAcIds?.includes(c)) issues.push({ message: `task covers unknown criterion ${c}` });
   }
   return issues;
 }
@@ -313,6 +322,15 @@ export const ReceiptSchema = z.object({
   cost: z.object({ tokensIn: z.number(), tokensOut: z.number(), usd: z.number() }),
   models: z.array(z.string()),
   createdAt: z.string(),
+  /** Follow-up relation: a continuation is stacked on another work order (merge that one first); amendments folded in. */
+  followUp: z
+    .object({
+      continues: z.string().optional(),
+      stackedOn: z.string().optional(),
+      amendments: z.array(z.object({ fromWo: z.string(), title: z.string() })).optional(),
+      note: z.string().optional(),
+    })
+    .optional(),
 });
 export type Receipt = z.infer<typeof ReceiptSchema>;
 
@@ -363,6 +381,12 @@ export const RepoConfigSchema = z.object({
     lintFix: z.string().optional(),
     /** Lint only the given files (`{files}`); the worker sees its errors right after each edit. */
     lintFile: z.string().optional(),
+    /**
+     * The repository's own code formatter on given files (`{files}`), detected only when the repo is configured for one
+     * (e.g. a Prettier config, [tool.black], ruff, Go). Run on each candidate's changed files before the gates, so a
+     * change follows the house style and reviewers do not send it back for layout drift. Never a gate itself.
+     */
+    format: z.string().optional(),
   }),
   map: z.object({
     fileCount: z.number().int(),
